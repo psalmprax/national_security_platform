@@ -1,9 +1,8 @@
 import { NextResponse } from 'next/server';
 import type { NextRequest } from 'next/server';
 import { verifySession, Session } from './lib/auth';
-import { canAccess, defaultPathFor, sectionForPath } from './lib/roles';
 
-type AccessStatus = 'authenticated' | 'public_access' | 'redirect_login' | 'redirect_home' | 'forbidden_section';
+type AccessStatus = 'authenticated' | 'redirect_login';
 
 /** Structured access log (stderr so it is not buffered in `docker logs`). */
 function logAccess(req: NextRequest, status: AccessStatus, session?: Session | null) {
@@ -41,23 +40,9 @@ export async function middleware(request: NextRequest) {
         return NextResponse.redirect(new URL('/', request.url));
     }
 
-    const home = defaultPathFor(session.role);
-
-    if (pathname === '/') {
-        if (!home) {
-            logAccess(request, 'redirect_login', session);
-            return NextResponse.redirect(new URL('/login?reason=no_access', request.url));
-        }
-        return NextResponse.redirect(new URL(home, request.url));
-    }
-
-    // Section guard: the API enforces access too, this keeps people out of screens they cannot use.
-    const section = sectionForPath(pathname);
-    if (section && !canAccess(session.role, section)) {
-        logAccess(request, 'forbidden_section', session);
-        return NextResponse.redirect(new URL(home || '/login', request.url));
-    }
-
+    // Which workspaces a role may open is stored in the database (roles can be
+    // created and edited at runtime), so section access is decided by the API
+    // and the app shell from the user's permissions, not here by role name.
     logAccess(request, 'authenticated', session);
     const response = NextResponse.next();
     response.headers.set('X-Security-Status', 'Authenticated');

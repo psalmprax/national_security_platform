@@ -6,6 +6,8 @@ import (
 	"log"
 	"net/http"
 	"sync"
+	"sync/atomic"
+	"time"
 
 	"national_security_platform/backend/core-api/internal/middleware"
 )
@@ -13,10 +15,11 @@ import (
 const redactedText = "[REDACTED - INSUFFICIENT CLEARANCE]"
 const nilUUID = "00000000-0000-0000-0000-000000000000"
 
-// client is one connected SSE subscriber and the clearance it authenticated with.
+// client is one connected SSE subscriber and its current clearance rank.
+// The rank is re-checked while the stream is open (see HandleEvents).
 type client struct {
 	ch        chan string
-	clearance int
+	clearance atomic.Int32
 }
 
 // event is a single alert prepared for delivery: the full payload for
@@ -70,7 +73,7 @@ func (b *Broadcaster) start() {
 			b.mutex.RLock()
 			for c := range b.clients {
 				msg := ev.redacted
-				if c.clearance >= ev.level {
+				if int(c.clearance.Load()) >= ev.level {
 					msg = ev.full
 				}
 				// Non-blocking send so one slow client cannot block everyone.
@@ -84,21 +87,31 @@ func (b *Broadcaster) start() {
 	}
 }
 
+// streamPermission is the permission the stream route requires; it is
+// re-checked while a connection stays open.
+const streamPermission = "alerts.read"
+
+func rankOf(level string) int32 {
+	if r := middleware.ClearanceRank(level); r > 0 {
+		return int32(r)
+	}
+	return 1 // Unknown clearance is treated as the lowest level (matches GetRecentAlerts)
+}
+
 // HandleEvents is the HTTP handler for SSE. It must be mounted behind
-// AuthMiddleware and a dashboard-role check; it reads the caller's clearance
-// from the request context and filters every event against it.
+// AuthMiddleware and the alerts.read permission. It filters every event
+// against the caller's clearance, and re-checks the caller's account every
+// SessionCacheTTL: a changed clearance applies to the open stream, and a
+// suspended account or a role that lost alerts.read ends it.
 func (b *Broadcaster) HandleEvents(w http.ResponseWriter, r *http.Request) {
 	clearanceLevel, _ := r.Context().Value(middleware.UserClearanceKey).(string)
-	rank := middleware.ClearanceRank(clearanceLevel)
-	if rank == 0 {
-		rank = 1 // Unknown clearance is treated as the lowest level (matches GetRecentAlerts)
-	}
 
 	w.Header().Set("Content-Type", "text/event-stream")
 	w.Header().Set("Cache-Control", "no-cache")
 	w.Header().Set("Connection", "keep-alive")
 
-	c := &client{ch: make(chan string, 10), clearance: rank}
+	c := &client{ch: make(chan string, 10)}
+	c.clearance.Store(rankOf(clearanceLevel))
 	b.newClients <- c
 
 	notify := r.Context().Done()
@@ -107,10 +120,24 @@ func (b *Broadcaster) HandleEvents(w http.ResponseWriter, r *http.Request) {
 		b.defClients <- c
 	}()
 
+	recheck := time.NewTicker(middleware.SessionCacheTTL)
+	defer recheck.Stop()
+
 	for {
-		msg, open := <-c.ch
-		if !open {
-			break
+		var msg string
+		select {
+		case <-recheck.C:
+			level, ok := middleware.StillAuthorised(r.Context(), streamPermission)
+			if !ok {
+				return
+			}
+			c.clearance.Store(rankOf(level))
+			continue
+		case m, open := <-c.ch:
+			if !open {
+				return
+			}
+			msg = m
 		}
 		_, err := fmt.Fprintf(w, "data: %s\n\n", msg)
 		if err != nil {
@@ -153,6 +180,7 @@ func BroadcastAlert(raw []byte) {
 	alert["content_text"] = redactedText
 	alert["user_id"] = nilUUID
 	delete(alert, "content_media_url")
+	delete(alert, "risk_keywords")
 	redacted, err := json.Marshal(alert)
 	if err != nil {
 		return

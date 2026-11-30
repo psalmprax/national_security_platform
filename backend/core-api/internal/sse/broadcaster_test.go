@@ -21,11 +21,17 @@ func receive(t *testing.T, c *client) map[string]interface{} {
 	}
 }
 
+func newTestClient(rank int32) *client {
+	c := &client{ch: make(chan string, 1)}
+	c.clearance.Store(rank)
+	return c
+}
+
 func TestBroadcastAlertRedactsBelowClassification(t *testing.T) {
 	Init()
 
-	low := &client{ch: make(chan string, 1), clearance: 2}  // RESTRICTED
-	high := &client{ch: make(chan string, 1), clearance: 4} // SECRET
+	low := newTestClient(2)  // RESTRICTED
+	high := newTestClient(4) // SECRET
 	Stream.newClients <- low
 	Stream.newClients <- high
 
@@ -34,6 +40,7 @@ func TestBroadcastAlertRedactsBelowClassification(t *testing.T) {
 		"user_id": "11111111-1111-1111-1111-111111111111",
 		"content_text": "sensitive",
 		"content_media_url": "alerts/a1/x.jpg",
+		"risk_keywords": ["PERSON:Musa Bello"],
 		"classification_level": "SECRET",
 		"alert_type": "KIDNAPPING"
 	}`))
@@ -47,6 +54,9 @@ func TestBroadcastAlertRedactsBelowClassification(t *testing.T) {
 	}
 	if _, ok := gotLow["content_media_url"]; ok {
 		t.Errorf("low-clearance event still carries content_media_url")
+	}
+	if _, ok := gotLow["risk_keywords"]; ok {
+		t.Errorf("low-clearance event still carries risk_keywords (extracted names)")
 	}
 	if gotLow["alert_type"] != "KIDNAPPING" {
 		t.Errorf("non-sensitive fields should be kept, got alert_type=%v", gotLow["alert_type"])
@@ -63,7 +73,7 @@ func TestBroadcastAlertRedactsBelowClassification(t *testing.T) {
 
 func TestBroadcastAlertDropsNonJSON(t *testing.T) {
 	Init()
-	c := &client{ch: make(chan string, 1), clearance: 5}
+	c := newTestClient(5)
 	Stream.newClients <- c
 
 	BroadcastAlert([]byte("not json"))

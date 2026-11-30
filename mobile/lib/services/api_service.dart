@@ -108,6 +108,33 @@ class ApiService {
     }
   }
 
+  /// Reports that this device is alive so command can see field coverage.
+  /// Returns false if the server could not be reached.
+  Future<bool> sendHeartbeat({
+    required String token,
+    required int queuedAlerts,
+    required String platform,
+    required String appVersion,
+  }) async {
+    try {
+      final response = await http.post(
+        Uri.parse('$_baseUrl/api/v1/devices/heartbeat'),
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': 'Bearer $token',
+        },
+        body: jsonEncode({
+          'platform': platform,
+          'app_version': appVersion,
+          'queued_alerts': queuedAlerts,
+        }),
+      ).timeout(const Duration(seconds: 10));
+      return response.statusCode == 200;
+    } catch (_) {
+      return false;
+    }
+  }
+
   Future<bool> submitAlert(AlertModel alert, String token) async {
     try {
       final url = Uri.parse('$_baseUrl/api/v1/alerts');

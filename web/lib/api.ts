@@ -200,46 +200,6 @@ export async function fetchSystemStatus(): Promise<SystemStatus | null> {
     }
 }
 
-export interface MeshNode {
-    id: string;
-    label: string;
-    status: 'online' | 'offline' | 'relay';
-    latency: number;
-    connections: string[];
-    type: string;
-    location: string;
-}
-
-export interface MeshNetworkStatus {
-    nodes: MeshNode[];
-    reliability_index: number;
-    last_updated: string;
-    total_nodes: number;
-    online_nodes: number;
-    backhaul_type: string;
-    local_mesh_type: string;
-}
-
-export async function fetchMeshNetworkStatus(): Promise<MeshNetworkStatus | null> {
-    try {
-        const response = await apiFetch(`${API_BASE_URL}/api/v1/system/mesh-network`, {
-            method: 'GET',
-            headers: {
-                'Content-Type': 'application/json',
-            },
-        });
-
-        if (!response.ok) {
-            return null;
-        }
-
-        return (await response.json()) || null;
-    } catch (error) {
-        console.error('Failed to fetch mesh network status:', error);
-        return null;
-    }
-}
-
 export interface State {
     id: string;
     name: string;
@@ -806,18 +766,6 @@ export interface AuditEntry {
     details: string;
 }
 
-export interface Role {
-    id: string;
-    name: string;
-    permissions: string[];
-}
-
-export interface Permission {
-    id: string;
-    name: string;
-    description: string;
-}
-
 export async function fetchAuditLogs(): Promise<AuditEntry[]> {
     try {
         const response = await apiFetch('/api/v1/admin/audit-logs');
@@ -830,32 +778,6 @@ export async function fetchAuditLogs(): Promise<AuditEntry[]> {
         }));
     } catch (error) {
         console.error('Failed to fetch audit logs:', error);
-        return [];
-    }
-}
-
-export async function fetchRoles(): Promise<Role[]> {
-    try {
-        const response = await apiFetch('/api/v1/admin/roles');
-        if (!response.ok) return [];
-        const roles = ensureArray(await response.json());
-        return roles.map((r: any) => ({
-            ...r,
-            name: formatLabel(r.name)
-        }));
-    } catch (error) {
-        console.error('Failed to fetch roles:', error);
-        return [];
-    }
-}
-
-export async function fetchPermissions(): Promise<Permission[]> {
-    try {
-        const response = await apiFetch('/api/v1/admin/permissions');
-        if (!response.ok) return [];
-        return ensureArray(await response.json());
-    } catch (error) {
-        console.error('Failed to fetch permissions:', error);
         return [];
     }
 }
@@ -890,20 +812,6 @@ export async function updateUserClearance(userId: string, level: string): Promis
     }
 }
 
-export async function createRole(name: string, permissions: string[]): Promise<Role | null> {
-    try {
-        const response = await apiFetch('/api/v1/admin/roles', {
-            method: 'POST',
-            body: JSON.stringify({ name, permissions }),
-        });
-        if (!response.ok) return null;
-        return (await response.json()) || null;
-    } catch (error) {
-        console.error('Failed to create role:', error);
-        return null;
-    }
-}
-
 export async function updateAlertClassification(alertId: string, level: string): Promise<boolean> {
     try {
         const response = await apiFetch(`/api/v1/admin/alerts/${alertId}/classify`, {
@@ -917,31 +825,6 @@ export async function updateAlertClassification(alertId: string, level: string):
     }
 }
 
-export interface SatcomTelemetry {
-    linkStatus: string;
-    downlink: string;
-    uplink: string;
-    latency: string;
-    satelliteId: string;
-    signalStrength: number;
-    timestamp: number;
-}
-
-export async function fetchSatcomTelemetry(): Promise<SatcomTelemetry | null> {
-    try {
-        const response = await apiFetch('/api/v1/system/telemetry/satcom');
-        if (!response.ok) return null;
-        const data = await response.json();
-        return {
-            ...data,
-            linkStatus: formatLabel(data.linkStatus),
-            activeBeams: formatLabel(data.activeBeams)
-        };
-    } catch (error) {
-        console.error('Failed to fetch satcom telemetry:', error);
-        return null;
-    }
-}
 export interface ServiceHealth {
     status: 'OPERATIONAL' | 'DEGRADED' | 'OFFLINE';
     service: string;

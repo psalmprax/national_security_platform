@@ -375,19 +375,6 @@ func GetRecentAlerts(ctx context.Context, limit int, clearanceLevel string) ([]m
 	defer rows.Close()
 
 	var alerts []models.Alert
-	// Define simple hierarchy check (duplicated from middleware for now to avoid circular imports or complexity)
-	levelScores := map[string]int{
-		"UNCLASSIFIED": 1,
-		"RESTRICTED":   2,
-		"CONFIDENTIAL": 3,
-		"SECRET":       4,
-		"TOP_SECRET":   5,
-	}
-	userScore := levelScores[clearanceLevel]
-	if userScore == 0 {
-		userScore = 1 // Default to lowest
-	}
-
 	for rows.Next() {
 		var alert models.Alert
 		var lgaName, stateName string
@@ -416,17 +403,8 @@ func GetRecentAlerts(ctx context.Context, limit int, clearanceLevel string) ([]m
 			return nil, fmt.Errorf("failed to scan alert: %w", err)
 		}
 
-		// Dynamic ABAC Filtering: Redact if user clearance is lower than alert classification
-		alertScore := levelScores[alert.ClassificationLevel]
-		if alertScore == 0 {
-			alertScore = 1 // Default to lowest
-		}
-
-		if userScore < alertScore {
-			redacted := "[REDACTED - INSUFFICIENT CLEARANCE]"
-			alert.ContentText = &redacted
-			alert.UserID = uuid.Nil // Hide reporter ID
-		}
+		// Redact below the viewer's clearance; decrypt at or above it.
+		ReleaseAlert(&alert, clearanceLevel)
 
 		// Set the resolved location
 		alert.LGAName = &lgaName
@@ -443,7 +421,7 @@ func GetRecentAlerts(ctx context.Context, limit int, clearanceLevel string) ([]m
 }
 
 // GetRelatedAlerts finds alerts spatially and temporally close to a target alert
-func GetRelatedAlerts(ctx context.Context, alertID uuid.UUID, radiusMeters int, timeWindowHours int) ([]models.Alert, error) {
+func GetRelatedAlerts(ctx context.Context, alertID uuid.UUID, radiusMeters int, timeWindowHours int, clearanceLevel string) ([]models.Alert, error) {
 	query := `
 		WITH target_alert AS (
 			SELECT location, created_at FROM alerts WHERE id = $1
@@ -481,6 +459,7 @@ func GetRelatedAlerts(ctx context.Context, alertID uuid.UUID, radiusMeters int, 
 		if err != nil {
 			return nil, fmt.Errorf("failed to scan related alert: %w", err)
 		}
+		ReleaseAlert(&alert, clearanceLevel)
 		alerts = append(alerts, alert)
 	}
 
@@ -762,16 +741,20 @@ func UpdateAssetStatus(ctx context.Context, assetID uuid.UUID, newStatus string)
 }
 
 // AddAgencyPersonnel links a user to an agency
-func AddAgencyPersonnel(ctx context.Context, userID, agencyID uuid.UUID, rank, role, badgeNumber string) error {
+// AddAgencyPersonnel records a user's membership of an agency. Memberships
+// declared by applicants are stored with active=false and only take effect
+// when an administrator approves the request (ApproveUser). An existing
+// membership keeps its active flag.
+func AddAgencyPersonnel(ctx context.Context, userID, agencyID uuid.UUID, rank, role, badgeNumber string, active bool) error {
 	query := `
-		INSERT INTO agency_personnel (user_id, agency_id, rank, role, badge_number)
-		VALUES ($1, $2, $3, $4, $5)
+		INSERT INTO agency_personnel (user_id, agency_id, rank, role, badge_number, is_active)
+		VALUES ($1, $2, $3, $4, $5, $6)
 		ON CONFLICT (user_id, agency_id) DO UPDATE SET
 			rank = EXCLUDED.rank,
 			role = EXCLUDED.role,
 			badge_number = EXCLUDED.badge_number
 	`
-	_, err := Pool.Exec(ctx, query, userID, agencyID, rank, role, badgeNumber)
+	_, err := Pool.Exec(ctx, query, userID, agencyID, rank, role, badgeNumber, active)
 	if err != nil {
 		return fmt.Errorf("failed to add agency personnel: %w", err)
 	}
@@ -880,21 +863,30 @@ func GetActiveMissions(ctx context.Context) ([]models.Mission, error) {
 	return missions, nil
 }
 
-// UpdateMissionStatus updates the status of a mission and its related timestamps
-func UpdateMissionStatus(ctx context.Context, missionID uuid.UUID, status string) error {
+// ErrConflict means the record changed between the caller's check and update.
+var ErrConflict = errors.New("record changed concurrently; reload and retry")
+
+// UpdateMissionStatus moves a mission from status `from` to `to` and sets the
+// related timestamps. It only applies if the mission is still in `from`, so two
+// people acting on the same mission cannot both succeed (e.g. an abort racing
+// an arrival); the loser gets ErrConflict.
+func UpdateMissionStatus(ctx context.Context, missionID uuid.UUID, from, to string) error {
 	var query string
-	switch status {
+	switch to {
 	case "ON_SITE":
-		query = "UPDATE missions SET status = $1, arrival_time = current_timestamp(), updated_at = current_timestamp() WHERE id = $2"
+		query = "UPDATE missions SET status = $1, arrival_time = current_timestamp(), updated_at = current_timestamp() WHERE id = $2 AND status = $3"
 	case "COMPLETED", "ABORTED":
-		query = "UPDATE missions SET status = $1, completion_time = current_timestamp(), updated_at = current_timestamp() WHERE id = $2"
+		query = "UPDATE missions SET status = $1, completion_time = current_timestamp(), updated_at = current_timestamp() WHERE id = $2 AND status = $3"
 	default:
-		query = "UPDATE missions SET status = $1, updated_at = current_timestamp() WHERE id = $2"
+		query = "UPDATE missions SET status = $1, updated_at = current_timestamp() WHERE id = $2 AND status = $3"
 	}
 
-	_, err := Pool.Exec(ctx, query, status, missionID)
+	tag, err := Pool.Exec(ctx, query, to, missionID, from)
 	if err != nil {
 		return fmt.Errorf("failed to update mission status: %w", err)
+	}
+	if tag.RowsAffected() == 0 {
+		return ErrConflict
 	}
 	return nil
 }
@@ -924,18 +916,30 @@ func UpdateDeviceFCMToken(ctx context.Context, userID uuid.UUID, token string) e
 	return err
 }
 
-// UpdateUserClearance updates a user's clearance level
-func UpdateUserClearance(ctx context.Context, userID uuid.UUID, level string) error {
-	query := `UPDATE users SET clearance_level = $1, updated_at = current_timestamp() WHERE id = $2`
-	_, err := Pool.Exec(ctx, query, level, userID)
-	return err
+// UpdateUserClearance changes a user's clearance from `from` to `to`, only if
+// it is still `from` (the value the caller's authority was checked against).
+func UpdateUserClearance(ctx context.Context, userID uuid.UUID, from, to string) error {
+	tag, err := Pool.Exec(ctx, `UPDATE users SET clearance_level = $1, updated_at = current_timestamp() WHERE id = $2 AND clearance_level = $3`, to, userID, from)
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() == 0 {
+		return ErrConflict
+	}
+	return nil
 }
 
-// UpdateAlertClassification updates an alert's classification level
-func UpdateAlertClassification(ctx context.Context, alertID uuid.UUID, level string) error {
-	query := `UPDATE alerts SET classification_level = $1, updated_at = current_timestamp() WHERE id = $2`
-	_, err := Pool.Exec(ctx, query, level, alertID)
-	return err
+// UpdateAlertClassification changes an alert's classification from `from` to
+// `to`, only if it is still `from`.
+func UpdateAlertClassification(ctx context.Context, alertID uuid.UUID, from, to string) error {
+	tag, err := Pool.Exec(ctx, `UPDATE alerts SET classification_level = $1, updated_at = current_timestamp() WHERE id = $2 AND classification_level = $3`, to, alertID, from)
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() == 0 {
+		return ErrConflict
+	}
+	return nil
 }
 
 // GetAllUsers retrieves all users for administrative management
@@ -945,7 +949,11 @@ func GetAllUsers(ctx context.Context) ([]models.User, error) {
 		       monarch_grade, domain_territory, hierarchy_weight,
 		       trust_score, clearance_level, village_id, lga_id, state_id, status, 
 		       nin_verified, nin_verification_date, identity_provider, biometric_enrolled, identity_notes,
-		       created_at, updated_at
+		       created_at, updated_at,
+		       (SELECT a.name FROM agency_personnel p JOIN agencies a ON a.id = p.agency_id
+		         WHERE p.user_id = users.id ORDER BY p.is_active DESC LIMIT 1) AS agency_name,
+		       (SELECT p.is_active FROM agency_personnel p
+		         WHERE p.user_id = users.id ORDER BY p.is_active DESC LIMIT 1) AS agency_confirmed
 		FROM users
 		ORDER BY created_at DESC
 	`
@@ -981,6 +989,8 @@ func GetAllUsers(ctx context.Context) ([]models.User, error) {
 			&user.IdentityNotes,
 			&user.CreatedAt,
 			&user.UpdatedAt,
+			&user.AgencyName,
+			&user.AgencyConfirmed,
 		)
 		if err != nil {
 			return nil, fmt.Errorf("failed to scan user: %w", err)

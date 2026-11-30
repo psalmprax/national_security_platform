@@ -142,3 +142,82 @@ function niceCeil(n: number) {
     for (const s of steps) if (s * pow >= n) return s * pow;
     return 10 * pow;
 }
+
+export interface LineSeries {
+    name: string;
+    values: (number | null)[];
+    stroke: string; // CSS colour, e.g. 'rgb(var(--accent))'
+}
+
+/**
+ * Minimal time-series line chart (SVG). Gaps (null) break the line rather
+ * than being drawn as zero, so missing measurements stay visible.
+ */
+export function LineChart({
+    series,
+    labels,
+    height = 160,
+    formatY = (v: number) => String(Math.round(v)),
+    className,
+}: {
+    series: LineSeries[];
+    labels?: string[];
+    height?: number;
+    formatY?: (v: number) => string;
+    className?: string;
+}) {
+    const W = 600;
+    const H = height;
+    const padL = 0;
+    const n = Math.max(0, ...series.map((s) => s.values.length));
+    const all = series.flatMap((s) => s.values.filter((v): v is number => typeof v === 'number'));
+    const max = all.length ? Math.max(...all) : 1;
+    const top = max > 0 ? max * 1.15 : 1;
+    const x = (i: number) => padL + (n <= 1 ? W / 2 : (i / (n - 1)) * (W - padL));
+    const y = (v: number) => H - (v / top) * (H - 8) - 4;
+
+    const paths = series.map((s) => {
+        let d = '';
+        let pen = false;
+        s.values.forEach((v, i) => {
+            if (typeof v !== 'number') {
+                pen = false;
+                return;
+            }
+            d += `${pen ? 'L' : 'M'}${x(i).toFixed(1)},${y(v).toFixed(1)} `;
+            pen = true;
+        });
+        return { ...s, d };
+    });
+
+    return (
+        <div className={cn('flex gap-2', className)}>
+            <div className="flex flex-none flex-col justify-between py-0.5 text-right font-mono text-xs text-fg-subtle tabular" style={{ height }}>
+                <span>{formatY(top)}</span>
+                <span>{formatY(top / 2)}</span>
+                <span>{formatY(0)}</span>
+            </div>
+            <div className="min-w-0 flex-1">
+                <svg viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none" className="w-full" style={{ height }} role="img" aria-label={series.map((s) => s.name).join(', ')}>
+                    {[0, 0.5, 1].map((f) => (
+                        <line key={f} x1={0} x2={W} y1={y(top * f)} y2={y(top * f)} stroke="rgb(var(--line))" strokeDasharray="3 4" vectorEffect="non-scaling-stroke" />
+                    ))}
+                    {all.length === 0 && (
+                        <text x={W / 2} y={H / 2} textAnchor="middle" fill="rgb(var(--fg-subtle))" fontSize={13}>
+                            Waiting for measurements
+                        </text>
+                    )}
+                    {paths.map((p) => (
+                        <path key={p.name} d={p.d} fill="none" stroke={p.stroke} strokeWidth={2} strokeLinejoin="round" vectorEffect="non-scaling-stroke" />
+                    ))}
+                </svg>
+                {labels && labels.length > 1 && (
+                    <div className="mt-1 flex justify-between font-mono text-xs text-fg-subtle">
+                        <span>{labels[0]}</span>
+                        <span>{labels[labels.length - 1]}</span>
+                    </div>
+                )}
+            </div>
+        </div>
+    );
+}

@@ -1,14 +1,14 @@
 'use client';
 
-import React, { useMemo } from 'react';
+import React, { useMemo, useState } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
-import { ChevronRight, Clock, Truck } from 'lucide-react';
-import { Alert, Asset, Mission, updateMissionStatus } from '@/lib/api';
+import { ChevronRight, Clock, Truck, X } from 'lucide-react';
+import { Alert, Asset, Mission } from '@/lib/api';
 import { cn } from '@/lib/cn';
 import { useAuth } from '@/lib/AuthContext';
 import { can } from '@/lib/roles';
-import { qk } from '@/lib/queries';
+import { qk, request } from '@/lib/queries';
 import { MISSION_FLOW, humanize, priorityKey, timeAgo } from '@/lib/format';
 import { Badge, PriorityBadge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -31,17 +31,21 @@ export function MissionBoard({
     assets: Asset[];
     onSelectAlert?: (id: string) => void;
 }) {
-    const { currentUserRole } = useAuth();
+    const { permissions } = useAuth();
     const qc = useQueryClient();
-    const canUpdate = can(currentUserRole, 'updateMission');
+    // Agency officers may move their own missions forward; only command may abort.
+    const canUpdate = can(permissions, 'updateMission');
+    const canAbort = can(permissions, 'abortMission');
+    const canCreate = can(permissions, 'createMission');
+    const [confirmAbort, setConfirmAbort] = useState<string | null>(null);
 
     const advance = useMutation({
         mutationFn: async ({ id, status }: { id: string; status: string }) => {
-            if (!(await updateMissionStatus(id, status))) throw new Error('Mission status was not updated');
+            await request(`/api/v1/missions/${id}/status`, { method: 'PATCH', body: JSON.stringify({ status }) });
             return status;
         },
         onSuccess: (status) => {
-            toast.success(`Mission ${STEP_LABEL[status]?.toLowerCase() ?? humanize(status).toLowerCase()}`);
+            toast.success(status === 'ABORTED' ? 'Mission aborted; asset returned to service' : `Mission ${STEP_LABEL[status]?.toLowerCase() ?? humanize(status).toLowerCase()}`);
             qc.invalidateQueries({ queryKey: qk.missions });
             qc.invalidateQueries({ queryKey: qk.assets });
         },
@@ -62,7 +66,13 @@ export function MissionBoard({
     );
 
     if (sorted.length === 0) {
-        return <EmptyState icon={<Truck className="h-5 w-5" />} title="No active missions" description="Assign an asset from an incident to start a mission." />;
+        return (
+            <EmptyState
+                icon={<Truck className="h-5 w-5" />}
+                title="No active missions"
+                description={canCreate ? 'Assign an asset from an incident to start a mission.' : 'Missions assigned to your agency’s assets appear here.'}
+            />
+        );
     }
 
     return (
@@ -99,16 +109,40 @@ export function MissionBoard({
                         </ol>
                         {status === 'ABORTED' && <Badge tone="danger" className="mt-2">Aborted</Badge>}
 
-                        <div className="mt-2 flex items-center gap-3 text-xs text-fg-subtle">
-                            <span className="flex items-center gap-1">
+                        <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-2 text-xs text-fg-subtle">
+                            <span className="flex items-center gap-1 whitespace-nowrap">
                                 <Clock className="h-3.5 w-3.5" /> Dispatched {timeAgo(m.dispatch_time)}
                             </span>
-                            {typeof m.eta_minutes === 'number' && status !== 'ON_SITE' && <span className="font-mono">ETA {m.eta_minutes} min</span>}
-                            {canUpdate && next && (
-                                <Button size="sm" variant="secondary" className="ml-auto" loading={busy} onClick={() => advance.mutate({ id: m.id, status: next })}>
-                                    {NEXT_ACTION[status]}
-                                </Button>
-                            )}
+                            {typeof m.eta_minutes === 'number' && status !== 'ON_SITE' && <span className="whitespace-nowrap font-mono">ETA {m.eta_minutes} min</span>}
+                            <span className="ml-auto flex items-center gap-1.5">
+                                {canAbort && next && confirmAbort === m.id ? (
+                                    <>
+                                        <Button size="sm" variant="ghost" onClick={() => setConfirmAbort(null)}>
+                                            Keep
+                                        </Button>
+                                        <Button
+                                            size="sm"
+                                            variant="danger"
+                                            loading={busy}
+                                            onClick={() => {
+                                                setConfirmAbort(null);
+                                                advance.mutate({ id: m.id, status: 'ABORTED' });
+                                            }}
+                                        >
+                                            Confirm abort
+                                        </Button>
+                                    </>
+                                ) : canAbort && next ? (
+                                    <Button size="sm" variant="ghost" icon={<X className="h-3.5 w-3.5" />} disabled={busy} onClick={() => setConfirmAbort(m.id)}>
+                                        Abort
+                                    </Button>
+                                ) : null}
+                                {canUpdate && next && confirmAbort !== m.id && (
+                                    <Button size="sm" variant="secondary" loading={busy} onClick={() => advance.mutate({ id: m.id, status: next })}>
+                                        {NEXT_ACTION[status]}
+                                    </Button>
+                                )}
+                            </span>
                         </div>
                     </li>
                 );

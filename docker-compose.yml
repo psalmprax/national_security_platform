@@ -15,6 +15,16 @@ services:
       - MASTER_ENCRYPTION_KEY=${MASTER_ENCRYPTION_KEY}
       # Comma-separated responder numbers for CRITICAL alert SMS failover
       - CRITICAL_ALERT_SMS_RECIPIENTS=${CRITICAL_ALERT_SMS_RECIPIENTS:-}
+      # Status probes (System → Network)
+      - INTELLIGENCE_HTTP_URL=${INTELLIGENCE_HTTP_URL:-http://intelligence-service:8000}
+      - SENTINEL_URL=${SENTINEL_URL:-http://security-sentinel:8001}
+      # Uplink telemetry (System → Uplink). UPLINK_TYPE/PROVIDER are declared by the
+      # operator (e.g. VSAT / Starlink / Fibre). By default the container's own
+      # interface is measured; see backend/core-api/README for measuring the host link.
+      - UPLINK_TYPE=${UPLINK_TYPE:-}
+      - UPLINK_PROVIDER=${UPLINK_PROVIDER:-}
+      - UPLINK_INTERFACE=${UPLINK_INTERFACE:-}
+      - UPLINK_PROBE_TARGETS=${UPLINK_PROBE_TARGETS:-1.1.1.1:443,8.8.8.8:443}
       - ALLOWED_ORIGINS=http://localhost:8085,http://localhost:3000,http://130.61.26.105:8086,http://130.61.26.105:3000,http://130.61.26.105:3001
       # Vault Integration (AppRole)
       - VAULT_ADDR=${VAULT_ADDR:-http://vault:8200}

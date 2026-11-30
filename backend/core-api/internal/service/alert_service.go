@@ -59,6 +59,11 @@ func criticalAlertSMSRecipients(responders []string, reporterPhone string) []str
 
 // SubmitAlert processes and stores a new alert
 func (s *AlertService) SubmitAlert(ctx context.Context, userID uuid.UUID, alertType string, lat, lon float64, content string) (*models.Alert, error) {
+	alertType = NormalizeAlertType(alertType)
+	if alertType == "" {
+		return nil, fmt.Errorf("alert type is required")
+	}
+
 	// Verify user exists and get their trust score
 	user, err := db.GetUserByID(ctx, userID)
 	if err != nil {
@@ -97,19 +102,22 @@ func (s *AlertService) SubmitAlert(ctx context.Context, userID uuid.UUID, alertT
 		}
 	}
 
+	priority := determinePriorityClass(user.HierarchyWeight, alertType)
+
 	// Create alert object
 	alert := &models.Alert{
-		ID:                 uuid.New(),
-		UserID:             userID,
-		Status:             "PENDING",
-		PriorityClass:      determinePriorityClass(user.HierarchyWeight, alertType),
-		Latitude:           finalLat,
-		Longitude:          finalLon,
-		LocationSource:     locationSource,
-		ImpactRadiusMeters: 100,
-		AlertType:          alertType,
-		ContentText:        &encryptedContent,
-		VerificationCount:  0,
+		ID:                  uuid.New(),
+		UserID:              userID,
+		Status:              "PENDING",
+		PriorityClass:       priority,
+		ClassificationLevel: ClassifyAlert(priority, alertType),
+		Latitude:            finalLat,
+		Longitude:           finalLon,
+		LocationSource:      locationSource,
+		ImpactRadiusMeters:  100,
+		AlertType:           alertType,
+		ContentText:         &encryptedContent,
+		VerificationCount:   0,
 	}
 
 	// Save to database

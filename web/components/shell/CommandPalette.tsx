@@ -25,13 +25,13 @@ interface Item {
 /** ⌘K palette: jump to any section, or find an alert by type, place or ID. */
 export function CommandPalette({ open, onClose }: { open: boolean; onClose: () => void }) {
     const router = useRouter();
-    const { currentUserRole } = useAuth();
+    const { permissions } = useAuth();
     const [q, setQ] = useState('');
     const [active, setActive] = useState(0);
     const inputRef = useRef<HTMLInputElement>(null);
     const listRef = useRef<HTMLDivElement>(null);
 
-    const canSeeAlerts = sectionsFor(currentUserRole).some((s) => ['intelligence', 'tactical', 'strategic'].includes(s));
+    const canSeeAlerts = sectionsFor(permissions).some((s) => ['intelligence', 'tactical', 'strategic'].includes(s));
     const alerts = useAlerts({ enabled: open && canSeeAlerts });
     const term = q.trim().toLowerCase();
 
@@ -47,13 +47,13 @@ export function CommandPalette({ open, onClose }: { open: boolean; onClose: () =
     });
 
     const alertTarget = (id: string) => {
-        if (canAccess(currentUserRole, 'intelligence')) return `/intelligence?alert=${id}`;
-        if (canAccess(currentUserRole, 'tactical')) return `/tactical?alert=${id}`;
+        if (canAccess(permissions, 'intelligence')) return `/intelligence?alert=${id}`;
+        if (canAccess(permissions, 'tactical')) return `/tactical?alert=${id}`;
         return `/strategic?alert=${id}`;
     };
 
     const items: Item[] = useMemo(() => {
-        const nav: Item[] = NAV.filter((n) => canAccess(currentUserRole, n.id))
+        const nav: Item[] = NAV.filter((n) => canAccess(permissions, n.id))
             .filter((n) => !term || n.label.toLowerCase().includes(term) || n.description.toLowerCase().includes(term))
             .map((n) => ({
                 id: `nav-${n.id}`,
@@ -90,7 +90,7 @@ export function CommandPalette({ open, onClose }: { open: boolean; onClose: () =
         });
         return [...nav, ...alertItems];
         // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [term, alerts.data, server.data, currentUserRole, router]);
+    }, [term, alerts.data, server.data, permissions, router]);
 
     useEffect(() => {
         if (open) {

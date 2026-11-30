@@ -27,3 +27,6 @@ web/build/
 dist/
 web/dist/
 .vercel
+
+__pycache__/
+*.pyc

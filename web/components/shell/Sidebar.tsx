@@ -15,8 +15,8 @@ import { NAV } from './nav';
 
 export function Sidebar({ collapsed, onToggle }: { collapsed: boolean; onToggle: () => void }) {
     const pathname = usePathname() ?? '';
-    const { currentUserRole } = useAuth();
-    const allowed = sectionsFor(currentUserRole);
+    const { permissions } = useAuth();
+    const allowed = sectionsFor(permissions);
     const items = NAV.filter((n) => allowed.includes(n.id));
     const alerts = useAlerts({ enabled: allowed.some((s) => s === 'intelligence' || s === 'tactical') });
 

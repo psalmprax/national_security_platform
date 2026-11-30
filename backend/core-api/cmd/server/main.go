@@ -25,6 +25,8 @@ import (
 	"national_security_platform/backend/core-api/internal/middleware"
 	"national_security_platform/backend/core-api/internal/models"
 	"national_security_platform/backend/core-api/internal/mq"
+	"national_security_platform/backend/core-api/internal/netstatus"
+	"national_security_platform/backend/core-api/internal/rbac"
 	"national_security_platform/backend/core-api/internal/security"
 	"national_security_platform/backend/core-api/internal/service"
 	"national_security_platform/backend/core-api/internal/sse"
@@ -132,6 +134,25 @@ func main() {
 		log.Fatalf("Failed to run database migrations: %v", err)
 	}
 
+	// Role definitions: seed built-in roles on first run, then serve grants from the database.
+	rbac.Init(db.Pool)
+	if err := rbac.EnsureSystemRoles(context.Background(), db.Pool); err != nil {
+		log.Printf("⚠️ Could not seed roles (built-in defaults stay in force): %v", err)
+	}
+	// Apply each user's current role, clearance and status on every request
+	// (cached 30 s) rather than trusting the token until it expires.
+	middleware.SessionLookup = func(ctx context.Context, userID string) (middleware.SessionState, error) {
+		id, err := uuid.Parse(userID)
+		if err != nil {
+			return middleware.SessionState{}, middleware.ErrUnknownUser
+		}
+		role, clearance, status, err := db.GetSessionState(ctx, id)
+		if errors.Is(err, db.ErrNotFound) {
+			return middleware.SessionState{}, middleware.ErrUnknownUser
+		}
+		return middleware.SessionState{Role: role, Clearance: clearance, Status: status}, err
+	}
+
 	// Essential Security Check
 	if os.Getenv("JWT_SECRET") == "" {
 		log.Fatalf("FATAL ERROR: JWT_SECRET environment variable is not set. Refusing to start in insecure state.")
@@ -155,10 +176,15 @@ func main() {
 	// Initialize SSE
 	sse.Init()
 
+	// Measure the server's uplink (throughput from interface counters, latency
+	// and loss from TCP probes). See README "Uplink telemetry" for configuration.
+	netstatus.StartUplink(context.Background(), netstatus.UplinkConfigFromEnv())
+
 	// Subscribe to NATS alerts and broadcast to SSE
 	go func() {
 		err := mq.Subscribe(context.Background(), "alerts.>", func(msg []byte) {
-			sse.BroadcastAlert(msg)
+			// Stored content is encrypted; the stream redacts it per subscriber clearance.
+			sse.BroadcastAlert(decryptAlertPayload(msg))
 		})
 		if err != nil {
 			log.Printf("Failed to subscribe to alerts: %v", err)
@@ -213,7 +239,6 @@ func main() {
 		smsService = service.NewMockSMSService()
 	}
 	alertService := service.NewAlertService(smsService)
-	meshNetworkHandler := handlers.NewMeshNetworkHandler()
 	h := handlers.NewHandler(db.Pool, log.Default(), storageProvider)
 
 	// Setup Router
@@ -306,27 +331,44 @@ func main() {
 	r.Post("/api/v1/logs/batch", handlers.HandleLogBatch)
 
 	// --- PROTECTED ROUTES ---
+	// Every guard below is a permission (internal/rbac). Roles and their grants are
+	// stored in the database and edited from Access control → Roles.
+	perm := middleware.RequirePermission
 	r.Group(func(r chi.Router) {
-		// All routes here require a valid token
 		r.Use(middleware.AuthMiddleware)
 
 		r.Get("/api/v1/auth/me", handleMe)
 
-		// Live alert feed and alert listing expose reporter locations, so they are
-		// limited to dashboard operators (not reporters such as traditional rulers).
-		r.Group(func(r chi.Router) {
-			r.Use(middleware.RequireAnyRole(middleware.DashboardRoles...))
-			r.Get("/api/v1/events/stream", sse.Stream.HandleEvents)
-			r.Get("/api/v1/alerts", handleGetAlerts)
-		})
-		r.Get("/api/v1/alerts/{alertID}/related", h.GetRelatedAlerts)
-		// Mesh network status - available to authenticated users
-		r.Get("/api/v1/system/mesh-network", meshNetworkHandler.GetMeshNetworkStatus)
+		// Reporting (mobile app and dashboard)
 		r.Post("/api/v1/alerts", func(w http.ResponseWriter, r *http.Request) {
 			handleSubmitAlert(w, r, alertService, intelClient)
 		})
+		r.Post("/api/v1/devices/heartbeat", handleDeviceHeartbeat)
 
-		// Phase 1 Features: Protected Endpoints
+		// Alerts: listing and live feed expose reporter locations.
+		r.Group(func(r chi.Router) {
+			r.Use(perm("alerts.read"))
+			r.Get("/api/v1/events/stream", sse.Stream.HandleEvents)
+			r.Get("/api/v1/alerts", handleGetAlerts)
+			r.Get("/api/v1/alerts/{alertID}/related", h.GetRelatedAlerts)
+			r.Get("/api/v1/alerts/{id}/triangulation", handleGetAlertTriangulation)
+			r.Get("/api/v1/system/reports/sector", handleGetSectorReport)
+		})
+		r.With(perm("alerts.verify")).Post("/api/v1/alerts/{id}/verify", handleVerifyAlert)
+		r.With(perm("alerts.classify")).Post("/api/v1/admin/alerts/{id}/classify", handleUpdateAlertClassification)
+
+		// Fleet
+		r.With(perm("assets.read", "assets.agency")).Get("/api/v1/assets", agency.ListAssetsHandler)
+		r.With(perm("assets.manage")).Post("/api/v1/assets", agency.CreateAssetHandler)
+		r.With(perm("assets.dispatch")).Post("/api/v1/assets/{id}/dispatch", agency.DispatchAssetHandler)
+
+		// Missions: commanders see all; agency officers see and progress their own agency's.
+		r.With(perm("missions.manage")).Post("/api/v1/missions", handleCreateMission)
+		r.With(perm("missions.read", "missions.agency")).Get("/api/v1/missions/active", handleGetActiveMissions)
+		r.With(perm("missions.manage", "missions.agency")).Patch("/api/v1/missions/{id}/status", handleUpdateMissionStatus)
+
+		// Feature routes. Each registers its own permission guards (route-level
+		// RequirePermission or HasPermission checks inside the handler).
 		handlers.RegisterPublicAlertRoutes(r, h)
 		handlers.RegisterSafetyScoreRoutes(r, h)
 		handlers.RegisterAdminTipRoutes(r, h)
@@ -334,21 +376,6 @@ func main() {
 		handlers.RegisterTacticalRoutes(r, h)
 		handlers.RegisterRiskRoutes(r, db.Pool)
 		handlers.RegisterAgencyRoutes(r, db.Pool)
-
-		// Agency & Asset Management (Agency/Tactical Roles)
-		r.Group(func(r chi.Router) {
-			r.Use(middleware.RequireAnyRole("ADMIN", "AGENCY_OFFICER", "TACTICAL_COMMAND", "SECURITY_OFFICER", "SYSTEM_ADMIN"))
-			r.Post("/api/v1/assets/{id}/dispatch", agency.DispatchAssetHandler)
-			r.Post("/api/v1/alerts/{id}/verify", handleVerifyAlert)
-		})
-
-		// Missions (High-Privilege Tactical Roles)
-		r.Group(func(r chi.Router) {
-			r.Use(middleware.RequireAnyRole("ADMIN", "TACTICAL_COMMAND", "SECURITY_OFFICER", "SYSTEM_ADMIN"))
-			r.Post("/api/v1/missions", handleCreateMission)
-			r.Get("/api/v1/missions/active", handleGetActiveMissions)
-			r.Patch("/api/v1/missions/{id}/status", handleUpdateMissionStatus)
-		})
 
 		// Onboarding (authenticated/verified)
 		r.Post("/api/v1/auth/onboard", handleOnboard)
@@ -381,52 +408,40 @@ func main() {
 		// Evidence Ledger (Immutable Chain-Linked Audit)
 		handlers.RegisterEvidenceLedgerRoutes(r, db.Pool)
 
-		// Semantic Search
-		handlers.RegisterSearchRoutes(r, db.Pool)
-	})
+		// Search
+		r.With(perm("alerts.read")).Group(func(r chi.Router) { handlers.RegisterSearchRoutes(r, db.Pool) })
 
-	// --- SYSTEM ADMIN ROUTES (Infrastructure & Health) ---
-	r.Group(func(r chi.Router) {
-		r.Use(middleware.AuthMiddleware)
-		r.Use(middleware.RequireAnyRole("ADMIN", "SYSTEM_ADMIN"))
+		// System: measured health, network, uplink and analysis pipeline
+		r.Group(func(r chi.Router) {
+			r.Use(perm("system.read"))
+			r.Get("/api/v1/system/status", handleSystemStatus)
+			r.Get("/api/v1/system/nodes", handleSystemNodes)
+			r.Get("/api/v1/system/network", handleNetworkStatus)
+			r.Get("/api/v1/system/uplink", handleUplink)
+			r.Get("/api/v1/system/pipeline", func(w http.ResponseWriter, r *http.Request) {
+				handlePipelineStatus(w, r, intelClient)
+			})
+			r.Get("/api/v1/system/security-scans", handleGetSecurityScans)
+		})
 
-		r.Get("/api/v1/system/status", handleSystemStatus)
-		r.Get("/api/v1/system/nodes", handleSystemNodes)
-		r.Get("/api/v1/system/mesh-network", meshNetworkHandler.GetMeshNetworkStatus)
-		r.Get("/api/v1/system/security-scans", handleGetSecurityScans)
-		r.Get("/api/v1/system/telemetry/satcom", handlers.HandleSatcomTelemetry)
-	})
-
-	// --- SECURITY OFFICER ROUTES (Access & Classification) ---
-	r.Group(func(r chi.Router) {
-		r.Use(middleware.AuthMiddleware)
-		r.Use(middleware.RequireAnyRole("ADMIN", "SECURITY_OFFICER"))
-
-		r.Get("/api/v1/admin/users", handleGetAllUsers)
-		r.Post("/api/v1/admin/users/{id}/clearance", handleUpdateUserClearance)
-		r.Post("/api/v1/admin/alerts/{id}/classify", handleUpdateAlertClassification)
-		r.Get("/api/v1/admin/audit-logs", handleGetAuditLogs)
-		r.Get("/api/v1/admin/roles", handleGetRoles)
-		r.Get("/api/v1/admin/permissions", handleGetPermissions)
-	})
-
-	// --- AGENCY & ASSET MANAGEMENT (Shared Admin/Operations) ---
-	r.Group(func(r chi.Router) {
-		r.Use(middleware.AuthMiddleware)
-		r.Use(middleware.RequireAnyRole("ADMIN", "SYSTEM_ADMIN", "SECURITY_OFFICER", "TACTICAL_COMMAND", "AGENCY_OFFICER"))
-
-		r.Post("/api/v1/agencies", agency.RegisterAgencyHandler)
-		r.Get("/api/v1/assets", agency.ListAssetsHandler)
-		r.Post("/api/v1/assets", agency.CreateAssetHandler)
-	})
-
-	// Reporting & Analysis Routes (Restricted)
-	r.Group(func(r chi.Router) {
-		r.Use(middleware.AuthMiddleware)
-		r.Use(middleware.RequireAnyRole("ADMIN", "SYSTEM_ADMIN", "SECURITY_OFFICER", "CYBER_ANALYST", "STRATEGIC_PLANNER", "TACTICAL_COMMAND", "AGENCY_OFFICER"))
-
-		r.Get("/api/v1/system/reports/sector", handleGetSectorReport)
-		r.Get("/api/v1/alerts/{id}/triangulation", handleGetAlertTriangulation)
+		// Access control
+		r.Group(func(r chi.Router) {
+			r.Use(perm("users.manage"))
+			r.Get("/api/v1/admin/users", handleGetAllUsers)
+			r.Post("/api/v1/admin/users/{id}/clearance", handleUpdateUserClearance)
+			r.Post("/api/v1/admin/users/{id}/role", handleChangeUserRole)
+			r.Post("/api/v1/admin/users/{id}/approve", handleApproveUser)
+			r.Post("/api/v1/admin/users/{id}/reject", handleRejectUser)
+		})
+		r.With(perm("audit.read")).Get("/api/v1/admin/audit-logs", handleGetAuditLogs)
+		r.With(perm("users.manage", "roles.manage")).Get("/api/v1/admin/roles", handleListRoles)
+		r.With(perm("users.manage", "roles.manage")).Get("/api/v1/admin/permissions", handleListPermissions)
+		r.Group(func(r chi.Router) {
+			r.Use(perm("roles.manage"))
+			r.Post("/api/v1/admin/roles", handleCreateRole)
+			r.Put("/api/v1/admin/roles/{name}", handleUpdateRole)
+			r.Delete("/api/v1/admin/roles/{name}", handleDeleteRole)
+		})
 	})
 
 	port := os.Getenv("PORT")
@@ -647,10 +662,11 @@ func handleRequestAccess(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Handle Agency Link if provided
-	if req.AgencyID != "" {
-		agencyID, _ := uuid.Parse(req.AgencyID)
-		if err := db.AddAgencyPersonnel(r.Context(), user.ID, agencyID, req.Rank, "OPERATOR", req.BadgeNumber); err != nil {
+	// The agency the applicant names is recorded but inactive: it only scopes
+	// their fleet and mission access once an administrator approves the
+	// request (db.ApproveUser), so nobody can self-assign to an agency.
+	if agencyID, err := uuid.Parse(req.AgencyID); err == nil {
+		if err := db.AddAgencyPersonnel(r.Context(), user.ID, agencyID, req.Rank, "OPERATOR", req.BadgeNumber, false); err != nil {
 			log.Printf("Warning: failed to link user to agency during registration: %v", err)
 		}
 	}
@@ -750,17 +766,6 @@ func handleOnboard(w http.ResponseWriter, r *http.Request) {
 	}
 
 	respondJSON(w, http.StatusOK, Response{Success: true, Message: "Hardware node successfully bound"})
-}
-
-func handleMe(w http.ResponseWriter, r *http.Request) {
-	tokenUserID, _ := r.Context().Value(middleware.UserIDKey).(string)
-	userID, _ := uuid.Parse(tokenUserID)
-	user, err := db.GetUserByID(r.Context(), userID)
-	if err != nil {
-		respondJSON(w, http.StatusNotFound, Response{Success: false, Message: "User not found"})
-		return
-	}
-	respondJSON(w, http.StatusOK, user)
 }
 
 func handleSystemStatus(w http.ResponseWriter, r *http.Request) {
@@ -926,77 +931,6 @@ func handleVerifyAlert(w http.ResponseWriter, r *http.Request) {
 	respondJSON(w, http.StatusOK, Response{Success: true, Message: "Alert integrity verified"})
 }
 
-func handleCreateMission(w http.ResponseWriter, r *http.Request) {
-	var req models.CreateMissionRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		respondJSON(w, http.StatusBadRequest, Response{Success: false, Message: "Invalid request"})
-		return
-	}
-
-	commanderIDStr, _ := r.Context().Value(middleware.UserIDKey).(string)
-	commanderID, _ := uuid.Parse(commanderIDStr)
-	alertID, _ := uuid.Parse(req.AlertID)
-	assetID, _ := uuid.Parse(req.AssetID)
-
-	// In a real scenario, we would calculate ETA here
-	eta := 15
-	mission := &models.Mission{
-		ID:           uuid.New(),
-		AlertID:      alertID,
-		AssetID:      assetID,
-		CommanderID:  commanderID,
-		Status:       "ASSIGNED",
-		Priority:     req.Priority,
-		ETAMinutes:   &eta,
-		DispatchTime: time.Now(),
-	}
-
-	if err := db.CreateMission(r.Context(), mission); err != nil {
-		respondJSON(w, http.StatusInternalServerError, Response{Success: false, Message: "Failed to create mission"})
-		return
-	}
-
-	// Also update asset status to DISPATCHED
-	if err := db.UpdateAssetStatus(r.Context(), assetID, "DISPATCHED"); err != nil {
-		log.Printf("Warning: failed to update asset status: %v", err)
-	}
-
-	respondJSON(w, http.StatusCreated, mission)
-}
-
-func handleGetActiveMissions(w http.ResponseWriter, r *http.Request) {
-	missions, err := db.GetActiveMissions(r.Context())
-	if err != nil {
-		respondJSON(w, http.StatusInternalServerError, Response{Success: false, Message: "Failed to retrieve missions"})
-		return
-	}
-	respondJSON(w, http.StatusOK, missions)
-}
-
-func handleUpdateMissionStatus(w http.ResponseWriter, r *http.Request) {
-	missionIDStr := chi.URLParam(r, "id")
-	missionID, err := uuid.Parse(missionIDStr)
-	if err != nil {
-		respondJSON(w, http.StatusBadRequest, Response{Success: false, Message: "Invalid mission ID"})
-		return
-	}
-
-	var req struct {
-		Status string `json:"status"`
-	}
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		respondJSON(w, http.StatusBadRequest, Response{Success: false, Message: "Invalid request"})
-		return
-	}
-
-	if err := db.UpdateMissionStatus(r.Context(), missionID, req.Status); err != nil {
-		respondJSON(w, http.StatusInternalServerError, Response{Success: false, Message: "Failed to update mission"})
-		return
-	}
-
-	respondJSON(w, http.StatusOK, Response{Success: true, Message: "Mission status updated"})
-}
-
 func handleVerifyNIN(w http.ResponseWriter, r *http.Request, sms service.SMSService) {
 	var req VerifyNINRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
@@ -1102,54 +1036,6 @@ func handleGetAllUsers(w http.ResponseWriter, r *http.Request) {
 	respondJSON(w, http.StatusOK, users)
 }
 
-func handleUpdateUserClearance(w http.ResponseWriter, r *http.Request) {
-	userIDStr := chi.URLParam(r, "id")
-	userID, err := uuid.Parse(userIDStr)
-	if err != nil {
-		respondJSON(w, http.StatusBadRequest, Response{Success: false, Message: "Invalid user ID"})
-		return
-	}
-
-	var req struct {
-		Level string `json:"level"`
-	}
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		respondJSON(w, http.StatusBadRequest, Response{Success: false, Message: "Invalid request"})
-		return
-	}
-
-	if err := db.UpdateUserClearance(r.Context(), userID, req.Level); err != nil {
-		respondJSON(w, http.StatusInternalServerError, Response{Success: false, Message: "Failed to update clearance"})
-		return
-	}
-
-	respondJSON(w, http.StatusOK, Response{Success: true, Message: "User clearance updated"})
-}
-
-func handleUpdateAlertClassification(w http.ResponseWriter, r *http.Request) {
-	alertIDStr := chi.URLParam(r, "id")
-	alertID, err := uuid.Parse(alertIDStr)
-	if err != nil {
-		respondJSON(w, http.StatusBadRequest, Response{Success: false, Message: "Invalid alert ID"})
-		return
-	}
-
-	var req struct {
-		Level string `json:"level"`
-	}
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		respondJSON(w, http.StatusBadRequest, Response{Success: false, Message: "Invalid request"})
-		return
-	}
-
-	if err := db.UpdateAlertClassification(r.Context(), alertID, req.Level); err != nil {
-		respondJSON(w, http.StatusInternalServerError, Response{Success: false, Message: "Failed to update classification"})
-		return
-	}
-
-	respondJSON(w, http.StatusOK, Response{Success: true, Message: "Alert classification updated"})
-}
-
 func handleGetAuditLogs(w http.ResponseWriter, r *http.Request) {
 	pageStr := r.URL.Query().Get("page")
 	limitStr := r.URL.Query().Get("limit")
@@ -1172,37 +1058,4 @@ func handleGetAuditLogs(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	respondJSON(w, http.StatusOK, logs)
-}
-
-func handleGetRoles(w http.ResponseWriter, r *http.Request) {
-	roles := []string{
-		"ADMIN",
-		"SYSTEM_ADMIN",
-		"SECURITY_OFFICER",
-		"CYBER_ANALYST",
-		"STRATEGIC_PLANNER",
-		"TACTICAL_COMMAND",
-		"AGENCY_OFFICER",
-		"TRADITIONAL_RULER",
-		"GOVT_OFFICIAL",
-		"CITIZEN",
-	}
-	respondJSON(w, http.StatusOK, roles)
-}
-
-func handleGetPermissions(w http.ResponseWriter, r *http.Request) {
-	permissions := []string{
-		"READ_ALERTS_UNCLASSIFIED",
-		"READ_ALERTS_RESTRICTED",
-		"READ_ALERTS_CONFIDENTIAL",
-		"READ_ALERTS_SECRET",
-		"READ_ALERTS_TOP_SECRET",
-		"PROPOSER_ACCESS",
-		"APPROVER_ACCESS",
-		"DISPATCH_RESOURCES",
-		"MANAGE_USERS",
-		"AUDIT_VIEWER",
-		"SYSTEM_CONFIGURATION",
-	}
-	respondJSON(w, http.StatusOK, permissions)
 }

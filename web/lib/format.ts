@@ -184,3 +184,45 @@ export function shortId(id: string | null | undefined): string {
     if (!id) return '—';
     return id.replace(/-/g, '').slice(0, 8).toUpperCase();
 }
+
+/** Bits per second → "12.4 Mbps". */
+export function formatBitRate(bps: number | null | undefined): string {
+    if (bps === null || bps === undefined || isNaN(bps)) return '—';
+    const units = ['bps', 'kbps', 'Mbps', 'Gbps'];
+    let v = bps;
+    let i = 0;
+    while (v >= 1000 && i < units.length - 1) {
+        v /= 1000;
+        i += 1;
+    }
+    return `${v.toFixed(v < 10 && i > 0 ? 1 : 0)} ${units[i]}`;
+}
+
+/** Bytes → "3.2 GB". */
+export function formatBytes(bytes: number | null | undefined): string {
+    if (bytes === null || bytes === undefined || isNaN(bytes)) return '—';
+    const units = ['B', 'KB', 'MB', 'GB', 'TB'];
+    let v = bytes;
+    let i = 0;
+    while (v >= 1024 && i < units.length - 1) {
+        v /= 1024;
+        i += 1;
+    }
+    return `${v.toFixed(v < 10 && i > 0 ? 1 : 0)} ${units[i]}`;
+}
+
+/** Milliseconds → "42 ms" / "1.3 s". */
+export function formatMs(ms: number | null | undefined): string {
+    if (ms === null || ms === undefined || isNaN(ms)) return '—';
+    if (ms < 1) return `${ms.toFixed(2)} ms`;
+    if (ms < 1000) return `${Math.round(ms)} ms`;
+    return `${(ms / 1000).toFixed(1)} s`;
+}
+
+/** Seconds → "45 s" / "3 min" / "2.5 h". */
+export function formatDuration(sec: number | null | undefined): string {
+    if (sec === null || sec === undefined || isNaN(sec)) return '—';
+    if (sec < 60) return `${Math.round(sec)} s`;
+    if (sec < 3600) return `${Math.round(sec / 60)} min`;
+    return `${(sec / 3600).toFixed(1)} h`;
+}

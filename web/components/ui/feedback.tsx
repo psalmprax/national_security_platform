@@ -56,7 +56,7 @@ export function Kbd({ children }: { children: React.ReactNode }) {
     );
 }
 
-/** Inline notice for honest caveats (e.g. "decryption service not connected"). */
+/** Inline notice for caveats the reader should know about. */
 export function Notice({
     tone = 'info',
     icon,

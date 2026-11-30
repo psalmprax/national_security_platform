@@ -15,7 +15,7 @@ import { Sidebar } from './Sidebar';
 import { TopBar } from './TopBar';
 
 export function AppShell({ children }: { children: React.ReactNode }) {
-    const { user, isLoading, currentUserRole } = useAuth();
+    const { user, isLoading, permissions } = useAuth();
     const router = useRouter();
     const pathname = usePathname() ?? '';
     const [collapsed, setCollapsed] = useState(false);
@@ -65,8 +65,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     };
 
     const section = sectionForPath(pathname);
-    const allowed = section === null || canAccess(currentUserRole, section);
-    const hasAnySection = sectionsFor(currentUserRole).length > 0;
+    const allowed = section === null || canAccess(permissions, section);
+    const hasAnySection = sectionsFor(permissions).length > 0;
 
     return (
         <LiveFeedProvider enabled={hasAnySection}>
@@ -86,8 +86,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                                     title="This section is outside your access"
                                     description="Your role does not include this area. If you need it for your duties, ask a security officer to review your access."
                                     action={
-                                        defaultPathFor(currentUserRole) ? (
-                                            <Button variant="secondary" onClick={() => router.push(defaultPathFor(currentUserRole)!)}>
+                                        defaultPathFor(permissions) ? (
+                                            <Button variant="secondary" onClick={() => router.push(defaultPathFor(permissions)!)}>
                                                 Go to my workspace
                                             </Button>
                                         ) : undefined

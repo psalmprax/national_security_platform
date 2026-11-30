@@ -49,9 +49,14 @@ type User struct {
 	IdentityProvider    string     `json:"identity_provider"`
 	BiometricEnrolled   bool       `json:"biometric_enrolled"`
 	IdentityNotes       *string    `json:"identity_notes,omitempty"`
-	PasswordHash        *string    `json:"-"` // Never expose password hash in JSON
-	CreatedAt           time.Time  `json:"created_at"`
-	UpdatedAt           time.Time  `json:"updated_at"`
+	// Filled by GetAllUsers only: the user's agency, and whether that
+	// membership is confirmed (false = declared in an access request and not
+	// yet approved).
+	AgencyName      *string   `json:"agency_name,omitempty"`
+	AgencyConfirmed *bool     `json:"agency_confirmed,omitempty"`
+	PasswordHash    *string   `json:"-"` // Never expose password hash in JSON
+	CreatedAt       time.Time `json:"created_at"`
+	UpdatedAt       time.Time `json:"updated_at"`
 }
 
 type State struct {

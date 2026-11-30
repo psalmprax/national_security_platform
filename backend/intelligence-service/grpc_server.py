@@ -10,38 +10,75 @@ sys.path.append(os.path.join(os.path.dirname(__file__), 'backend'))
 import national_security_pb2
 import national_security_pb2_grpc
 from nlp_analyzer import analyze_alert_description
+from pipeline_metrics import metrics
 
 logger = logging.getLogger("intelligence-service-grpc")
 
 class IntelligenceServiceServicer(national_security_pb2_grpc.IntelligenceServiceServicer):
-    def __init__(self, db_pool=None):
+    """Analyses alerts sent by core-api.
+
+    core-api sends the plaintext report over this (mTLS) channel; it is never
+    published to NATS or stored unencrypted. Results are written back to the
+    alert together with analysed_at, which the dashboard uses to show the
+    analysis backlog and latency.
+    """
+
+    def __init__(self, db_pool=None, on_analysed=None):
         self.db_pool = db_pool
+        # Optional coroutine function(alert_id, content, analysis) for Tier 2 review.
+        self.on_analysed = on_analysed
+
+    async def _persist(self, alert_id, severity, risk_keywords):
+        if not self.db_pool:
+            metrics.skip("persist")
+            return
+        started = metrics.start()
+        try:
+            async with self.db_pool.acquire() as conn:
+                await conn.execute(
+                    "UPDATE alerts SET severity_score = $1, risk_keywords = $2, analysed_at = now() WHERE id = $3",
+                    severity, risk_keywords, alert_id
+                )
+            metrics.finish("persist", started)
+        except Exception as e:
+            metrics.finish("persist", started, ok=False, error=str(e))
+            logger.error(f"❌ Failed to persist analysis for {alert_id}: {e}")
 
     async def AnalyzeAlert(self, request, context):
         logger.info(f"Received gRPC AnalyzeAlert request for ID: {request.alert_id}")
-        
+
         content = request.content_text
         if not content:
+            # Nothing to analyse (e.g. a silent duress alert). Record that it was seen.
+            metrics.skip("tier1")
+            await self._persist(request.alert_id, None, [])
             return national_security_pb2.AnalyzeResponse(
                 alert_id=request.alert_id,
-                severity_score=0.1,
+                severity_score=0.0,
                 risk_keywords=[],
                 english_translation="",
                 category="general"
             )
 
-        # Use the advanced NLP analyzer
-        analysis = analyze_alert_description(content)
-        
+        started = metrics.start()
+        try:
+            analysis = analyze_alert_description(content)
+        except Exception as e:
+            metrics.finish("tier1", started, ok=False, error=str(e))
+            logger.error(f"Tier 1 analysis failed for {request.alert_id}: {e}")
+            await context.abort(grpc.StatusCode.INTERNAL, "analysis failed")
+            return
+        metrics.finish("tier1", started)
+
         severity = 0.2
         urgency_map = {'critical': 0.95, 'high': 0.75, 'medium': 0.5, 'low': 0.2}
         if 'urgency_level' in analysis:
             severity = urgency_map.get(analysis['urgency_level'], 0.2)
-        
+
         # Flatten entities into prefixed risk_keywords
-        risk_keywords = analysis.get('keywords', [])
+        risk_keywords = list(analysis.get('keywords', []))
         entities = analysis.get('entities', {})
-        
+
         for person in entities.get('people', []):
             risk_keywords.append(f"PERSON:{person}")
         for location in entities.get('locations', []):
@@ -52,7 +89,7 @@ class IntelligenceServiceServicer(national_security_pb2_grpc.IntelligenceService
             risk_keywords.append(f"WEAPON:{weapon}")
         for org in entities.get('organizations', []):
             risk_keywords.append(f"ORG:{org}")
-            
+
         response = national_security_pb2.AnalyzeResponse(
             alert_id=request.alert_id,
             severity_score=severity,
@@ -60,28 +97,22 @@ class IntelligenceServiceServicer(national_security_pb2_grpc.IntelligenceService
             english_translation=request.content_text,
             category=analysis.get('urgency_level', 'general')
         )
-        
         if severity > 0.7:
             response.category = "emergency"
-            
-        # Update database asynchronously
-        if self.db_pool:
-            try:
-                async with self.db_pool.acquire() as conn:
-                    await conn.execute(
-                        "UPDATE alerts SET severity_score = $1, risk_keywords = $2 WHERE id = $3",
-                        severity, risk_keywords, request.alert_id
-                    )
-                    logger.info(f"💾 Persisted gRPC analysis for {request.alert_id} to database.")
-            except Exception as e:
-                logger.error(f"❌ Failed to persist gRPC analysis to DB: {e}")
-            
+
+        await self._persist(request.alert_id, severity, risk_keywords)
+
+        if self.on_analysed:
+            asyncio.create_task(self.on_analysed(request.alert_id, content, analysis))
+        else:
+            metrics.skip("tier2")
+
         return response
 
-async def serve(db_pool=None):
+async def serve(db_pool=None, on_analysed=None):
     server = grpc.aio.server()
     national_security_pb2_grpc.add_IntelligenceServiceServicer_to_server(
-        IntelligenceServiceServicer(db_pool=db_pool), server
+        IntelligenceServiceServicer(db_pool=db_pool, on_analysed=on_analysed), server
     )
     port = os.getenv("GRPC_PORT", "50051")
     

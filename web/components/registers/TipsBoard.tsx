@@ -19,12 +19,12 @@ type Filter = 'pending' | 'verified' | 'rejected' | 'all';
 
 /** Public tip line review queue. Tips are anonymous; review before acting. */
 export function TipsBoard() {
-    const { currentUserRole } = useAuth();
+    const { permissions } = useAuth();
     const tips = useTips();
     const qc = useQueryClient();
     const [filter, setFilter] = useState<Filter>('pending');
     const [q, setQ] = useState('');
-    const canReview = can(currentUserRole, 'reviewTips');
+    const canReview = can(permissions, 'reviewTips');
 
     const review = useMutation({
         mutationFn: async ({ id, status }: { id: string; status: 'verified' | 'rejected' }) => {

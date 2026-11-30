@@ -17,6 +17,10 @@ export interface User {
     status: string;
     created_at: string;
     updated_at: string;
+    /** Role the current session token carries (what the API enforces). */
+    session_role?: string;
+    /** Permissions of the session's role, from the API. */
+    permissions?: string[];
 }
 
 interface AuthContextType {
@@ -29,6 +33,8 @@ interface AuthContextType {
     isAuthenticated: boolean;
     /** Canonical role, e.g. TACTICAL_COMMAND */
     currentUserRole: string | undefined;
+    /** Permissions held by this session (drives what the UI offers). */
+    permissions: string[];
 }
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
@@ -50,7 +56,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
                     data
                         ? {
                               ...data,
-                              role: normalizeRole(data.role),
+                              role: normalizeRole(data.session_role || data.role),
+                              permissions: Array.isArray(data.permissions) ? data.permissions : [],
                               clearance_level: normalizeRole(data.clearance_level) || 'UNCLASSIFIED',
                           }
                         : null
@@ -98,6 +105,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
                 checkAuth: fetchUserInfo,
                 isAuthenticated: !!user,
                 currentUserRole: user?.role,
+                permissions: user?.permissions ?? [],
             }}
         >
             {children}

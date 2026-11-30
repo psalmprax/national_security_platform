@@ -16,12 +16,9 @@ import {
     EvidenceLedgerEntry,
     MissingPerson,
     Mission,
-    Permission,
-    Role,
     SafetyScore,
     SectorReport,
     SecurityScan,
-    ServiceHealth,
     SystemStatus,
     TriangulatedAsset,
     apiFetch,
@@ -102,8 +99,10 @@ export const qk = {
     tips: ['tips'] as const,
     missing: ['missing-persons'] as const,
     scans: ['security-scans'] as const,
-    health: (s: string) => ['health', s] as const,
     users: ['admin', 'users'] as const,
+    network: ['system', 'network'] as const,
+    uplink: ['system', 'uplink'] as const,
+    pipeline: ['system', 'pipeline'] as const,
     roles: ['admin', 'roles'] as const,
     permissions: ['admin', 'permissions'] as const,
     audit: ['admin', 'audit'] as const,
@@ -229,32 +228,6 @@ export function useSecurityScans(opts?: Opts<SecurityScan[]>) {
     });
 }
 
-const HEALTH_PATHS = { core: '/health/core', intelligence: '/health/intelligence', sentinel: '/health/sentinel' } as const;
-
-export function useServiceHealth(service: keyof typeof HEALTH_PATHS) {
-    return useQuery<ServiceHealth & { latency_ms?: number }, ApiError>({
-        queryKey: qk.health(service),
-        queryFn: async () => {
-            const started = performance.now();
-            try {
-                const res = await fetch(HEALTH_PATHS[service], { cache: 'no-store' });
-                const latency = Math.round(performance.now() - started);
-                if (!res.ok) return { status: 'OFFLINE', service, latency_ms: latency };
-                const body = await res.json().catch(() => ({}));
-                return {
-                    service,
-                    ...body,
-                    status: String(body?.status || 'OPERATIONAL').toUpperCase() as ServiceHealth['status'],
-                    latency_ms: latency,
-                };
-            } catch {
-                return { status: 'OFFLINE', service };
-            }
-        },
-        refetchInterval: 30_000,
-    });
-}
-
 export function useEvidenceLedger(opts?: Opts<EvidenceLedgerEntry[]>) {
     return useQuery<EvidenceLedgerEntry[], ApiError>({
         queryKey: qk.ledger,
@@ -281,6 +254,10 @@ export interface AdminUser {
     biometric_enrolled?: boolean;
     trust_score?: number;
     created_at?: string;
+    /** Agency the user belongs to, or declared in their access request. */
+    agency_name?: string;
+    /** False while the agency is only declared (confirmed by approval). */
+    agency_confirmed?: boolean;
 }
 
 export function useUsers(opts?: Opts<AdminUser[]>) {
@@ -292,24 +269,40 @@ export function useUsers(opts?: Opts<AdminUser[]>) {
     });
 }
 
-export function useRoles(opts?: Opts<Role[]>) {
-    return useQuery<Role[], ApiError>({
+export interface RoleDef {
+    name: string;
+    description: string;
+    is_system: boolean;
+    immutable: boolean;
+    permissions: string[];
+    user_count: number;
+    updated_at?: string;
+}
+
+export interface PermissionDef {
+    name: string;
+    group: string;
+    description: string;
+}
+
+export function useRoles(opts?: Opts<RoleDef[]>) {
+    return useQuery<RoleDef[], ApiError>({
         queryKey: qk.roles,
         queryFn: async () =>
             ensureArray<any>(await request('/api/v1/admin/roles')).map((r) => ({
                 ...r,
                 permissions: Array.isArray(r.permissions) ? r.permissions : [],
             })),
-        staleTime: 5 * 60_000,
+        staleTime: 30_000,
         ...opts,
     });
 }
 
-export function usePermissions(opts?: Opts<Permission[]>) {
-    return useQuery<Permission[], ApiError>({
+export function usePermissionCatalogue(opts?: Opts<PermissionDef[]>) {
+    return useQuery<PermissionDef[], ApiError>({
         queryKey: qk.permissions,
-        queryFn: async () => ensureArray<Permission>(await request('/api/v1/admin/permissions')),
-        staleTime: 5 * 60_000,
+        queryFn: async () => ensureArray<PermissionDef>(await request('/api/v1/admin/permissions')),
+        staleTime: 10 * 60_000,
         ...opts,
     });
 }
@@ -343,7 +336,7 @@ export function useAuditLog(opts?: Opts<AuditRecord[]>) {
     return useQuery<AuditRecord[], ApiError>({
         queryKey: qk.audit,
         queryFn: async () =>
-            ensureArray<any>(await request('/api/v1/admin/audit-logs')).map((l) => ({
+            ensureArray<any>(await request('/api/v1/admin/audit-logs?limit=200')).map((l) => ({
                 ...l,
                 timestamp: l.timestamp || l.created_at,
                 changes: decodeChanges(l.changes),
@@ -363,3 +356,143 @@ export function useAgencies(opts?: Opts<Agency[]>) {
 }
 
 export { formatLabel };
+
+// ---------------- Measured system status ----------------
+
+export interface NetworkNode {
+    id: string;
+    name: string;
+    kind: string;
+    target: string;
+    status: 'ONLINE' | 'DEGRADED' | 'OFFLINE' | 'DISABLED';
+    latency_ms: number | null;
+    detail?: string;
+    checked_at: string;
+}
+
+export interface FieldSummary {
+    total: number;
+    online: number;
+    recent: number;
+    stale: number;
+    dormant: number;
+    queued_alerts: number;
+    last_check_in: string | null;
+    online_window: string;
+    by_network: Record<string, number>;
+    by_state: { state: string; online: number; total: number }[];
+    registered_devices: number;
+}
+
+export interface NetworkStatus {
+    nodes: NetworkNode[];
+    online_nodes: number;
+    total_nodes: number;
+    checked_at: string;
+    field: FieldSummary | null;
+    field_error?: string;
+}
+
+export function useNetworkStatus(opts?: Opts<NetworkStatus>) {
+    return useQuery<NetworkStatus, ApiError>({
+        queryKey: qk.network,
+        queryFn: () => request<NetworkStatus>('/api/v1/system/network'),
+        refetchInterval: 15_000,
+        ...opts,
+    });
+}
+
+export interface UplinkSample {
+    at: string;
+    rx_bps: number | null;
+    tx_bps: number | null;
+    rtt_ms: number | null;
+    loss_pct: number | null;
+    jitter_ms: number | null;
+}
+
+export interface UplinkStatus {
+    status: 'UP' | 'DEGRADED' | 'DOWN' | 'UNKNOWN';
+    link_type: string;
+    provider: string;
+    interface: string;
+    source: string;
+    targets: string[];
+    interval_sec: number;
+    current: UplinkSample | null;
+    samples: UplinkSample[];
+    error?: string;
+    started_at: string;
+    rx_total_bytes?: number;
+    tx_total_bytes?: number;
+}
+
+export function useUplink(opts?: Opts<UplinkStatus>) {
+    return useQuery<UplinkStatus, ApiError>({
+        queryKey: qk.uplink,
+        queryFn: () => request<UplinkStatus>('/api/v1/system/uplink'),
+        refetchInterval: 10_000,
+        ...opts,
+    });
+}
+
+export interface TierSnapshot {
+    name: string;
+    description: string;
+    completed: number;
+    failed: number;
+    skipped: number;
+    last_run_at: number | null;
+    last_success_at: number | null;
+    last_error: string | null;
+    last_error_at: number | null;
+    latency_ms: { p50: number | null; p95: number | null; samples: number };
+}
+
+export interface PipelineStatus {
+    checked_at: string;
+    client: {
+        target: string;
+        mutual_tls: boolean;
+        calls: number;
+        failures: number;
+        last_call_at: string | null;
+        last_success_at: string | null;
+        last_error?: string;
+        last_error_at?: string | null;
+        avg_latency_ms: number;
+    } | null;
+    client_error?: string;
+    backlog?: {
+        received: number;
+        analysed: number;
+        awaiting: number;
+        oldest_awaiting: string | null;
+        median_latency_sec: number | null;
+        p95_latency_sec: number | null;
+        last_analysed_at: string | null;
+    };
+    backlog_error?: string;
+    service?: {
+        started_at: number;
+        uptime_sec: number;
+        in_flight: number;
+        tiers: Record<'tier1' | 'tier2' | 'persist', TierSnapshot>;
+        tier1_model: string | null;
+        tier1_ready: boolean;
+        tier2_provider: string | null;
+        tier2_model: string | null;
+        tier2_enabled: boolean;
+        persistence_enabled: boolean;
+    };
+    service_error?: string;
+}
+
+export function usePipelineStatus(opts?: Opts<PipelineStatus>) {
+    return useQuery<PipelineStatus, ApiError>({
+        queryKey: qk.pipeline,
+        queryFn: () => request<PipelineStatus>('/api/v1/system/pipeline'),
+        refetchInterval: 15_000,
+        ...opts,
+    });
+}

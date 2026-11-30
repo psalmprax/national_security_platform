@@ -2,9 +2,11 @@ package middleware
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"strings"
 
+	"national_security_platform/backend/core-api/internal/rbac"
 	"national_security_platform/backend/core-api/internal/security"
 )
 
@@ -22,28 +24,6 @@ var clearanceLevels = map[string]int{
 	"CONFIDENTIAL": 3,
 	"SECRET":       4,
 	"TOP_SECRET":   5,
-}
-
-// DashboardRoles are the operator roles allowed into the command dashboard.
-// Reporter roles (e.g. TRADITIONAL_RULER, citizens) are deliberately excluded.
-var DashboardRoles = []string{
-	"ADMIN",
-	"SYSTEM_ADMIN",
-	"SECURITY_OFFICER",
-	"CYBER_ANALYST",
-	"STRATEGIC_PLANNER",
-	"TACTICAL_COMMAND",
-	"AGENCY_OFFICER",
-}
-
-// IsDashboardRole reports whether role is one of DashboardRoles.
-func IsDashboardRole(role string) bool {
-	for _, r := range DashboardRoles {
-		if r == role {
-			return true
-		}
-	}
-	return false
 }
 
 // ClearanceRank returns the numeric rank of a clearance/classification level,
@@ -85,11 +65,56 @@ func AuthMiddleware(next http.Handler) http.Handler {
 			return
 		}
 
+		// The token proves identity; current access comes from the database
+		// (see SessionLookup) so that revocations apply without waiting for
+		// the token to expire.
+		role, clearance := claims.Role, claims.ClearanceLevel
+		if SessionLookup != nil {
+			st, err := currentSession(r.Context(), claims.UserID)
+			switch {
+			case errors.Is(err, errSessionUnavailable):
+				http.Error(w, "Service temporarily unavailable", http.StatusServiceUnavailable)
+				return
+			case err != nil:
+				http.Error(w, "Unauthorized: account not found", http.StatusUnauthorized)
+				return
+			case st.Status != "ACTIVE":
+				http.Error(w, "Unauthorized: account is not active", http.StatusUnauthorized)
+				return
+			}
+			role, clearance = st.Role, st.Clearance
+		}
+
 		ctx := context.WithValue(r.Context(), UserIDKey, claims.UserID)
-		ctx = context.WithValue(ctx, UserRoleKey, claims.Role)
-		ctx = context.WithValue(ctx, UserClearanceKey, claims.ClearanceLevel)
+		ctx = context.WithValue(ctx, UserRoleKey, role)
+		ctx = context.WithValue(ctx, UserClearanceKey, clearance)
 		next.ServeHTTP(w, r.WithContext(ctx))
 	})
+}
+
+// RequirePermission allows the request if the caller's role holds at least one
+// of the given permissions (see internal/rbac). Must be used AFTER AuthMiddleware.
+func RequirePermission(perms ...string) func(http.Handler) http.Handler {
+	return func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			for _, p := range perms {
+				if HasPermission(r.Context(), p) {
+					next.ServeHTTP(w, r)
+					return
+				}
+			}
+			http.Error(w, "Forbidden: insufficient permissions", http.StatusForbidden)
+		})
+	}
+}
+
+// HasPermission reports whether the authenticated caller's role holds perm.
+func HasPermission(ctx context.Context, perm string) bool {
+	role, ok := ctx.Value(UserRoleKey).(string)
+	if !ok || role == "" {
+		return false
+	}
+	return rbac.Has(ctx, role, perm)
 }
 
 // RequireRole enforces a specific role. Must be used AFTER AuthMiddleware.

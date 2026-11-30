@@ -9,9 +9,9 @@ import { EmptyState } from '@/components/ui/feedback';
 
 /** Sends each user to the first workspace their role allows. */
 export default function Home() {
-    const { currentUserRole } = useAuth();
+    const { permissions } = useAuth();
     const router = useRouter();
-    const target = defaultPathFor(currentUserRole);
+    const target = defaultPathFor(permissions);
 
     useEffect(() => {
         if (target) router.replace(target);

@@ -23,9 +23,9 @@ type QFilter = 'priority' | 'all';
 type Side = 'missions' | 'fleet';
 
 function TacticalView() {
-    const { currentUserRole } = useAuth();
+    const { permissions } = useAuth();
     const alerts = useAlerts();
-    const missions = useMissions({ enabled: can(currentUserRole, 'viewMissions') });
+    const missions = useMissions({ enabled: can(permissions, 'viewMissions') });
     const assets = useAssets();
     const { selectedId, select } = useSelectedAlert();
     const [qf, setQf] = useState<QFilter>('priority');
@@ -131,7 +131,7 @@ function TacticalView() {
                                 <AlertDetail alert={selected} compact />
                             </div>
                             <div className="flex flex-none flex-wrap items-center justify-end gap-2 border-t border-line px-5 py-3">
-                                {can(currentUserRole, 'broadcastPublicAlert') && (
+                                {can(permissions, 'broadcastPublicAlert') && (
                                     <Button variant="outline" icon={<Megaphone className="h-4 w-4" />} onClick={() => setBroadcast(true)}>
                                         Warn public
                                     </Button>
@@ -153,7 +153,7 @@ function TacticalView() {
                             </div>
                             <div className="min-h-0 flex-1 overflow-y-auto">
                                 {side === 'missions' ? (
-                                    !can(currentUserRole, 'viewMissions') ? (
+                                    !can(permissions, 'viewMissions') ? (
                                         <EmptyState title="Missions are not available to your role" />
                                     ) : missions.isError ? (
                                         <ErrorState description={missions.error.message} />

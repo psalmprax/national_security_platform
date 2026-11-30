@@ -785,9 +785,9 @@ Features implemented across multiple phases that were not previously documented 
 - **Function**: Automated database dumps to S3-compatible object storage on a scheduled basis.
 - **Security**: Uses TLS-secured connections to CockroachDB and MinIO via mounted certificates.
 
-### 19.5 AI Agent System HUD
-- **Component**: `AgentSystemStatus.tsx` — Floating, draggable panel displaying Core Engine (OpenClaw, Agent Zero, Native) and Intelligence Layer (RAG, CrewAI, Actions) metrics.
-- **Design**: Military-grade tactical aesthetic with angular cut-corner geometry, animated scan lines, and SVG hex icon containers.
+### 19.5 AI Agent System HUD (retired)
+- Retired in December 2026. Its figures were generated randomly by the intelligence service (`/hybrid-status`) rather than measured, as were the mesh-network and satellite-telemetry panels.
+- Replaced by measured views under **System**: *Network* (dependency probes and field-device check-ins), *Uplink* (interface counters and probe latency) and *Analysis pipeline* (per-tier counters from the intelligence service plus backlog from the alerts table). See `backend/core-api/README.md`.
 
 ## 20. Phase 28: Closing Architecture Audit Gaps (Feb 2026)
 Implementation of all remaining architectural promises to achieve full parity between documentation and code.

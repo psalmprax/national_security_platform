@@ -57,19 +57,8 @@ func (h *Handler) CreatePublicAlert(w http.ResponseWriter, r *http.Request) {
 
 	// Get user from context (set by auth middleware)
 	userID, _ := r.Context().Value(middleware.UserIDKey).(string)
-	userRole, _ := r.Context().Value(middleware.UserRoleKey).(string)
-
-	// Authorization: Only specific roles can create public alerts
-	allowedRoles := map[string]bool{
-		"ADMIN":             true,
-		"SYSTEM_ADMIN":      true,
-		"SECURITY_OFFICER":  true,
-		"TACTICAL_COMMAND":  true,
-		"STRATEGIC_PLANNER": true,
-		"CYBER_ANALYST":     true,
-	}
-
-	if !allowedRoles[userRole] {
+	// Authorization: requires the public_alerts.broadcast permission
+	if !middleware.HasPermission(r.Context(), "public_alerts.broadcast") {
 		http.Error(w, "Insufficient permissions to create public alerts", http.StatusForbidden)
 		return
 	}

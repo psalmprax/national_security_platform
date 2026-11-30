@@ -67,7 +67,7 @@ export function AlertSubtitle({ alert }: { alert: Alert }) {
 
 /** Body of the incident drawer / panel. */
 export function AlertDetail({ alert, compact }: { alert: Alert; compact?: boolean }) {
-    const { currentUserRole: role } = useAuth();
+    const { permissions: role } = useAuth();
     const qc = useQueryClient();
     const triangulation = useTriangulation(alert.id);
     const related = useRelatedAlerts(compact ? null : alert.id);
@@ -117,8 +117,9 @@ export function AlertDetail({ alert, compact }: { alert: Alert; compact?: boolea
                     </Notice>
                 ) : isEncrypted ? (
                     <div className="space-y-2">
-                        <Notice tone="neutral" icon={<Lock className="h-4 w-4" />} title="Encrypted at rest">
-                            The report text is stored encrypted and the decryption service is not connected to this dashboard.
+                        <Notice tone="warning" icon={<Lock className="h-4 w-4" />} title="Could not be decrypted">
+                            The server could not decrypt this report with its current key. It may have been stored under an earlier key; ask a system
+                            administrator to check key rotation.
                         </Notice>
                         <button onClick={() => setShowCipher((s) => !s)} className="text-xs text-fg-subtle hover:text-fg-muted">
                             {showCipher ? 'Hide ciphertext' : 'Show ciphertext'}
@@ -293,7 +294,7 @@ function EvidenceLink({ mediaKey }: { mediaKey: string }) {
 
 /** Footer actions for the incident drawer: verify and (re)classify. */
 export function AlertActions({ alert }: { alert: Alert }) {
-    const { currentUserRole: role } = useAuth();
+    const { permissions: role } = useAuth();
     const qc = useQueryClient();
     const [level, setLevel] = useState(classificationKey(alert.classification_level));
 

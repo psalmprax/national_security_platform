@@ -29,11 +29,11 @@ const THREAT_TONE: Record<string, 'critical' | 'urgent' | 'warning' | 'success'>
 };
 
 function AgencyPortalView() {
-    const { currentUserRole } = useAuth();
+    const { permissions } = useAuth();
     const sector = useSectorReport();
     const assets = useAssets();
     const alerts = useAlerts();
-    const canMissions = can(currentUserRole, 'viewMissions');
+    const canMissions = can(permissions, 'viewMissions');
     const missions = useMissions({ enabled: canMissions });
     const { selectedId, select } = useSelectedAlert();
     const [side, setSide] = useState<Side>('incidents');
@@ -137,7 +137,7 @@ function AgencyPortalView() {
                         <div className="flex-none border-t border-line p-3">
                             <p className="flex items-start gap-2 text-xs text-fg-subtle">
                                 <Info className="mt-0.5 h-3.5 w-3.5 flex-none" />
-                                Mission assignments are coordinated by tactical command. Your fleet’s status updates here as missions progress.
+                                Your role does not include missions. Your fleet’s status still updates here as tactical command dispatches it.
                             </p>
                         </div>
                     )}

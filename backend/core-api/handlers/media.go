@@ -24,15 +24,15 @@ const evidenceBucket = "national-security-evidence"
 // canAccessAlert reports whether the caller may read or attach evidence for an
 // alert: the original reporter always may; dashboard operators may if their
 // clearance is at least the alert's classification level.
+// Operators need the alerts.read permission.
 func canAccessAlert(r *http.Request, reporterID uuid.UUID, classification string) bool {
 	userID, _ := r.Context().Value(middleware.UserIDKey).(string)
-	role, _ := r.Context().Value(middleware.UserRoleKey).(string)
 	clearance, _ := r.Context().Value(middleware.UserClearanceKey).(string)
 
 	if userID != "" && userID == reporterID.String() {
 		return true
 	}
-	if !middleware.IsDashboardRole(role) {
+	if !middleware.HasPermission(r.Context(), "alerts.read") {
 		return false
 	}
 

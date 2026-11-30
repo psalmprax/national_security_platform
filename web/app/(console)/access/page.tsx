@@ -3,12 +3,24 @@
 import React, { Suspense, useMemo, useState } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
-import { Building2, Check, Fingerprint, IdCard, Plus, ShieldCheck, Users } from 'lucide-react';
-import { Agency, apiFetch, updateUserClearance } from '@/lib/api';
+import { Building2, Check, Eye, Fingerprint, IdCard, Pencil, Plus, Trash2, Users } from 'lucide-react';
+import { Agency, apiFetch } from '@/lib/api';
 import { cn } from '@/lib/cn';
 import { useAuth } from '@/lib/AuthContext';
-import { can, roleLabel } from '@/lib/roles';
-import { AdminUser, AuditRecord, qk, useAgencies, useAuditLog, usePermissions, useRoles, useUsers } from '@/lib/queries';
+import { ADMINISTRATIVE_GROUP, can, grantable, normalizeRole, roleLabel } from '@/lib/roles';
+import {
+    AdminUser,
+    AuditRecord,
+    PermissionDef,
+    RoleDef,
+    qk,
+    request,
+    useAgencies,
+    useAuditLog,
+    usePermissionCatalogue,
+    useRoles,
+    useUsers,
+} from '@/lib/queries';
 import {
     CLASSIFICATION_LEVELS,
     CLASSIFICATION_META,
@@ -22,12 +34,12 @@ import {
 } from '@/lib/format';
 import { useTabParam } from '@/lib/useTabParam';
 import { Workspace } from '@/components/shell/Workspace';
-import { PageHeader } from '@/components/ui/panel';
+import { Field, PageHeader } from '@/components/ui/panel';
 import { Tabs, Segmented } from '@/components/ui/tabs';
 import { Badge, ClassificationBadge, StatusBadge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { EmptyState, ErrorState } from '@/components/ui/feedback';
-import { FormField, Input, SearchInput, Select } from '@/components/ui/form';
+import { EmptyState, ErrorState, Notice } from '@/components/ui/feedback';
+import { FormField, Input, SearchInput, Select, Textarea } from '@/components/ui/form';
 import { Dialog } from '@/components/ui/overlay';
 import { Column, DataTable } from '@/components/ui/table';
 
@@ -37,6 +49,7 @@ type Tab = (typeof TABS)[number];
 function AccessView() {
     const [tab, setTab] = useTabParam<Tab>(TABS, 'users');
     const users = useUsers();
+    const roles = useRoles();
     const pending = (users.data ?? []).filter((u) => String(u.status).toUpperCase() === 'PENDING').length;
 
     return (
@@ -55,7 +68,7 @@ function AccessView() {
                     onChange={setTab}
                     items={[
                         { id: 'users', label: 'Users & clearance', count: users.data?.length },
-                        { id: 'roles', label: 'Roles & permissions' },
+                        { id: 'roles', label: 'Roles & permissions', count: roles.data?.length },
                         { id: 'agencies', label: 'Agencies' },
                         { id: 'audit', label: 'Audit log' },
                     ]}
@@ -70,41 +83,62 @@ function AccessView() {
     );
 }
 
+// ---------------- Shared ----------------
+
+async function post(path: string, body: unknown, method = 'POST') {
+    return request<{ success: boolean; message?: string }>(path, { method, body: JSON.stringify(body) });
+}
+
+/** Permissions that control access itself (only holders may pass them on). */
+function useAdministrative() {
+    const catalogue = usePermissionCatalogue();
+    return useMemo(() => new Set((catalogue.data ?? []).filter((p) => p.group === ADMINISTRATIVE_GROUP).map((p) => p.name)), [catalogue.data]);
+}
+
+/**
+ * Roles the signed-in user may hand out. Mirrors the API rule: operational
+ * permissions are fine; administrative ones only if you hold them.
+ */
+function useAssignableRoles() {
+    const roles = useRoles();
+    const administrative = useAdministrative();
+    const { permissions, user: me } = useAuth();
+    return useMemo(() => {
+        const isAdmin = normalizeRole(me?.role) === 'ADMIN';
+        return (roles.data ?? []).filter((r) => isAdmin || (!r.immutable && grantable(r.permissions, permissions, administrative)));
+    }, [roles.data, permissions, me?.role, administrative]);
+}
+
+/** Clearance levels the signed-in user may grant: up to their own. */
+function useGrantableLevels() {
+    const { user: me } = useAuth();
+    const mine = CLASSIFICATION_LEVELS.indexOf(classificationKey(me?.clearance_level));
+    return CLASSIFICATION_LEVELS.filter((_, i) => i <= mine);
+}
+
 // ---------------- Users ----------------
 
 type UFilter = 'all' | 'pending' | 'active';
+const isPending = (u: AdminUser) => String(u.status).toUpperCase() === 'PENDING';
 
 function UsersTab({ pending }: { pending: number }) {
     const users = useUsers();
-    const { currentUserRole, user: me } = useAuth();
-    const qc = useQueryClient();
+    const { permissions, user: me } = useAuth();
     const [q, setQ] = useState('');
     const [role, setRole] = useState('all');
     const [filter, setFilter] = useState<UFilter>('all');
-    const [change, setChange] = useState<{ user: AdminUser; level: ClassificationKey } | null>(null);
-    const canManage = can(currentUserRole, 'manageUsers');
-
-    const mutate = useMutation({
-        mutationFn: async ({ id, level }: { id: string; level: string }) => {
-            if (!(await updateUserClearance(id, level))) throw new Error('Clearance was not changed');
-        },
-        onSuccess: () => {
-            toast.success('Clearance updated and logged');
-            qc.invalidateQueries({ queryKey: qk.users });
-            qc.invalidateQueries({ queryKey: qk.audit });
-            setChange(null);
-        },
-        onError: (e: Error) => toast.error(e.message),
-    });
+    const [review, setReview] = useState<AdminUser | null>(null);
+    const [manage, setManage] = useState<AdminUser | null>(null);
+    const canManage = can(permissions, 'manageUsers');
 
     const roles = useMemo(() => [...new Set((users.data ?? []).map((u) => u.role))].sort(), [users.data]);
     const rows = useMemo(() => {
         const term = q.trim().toLowerCase();
         return (users.data ?? [])
             .filter((u) => role === 'all' || u.role === role)
-            .filter((u) => filter === 'all' || (filter === 'pending' ? String(u.status).toUpperCase() === 'PENDING' : String(u.status).toUpperCase() === 'ACTIVE'))
+            .filter((u) => filter === 'all' || (filter === 'pending' ? isPending(u) : String(u.status).toUpperCase() === 'ACTIVE'))
             .filter((u) => !term || [u.full_name, u.phone_number, u.email].some((f) => String(f || '').toLowerCase().includes(term)))
-            .sort((a, b) => (a.full_name || '').localeCompare(b.full_name || ''));
+            .sort((a, b) => Number(isPending(b)) - Number(isPending(a)) || (a.full_name || '').localeCompare(b.full_name || ''));
     }, [users.data, q, role, filter]);
 
     const columns: Column<AdminUser>[] = [
@@ -121,27 +155,17 @@ function UsersTab({ pending }: { pending: number }) {
                 </div>
             ),
         },
-        { key: 'role', header: 'Role', cell: (u) => <span className="text-fg-muted">{roleLabel(u.role)}</span> },
         {
-            key: 'clearance',
-            header: 'Clearance',
-            width: '240px',
+            key: 'role',
+            header: 'Role',
             cell: (u) => (
-                <div className="flex items-center gap-2">
-                    <ClassificationBadge level={u.clearance_level} />
-                    {canManage && u.id !== me?.id && (
-                        <Button
-                            size="sm"
-                            variant="ghost"
-                            className="opacity-0 transition-opacity focus:opacity-100 group-hover:opacity-100"
-                            onClick={() => setChange({ user: u, level: classificationKey(u.clearance_level) })}
-                        >
-                            Change
-                        </Button>
-                    )}
-                </div>
+                <span className="text-fg-muted">
+                    {isPending(u) && <span className="mr-1 text-xs text-fg-subtle">Requested:</span>}
+                    {roleLabel(u.role)}
+                </span>
             ),
         },
+        { key: 'clearance', header: 'Clearance', cell: (u) => <ClassificationBadge level={u.clearance_level} /> },
         { key: 'status', header: 'Status', cell: (u) => <StatusBadge status={u.status} /> },
         {
             key: 'id',
@@ -157,7 +181,27 @@ function UsersTab({ pending }: { pending: number }) {
                 </div>
             ),
         },
-        { key: 'since', header: 'Member since', align: 'right', cell: (u) => <span className="text-fg-muted">{formatDate(u.created_at)}</span> },
+        {
+            key: 'since',
+            header: 'Since',
+            cell: (u) => <span className="text-fg-muted">{isPending(u) ? `Requested ${timeAgo(u.created_at)}` : formatDate(u.created_at)}</span>,
+        },
+        {
+            key: 'actions',
+            header: '',
+            align: 'right',
+            width: '120px',
+            cell: (u) =>
+                !canManage || u.id === me?.id ? null : isPending(u) ? (
+                    <Button size="sm" variant="primary" onClick={() => setReview(u)}>
+                        Review
+                    </Button>
+                ) : String(u.status).toUpperCase() === 'REJECTED' ? null : (
+                    <Button size="sm" variant="ghost" className="opacity-0 transition-opacity focus:opacity-100 group-hover:opacity-100" onClick={() => setManage(u)}>
+                        Manage
+                    </Button>
+                ),
+        },
     ];
 
     return (
@@ -169,7 +213,7 @@ function UsersTab({ pending }: { pending: number }) {
                     items={[
                         { id: 'all', label: 'All' },
                         { id: 'active', label: 'Active' },
-                        { id: 'pending', label: <span className={pending ? 'text-warning' : undefined}>Pending approval {pending}</span> },
+                        { id: 'pending', label: <span className={pending ? 'text-warning' : undefined}>Awaiting review {pending}</span> },
                     ]}
                 />
                 <Select value={role} onChange={(e) => setRole(e.target.value)} className="w-[200px]" aria-label="Role">
@@ -191,115 +235,583 @@ function UsersTab({ pending }: { pending: number }) {
                     getRowId={(u) => u.id}
                     loading={users.isLoading}
                     className="flex-1 px-3"
-                    rowClassName={(u) => (String(u.status).toUpperCase() === 'PENDING' ? 'bg-warning/5' : undefined)}
+                    rowClassName={(u) => (isPending(u) ? 'bg-warning/5' : undefined)}
                     empty={<EmptyState icon={<Users className="h-5 w-5" />} title="No users match" />}
                 />
             )}
+            {review && <ReviewDialog user={review} onClose={() => setReview(null)} />}
+            {manage && <ManageDialog user={manage} onClose={() => setManage(null)} />}
+        </>
+    );
+}
 
-            <Dialog
-                open={!!change}
-                onClose={() => setChange(null)}
-                size="sm"
-                title="Change clearance"
-                footer={
+function ReviewDialog({ user, onClose }: { user: AdminUser; onClose: () => void }) {
+    const qc = useQueryClient();
+    const assignable = useAssignableRoles();
+    const levels = useGrantableLevels();
+    const requested = normalizeRole(user.role);
+    const [role, setRole] = useState<string>('');
+    const [clearance, setClearance] = useState<ClassificationKey>('UNCLASSIFIED');
+    const [note, setNote] = useState('');
+    const [mode, setMode] = useState<'approve' | 'reject'>('approve');
+    const chosen = role || (assignable.some((r) => r.name === requested) ? requested : '');
+    const roleDef = assignable.find((r) => r.name === chosen);
+
+    const done = (msg: string) => {
+        toast.success(msg);
+        qc.invalidateQueries({ queryKey: qk.users });
+        qc.invalidateQueries({ queryKey: qk.audit });
+        qc.invalidateQueries({ queryKey: qk.roles });
+        onClose();
+    };
+    const approve = useMutation({
+        mutationFn: () => post(`/api/v1/admin/users/${user.id}/approve`, { role: chosen, clearance_level: clearance, note }),
+        onSuccess: () => done(`${user.full_name || 'User'} approved as ${roleLabel(chosen)}`),
+        onError: (e: Error) => toast.error(e.message),
+    });
+    const reject = useMutation({
+        mutationFn: () => post(`/api/v1/admin/users/${user.id}/reject`, { note }),
+        onSuccess: () => done('Request rejected and logged'),
+        onError: (e: Error) => toast.error(e.message),
+    });
+
+    return (
+        <Dialog
+            open
+            onClose={onClose}
+            title="Review access request"
+            description="Your decision, role and clearance are written to the audit log."
+            footer={
+                mode === 'approve' ? (
                     <>
-                        <Button variant="ghost" onClick={() => setChange(null)}>
+                        <Button variant="danger" className="mr-auto" onClick={() => setMode('reject')}>
+                            Reject…
+                        </Button>
+                        <Button variant="ghost" onClick={onClose}>
                             Cancel
                         </Button>
-                        <Button
-                            variant="primary"
-                            loading={mutate.isPending}
-                            disabled={!change || change.level === classificationKey(change.user.clearance_level)}
-                            onClick={() => change && mutate.mutate({ id: change.user.id, level: change.level })}
-                        >
-                            Confirm change
+                        <Button variant="primary" loading={approve.isPending} disabled={!chosen} icon={<Check className="h-4 w-4" />} onClick={() => approve.mutate()}>
+                            Approve access
                         </Button>
                     </>
-                }
-            >
-                {change && (
-                    <div className="space-y-4 text-sm text-fg-muted">
-                        <p>
-                            Set the highest classification <span className="font-medium text-fg">{change.user.full_name}</span> ({roleLabel(change.user.role)}) may
-                            see.
-                        </p>
-                        <FormField label="Clearance" htmlFor="clr">
-                            <Select id="clr" value={change.level} onChange={(e) => setChange({ ...change, level: e.target.value as ClassificationKey })}>
-                                {CLASSIFICATION_LEVELS.map((l) => (
-                                    <option key={l} value={l}>
-                                        {CLASSIFICATION_META[l].label}
-                                    </option>
-                                ))}
-                            </Select>
-                        </FormField>
-                        <div className="flex items-center gap-2">
-                            <ClassificationBadge level={change.user.clearance_level} />
-                            <span>→</span>
-                            <ClassificationBadge level={change.level} />
+                ) : (
+                    <>
+                        <Button variant="ghost" onClick={() => setMode('approve')}>
+                            Back
+                        </Button>
+                        <Button variant="danger" loading={reject.isPending} disabled={!note.trim()} onClick={() => reject.mutate()}>
+                            Confirm rejection
+                        </Button>
+                    </>
+                )
+            }
+        >
+            <div className="space-y-5 text-sm">
+                <dl className="grid grid-cols-2 gap-x-4 gap-y-3 rounded border border-line bg-raised/40 p-3">
+                    <Field label="Applicant">{user.full_name || 'Unnamed'}</Field>
+                    <Field label="Phone" mono>
+                        {user.phone_number}
+                    </Field>
+                    <Field label="Requested role">{roleLabel(user.role)}</Field>
+                    <Field label="Submitted">{formatDateTime(user.created_at)}</Field>
+                    <Field label="Agency">
+                        {user.agency_name ? (
+                            <span title="Approving confirms this membership; until then it gives no access to the agency’s fleet or missions.">
+                                {user.agency_name} <span className="text-fg-subtle">· declared</span>
+                            </span>
+                        ) : (
+                            '—'
+                        )}
+                    </Field>
+                    <Field label="Email">{user.email || '—'}</Field>
+                    <Field label="Identity">
+                        <span className={user.nin_verified ? 'text-success' : 'text-warning'}>NIN {user.nin_verified ? 'verified' : 'not verified'}</span>
+                    </Field>
+                </dl>
+
+                {mode === 'approve' ? (
+                    <>
+                        <div className="grid grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)] gap-4">
+                            <FormField
+                                label="Grant role"
+                                htmlFor="rv-role"
+                                hint={chosen && chosen !== requested ? 'Differs from the role requested' : undefined}
+                                error={!assignable.length ? 'You cannot assign any role' : undefined}
+                            >
+                                <Select id="rv-role" value={chosen} onChange={(e) => setRole(e.target.value)}>
+                                    {!chosen && <option value="">Choose a role…</option>}
+                                    {assignable.map((r) => (
+                                        <option key={r.name} value={r.name}>
+                                            {roleLabel(r.name)}
+                                            {r.name === requested ? ' (requested)' : ''}
+                                        </option>
+                                    ))}
+                                </Select>
+                            </FormField>
+                            <FormField label="Clearance" htmlFor="rv-clr" hint="Up to your own clearance">
+                                <Select id="rv-clr" value={clearance} onChange={(e) => setClearance(e.target.value as ClassificationKey)}>
+                                    {levels.map((l) => (
+                                        <option key={l} value={l}>
+                                            {CLASSIFICATION_META[l].label}
+                                        </option>
+                                    ))}
+                                </Select>
+                            </FormField>
                         </div>
-                        <p className="text-xs text-fg-subtle">Takes effect at their next sign-in; existing sessions keep the old clearance for up to 24 hours.</p>
-                    </div>
+                        {roleDef && (
+                            <div>
+                                <div className="eyebrow mb-2">This role can</div>
+                                <PermissionChips perms={roleDef.permissions} />
+                            </div>
+                        )}
+                        {!assignable.some((r) => r.name === requested) && (
+                            <Notice tone="warning" title="You cannot grant the requested role">
+                                {roleLabel(user.role)} includes administrative permissions you do not hold. Grant a different role, or ask someone with broader access to
+                                review this request.
+                            </Notice>
+                        )}
+                        <FormField label="Note" htmlFor="rv-note" hint="Optional. Kept with the decision.">
+                            <Textarea id="rv-note" value={note} onChange={(e) => setNote(e.target.value)} className="min-h-[64px]" />
+                        </FormField>
+                    </>
+                ) : (
+                    <FormField label="Reason for rejection" htmlFor="rv-reason" required hint="Kept with the decision in the audit log.">
+                        <Textarea id="rv-reason" autoFocus value={note} onChange={(e) => setNote(e.target.value)} />
+                    </FormField>
                 )}
-            </Dialog>
-        </>
+            </div>
+        </Dialog>
+    );
+}
+
+function ManageDialog({ user, onClose }: { user: AdminUser; onClose: () => void }) {
+    const qc = useQueryClient();
+    const assignable = useAssignableRoles();
+    const levels = useGrantableLevels();
+    const current = normalizeRole(user.role);
+    const [role, setRole] = useState(current);
+    const [level, setLevel] = useState<ClassificationKey>(classificationKey(user.clearance_level));
+    const canTouch = assignable.some((r) => r.name === current) && levels.includes(classificationKey(user.clearance_level));
+    const changed = role !== current || level !== classificationKey(user.clearance_level);
+
+    const save = useMutation({
+        mutationFn: async () => {
+            if (role !== current) await post(`/api/v1/admin/users/${user.id}/role`, { role });
+            if (level !== classificationKey(user.clearance_level)) await post(`/api/v1/admin/users/${user.id}/clearance`, { level });
+        },
+        onSuccess: () => {
+            toast.success('Access updated and logged');
+            qc.invalidateQueries({ queryKey: qk.users });
+            qc.invalidateQueries({ queryKey: qk.audit });
+            qc.invalidateQueries({ queryKey: qk.roles });
+            onClose();
+        },
+        onError: (e: Error) => {
+            toast.error(e.message);
+            qc.invalidateQueries({ queryKey: qk.users });
+        },
+    });
+
+    return (
+        <Dialog
+            open
+            onClose={onClose}
+            size="sm"
+            title={`Manage ${user.full_name || 'user'}`}
+            footer={
+                <>
+                    <Button variant="ghost" onClick={onClose}>
+                        Cancel
+                    </Button>
+                    <Button variant="primary" loading={save.isPending} disabled={!changed || !canTouch} onClick={() => save.mutate()}>
+                        Save changes
+                    </Button>
+                </>
+            }
+        >
+            {!canTouch ? (
+                <Notice tone="warning" title="Outside your authority">
+                    This user holds administrative permissions or a clearance above yours, so only someone with broader access can change their access.
+                </Notice>
+            ) : (
+                <div className="space-y-4 text-sm">
+                    <FormField label="Role" htmlFor="mg-role">
+                        <Select id="mg-role" value={role} onChange={(e) => setRole(e.target.value)}>
+                            {assignable.map((r) => (
+                                <option key={r.name} value={r.name}>
+                                    {roleLabel(r.name)}
+                                </option>
+                            ))}
+                        </Select>
+                    </FormField>
+                    <FormField label="Clearance" htmlFor="mg-clr" hint="The highest classification they may read.">
+                        <Select id="mg-clr" value={level} onChange={(e) => setLevel(e.target.value as ClassificationKey)}>
+                            {levels.map((l) => (
+                                <option key={l} value={l}>
+                                    {CLASSIFICATION_META[l].label}
+                                </option>
+                            ))}
+                        </Select>
+                    </FormField>
+                    {level !== classificationKey(user.clearance_level) && (
+                        <div className="flex items-center gap-2">
+                            <ClassificationBadge level={user.clearance_level} />
+                            <span className="text-fg-subtle">→</span>
+                            <ClassificationBadge level={level} />
+                        </div>
+                    )}
+                    <p className="text-xs text-fg-subtle">Applies to their open sessions within 30 seconds.</p>
+                </div>
+            )}
+        </Dialog>
     );
 }
 
 // ---------------- Roles ----------------
 
+function PermissionChips({ perms }: { perms: string[] }) {
+    const catalogue = usePermissionCatalogue();
+    const desc = new Map((catalogue.data ?? []).map((p) => [p.name, p.description]));
+    if (perms.length === 0) return <span className="text-xs text-fg-subtle">No dashboard permissions</span>;
+    return (
+        <div className="flex flex-wrap gap-1">
+            {perms.map((p) => (
+                <span key={p} title={desc.get(p)} className="rounded border border-line bg-raised px-1.5 py-0.5 font-mono text-xs text-fg-muted">
+                    {p}
+                </span>
+            ))}
+        </div>
+    );
+}
+
+type RView = 'list' | 'matrix';
+
 function RolesTab() {
     const roles = useRoles();
-    const perms = usePermissions();
-    const users = useUsers();
+    const catalogue = usePermissionCatalogue();
+    const { permissions, user: me } = useAuth();
+    const [view, setView] = useState<RView>('list');
+    const [editing, setEditing] = useState<RoleDef | 'new' | null>(null);
+    const canEdit = can(permissions, 'manageRoles');
+    const isAdmin = normalizeRole(me?.role) === 'ADMIN';
+    const mine = useMemo(() => new Set(permissions), [permissions]);
+    const administrative = useAdministrative();
+    const myRole = normalizeRole(me?.role);
+    const withinMine = (r: RoleDef) => isAdmin || (r.name !== myRole && grantable(r.permissions, permissions, administrative));
 
-    const permNames = useMemo(() => {
-        const all = new Set<string>((perms.data ?? []).map((p) => p.name));
-        (roles.data ?? []).forEach((r) => r.permissions.forEach((p) => all.add(p)));
-        return [...all].sort();
-    }, [perms.data, roles.data]);
-
-    const memberCount = (role: string) => (users.data ?? []).filter((u) => u.role.replace(/\s/g, '_').toUpperCase() === role.replace(/\s/g, '_').toUpperCase()).length;
+    const groups = useMemo(() => {
+        const m = new Map<string, PermissionDef[]>();
+        (catalogue.data ?? []).forEach((p) => m.set(p.group, [...(m.get(p.group) ?? []), p]));
+        return [...m.entries()];
+    }, [catalogue.data]);
 
     if (roles.isError) return <ErrorState description={roles.error.message} />;
-    if (roles.isLoading) return <div className="m-6 skeleton h-64" />;
-    if ((roles.data ?? []).length === 0) return <EmptyState title="No roles defined" />;
+
+    const columns: Column<RoleDef>[] = [
+        {
+            key: 'name',
+            header: 'Role',
+            cell: (r) => (
+                <div>
+                    <div className="flex items-center gap-2 font-medium text-fg">
+                        {roleLabel(r.name)}
+                        {r.immutable ? <Badge tone="neutral">Fixed</Badge> : r.is_system ? <Badge tone="neutral">Built-in</Badge> : <Badge tone="info">Custom</Badge>}
+                    </div>
+                    <div className="font-mono text-xs text-fg-subtle">{r.name}</div>
+                </div>
+            ),
+        },
+        { key: 'desc', header: 'Description', cell: (r) => <span className="line-clamp-2 text-fg-muted">{r.description || '—'}</span> },
+        {
+            key: 'perms',
+            header: 'Permissions',
+            cell: (r) => (
+                <span className="font-mono text-fg-muted">
+                    {r.immutable ? 'All' : r.permissions.length}
+                    <span className="ml-1 font-sans text-xs text-fg-subtle">
+                        {r.immutable ? '' : `· ${r.permissions.filter((p) => p.startsWith('view.')).length} workspace${r.permissions.filter((p) => p.startsWith('view.')).length === 1 ? '' : 's'}`}
+                    </span>
+                </span>
+            ),
+        },
+        { key: 'users', header: 'Users', align: 'right', cell: (r) => <span className="font-mono text-fg-muted">{r.user_count}</span> },
+        {
+            key: 'edit',
+            header: '',
+            align: 'right',
+            width: '100px',
+            cell: (r) => (
+                <Button size="sm" variant="ghost" icon={r.immutable || !canEdit || !withinMine(r) ? <Eye className="h-3.5 w-3.5" /> : <Pencil className="h-3.5 w-3.5" />} onClick={() => setEditing(r)}>
+                    {r.immutable || !canEdit || !withinMine(r) ? 'View' : 'Edit'}
+                </Button>
+            ),
+        },
+    ];
 
     return (
-        <div className="min-h-0 flex-1 overflow-auto px-6 py-4">
-            <div className="overflow-hidden rounded-md border border-line">
-                <table className="w-full border-separate border-spacing-0 text-sm">
-                    <thead className="sticky top-0 bg-surface">
-                        <tr>
-                            <th className="h-10 border-b border-line px-4 text-left text-xs font-medium text-fg-subtle">Permission</th>
-                            {(roles.data ?? []).map((r) => (
-                                <th key={r.id} className="h-10 border-b border-l border-line px-3 text-center text-xs font-medium text-fg-muted">
-                                    <div className="text-fg">{roleLabel(r.name)}</div>
-                                    <div className="font-normal text-fg-subtle">{memberCount(r.name)} users</div>
-                                </th>
-                            ))}
-                        </tr>
-                    </thead>
-                    <tbody>
-                        {permNames.map((p) => (
-                            <tr key={p} className="hover:bg-raised/50">
-                                <td className="h-10 border-b border-line px-4 font-mono text-xs text-fg-muted">{p}</td>
-                                {(roles.data ?? []).map((r) => {
-                                    const has = r.permissions.includes(p) || r.permissions.includes('all');
-                                    return (
-                                        <td key={r.id} className="h-10 border-b border-l border-line text-center">
-                                            {has ? <Check className="mx-auto h-4 w-4 text-accent" aria-label="Granted" /> : <span className="text-fg-subtle">·</span>}
-                                        </td>
-                                    );
-                                })}
-                            </tr>
-                        ))}
-                    </tbody>
-                </table>
+        <>
+            <div className="flex flex-none items-center gap-2 border-b border-line px-6 py-2.5">
+                <Segmented<RView>
+                    value={view}
+                    onChange={setView}
+                    items={[
+                        { id: 'list', label: 'Roles' },
+                        { id: 'matrix', label: 'Compare permissions' },
+                    ]}
+                />
+                <span className="ml-2 text-xs text-fg-subtle">Changes take effect on every server within 30 seconds.</span>
+                {canEdit && (
+                    <Button variant="secondary" className="ml-auto" icon={<Plus className="h-4 w-4" />} onClick={() => setEditing('new')}>
+                        New role
+                    </Button>
+                )}
             </div>
-            <p className="mt-3 flex items-center gap-1.5 text-xs text-fg-subtle">
-                <ShieldCheck className="h-3.5 w-3.5" /> Role definitions are managed in the core API. This view is read-only.
-            </p>
-        </div>
+
+            {view === 'list' ? (
+                <DataTable
+                    columns={columns}
+                    rows={roles.data ?? []}
+                    getRowId={(r) => r.name}
+                    loading={roles.isLoading}
+                    onRowClick={(r) => setEditing(r)}
+                    className="flex-1 px-3"
+                    empty={<EmptyState title="No roles defined" />}
+                />
+            ) : (
+                <div className="min-h-0 flex-1 overflow-auto px-6 py-4">
+                    <div className="overflow-x-auto rounded-md border border-line">
+                        <table className="w-full border-separate border-spacing-0 text-sm">
+                            <thead className="sticky top-0 z-10 bg-surface">
+                                <tr>
+                                    <th className="sticky left-0 h-12 min-w-[260px] border-b border-line bg-surface px-4 text-left text-xs font-medium text-fg-subtle">Permission</th>
+                                    {(roles.data ?? []).map((r) => (
+                                        <th key={r.name} className="h-12 min-w-[96px] border-b border-l border-line px-2 text-center text-xs font-medium text-fg-muted">
+                                            <div className="text-fg">{roleLabel(r.name)}</div>
+                                            <div className="font-normal text-fg-subtle">
+                                                {r.user_count} {r.user_count === 1 ? 'user' : 'users'}
+                                            </div>
+                                        </th>
+                                    ))}
+                                </tr>
+                            </thead>
+                            <tbody>
+                                {groups.map(([group, perms]) => (
+                                    <React.Fragment key={group}>
+                                        <tr>
+                                            <td colSpan={(roles.data?.length ?? 0) + 1} className="border-b border-line bg-raised/60 px-4 py-1.5 text-xs font-semibold text-fg-muted">
+                                                {group}
+                                            </td>
+                                        </tr>
+                                        {perms.map((p) => (
+                                            <tr key={p.name} className="hover:bg-raised/50">
+                                                <td className="sticky left-0 border-b border-line bg-surface px-4 py-2">
+                                                    <div className="text-fg">{p.description}</div>
+                                                    <div className="font-mono text-xs text-fg-subtle">{p.name}</div>
+                                                </td>
+                                                {(roles.data ?? []).map((r) => (
+                                                    <td key={r.name} className="border-b border-l border-line text-center">
+                                                        {r.immutable || r.permissions.includes(p.name) ? (
+                                                            <Check className="mx-auto h-4 w-4 text-accent" aria-label="Granted" />
+                                                        ) : (
+                                                            <span className="text-fg-subtle">·</span>
+                                                        )}
+                                                    </td>
+                                                ))}
+                                            </tr>
+                                        ))}
+                                    </React.Fragment>
+                                ))}
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            )}
+
+            {editing && (
+                <RoleEditor
+                    role={editing === 'new' ? undefined : editing}
+                    groups={groups}
+                    readOnly={editing !== 'new' && (editing.immutable || !canEdit || !withinMine(editing))}
+                    ownRole={editing !== 'new' && !isAdmin && editing.name === myRole}
+                    canGrant={(p) => isAdmin || mine.has(p) || !administrative.has(p)}
+                    onClose={() => setEditing(null)}
+                />
+            )}
+        </>
+    );
+}
+
+const ROLE_NAME = /^[A-Z][A-Z0-9_]{2,39}$/;
+
+function RoleEditor({
+    role,
+    groups,
+    readOnly,
+    ownRole,
+    canGrant,
+    onClose,
+}: {
+    role?: RoleDef;
+    groups: [string, PermissionDef[]][];
+    readOnly: boolean;
+    ownRole?: boolean;
+    canGrant: (perm: string) => boolean;
+    onClose: () => void;
+}) {
+    const qc = useQueryClient();
+    const creating = !role;
+    const [name, setName] = useState(role?.name ?? '');
+    const [description, setDescription] = useState(role?.description ?? '');
+    const [perms, setPerms] = useState<Set<string>>(new Set(role?.permissions ?? []));
+    const [confirmDelete, setConfirmDelete] = useState(false);
+    const nameOk = !creating || ROLE_NAME.test(name);
+    const dirty =
+        creating || description !== (role?.description ?? '') || perms.size !== role.permissions.length || role.permissions.some((p) => !perms.has(p));
+
+    const finish = (msg: string) => {
+        toast.success(msg);
+        qc.invalidateQueries({ queryKey: qk.roles });
+        qc.invalidateQueries({ queryKey: qk.audit });
+        onClose();
+    };
+    const save = useMutation({
+        mutationFn: () =>
+            creating
+                ? post('/api/v1/admin/roles', { name, description, permissions: [...perms] })
+                : post(`/api/v1/admin/roles/${encodeURIComponent(role.name)}`, { description, permissions: [...perms] }, 'PUT'),
+        onSuccess: () => finish(creating ? `Role ${name} created` : 'Role saved; applies within 30 seconds'),
+        onError: (e: Error) => toast.error(e.message),
+    });
+    const remove = useMutation({
+        mutationFn: () => post(`/api/v1/admin/roles/${encodeURIComponent(role!.name)}`, {}, 'DELETE'),
+        onSuccess: () => finish('Role deleted'),
+        onError: (e: Error) => toast.error(e.message),
+    });
+
+    const toggle = (p: string) =>
+        setPerms((prev) => {
+            const next = new Set(prev);
+            if (next.has(p)) next.delete(p);
+            else next.add(p);
+            return next;
+        });
+
+    const deletable = !!role && !role.is_system && !role.immutable && !readOnly;
+
+    return (
+        <Dialog
+            open
+            onClose={onClose}
+            size="lg"
+            title={creating ? 'New role' : readOnly ? roleLabel(role.name) : `Edit ${roleLabel(role.name)}`}
+            description={
+                role?.immutable
+                    ? 'The administrator role always holds every permission and cannot be changed.'
+                    : ownRole
+                      ? 'This is your own role. Someone else with role management must change it, so nobody can widen their own access.'
+                      : readOnly
+                        ? 'You can view this role but not change it.'
+                      : 'Administrative permissions can only be granted by someone who holds them. Every change is written to the audit log.'
+            }
+            footer={
+                readOnly ? (
+                    <Button variant="secondary" onClick={onClose}>
+                        Close
+                    </Button>
+                ) : (
+                    <>
+                        {deletable &&
+                            (confirmDelete ? (
+                                <Button variant="danger" className="mr-auto" loading={remove.isPending} onClick={() => remove.mutate()}>
+                                    Confirm delete
+                                </Button>
+                            ) : (
+                                <Button
+                                    variant="ghost"
+                                    className="mr-auto text-critical"
+                                    icon={<Trash2 className="h-4 w-4" />}
+                                    disabled={role.user_count > 0}
+                                    title={role.user_count > 0 ? 'Reassign its users first' : undefined}
+                                    onClick={() => setConfirmDelete(true)}
+                                >
+                                    Delete role
+                                </Button>
+                            ))}
+                        <Button variant="ghost" onClick={onClose}>
+                            Cancel
+                        </Button>
+                        <Button variant="primary" loading={save.isPending} disabled={!dirty || !nameOk || (creating && !name)} onClick={() => save.mutate()}>
+                            {creating ? 'Create role' : 'Save role'}
+                        </Button>
+                    </>
+                )
+            }
+        >
+            <div className="space-y-5 text-sm">
+                <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,1.6fr)] gap-4">
+                    <FormField
+                        label="Name"
+                        htmlFor="rl-name"
+                        required={creating}
+                        error={creating && name && !nameOk ? 'Capital letters, digits and underscores; 3–40 characters' : undefined}
+                        hint={creating ? 'For example FIELD_MEDIC' : role?.user_count ? `${role.user_count} ${role.user_count === 1 ? 'user holds' : 'users hold'} this role` : undefined}
+                    >
+                        <Input
+                            id="rl-name"
+                            className="font-mono uppercase"
+                            value={name}
+                            disabled={!creating}
+                            onChange={(e) => setName(e.target.value.toUpperCase().replace(/[^A-Z0-9_]/g, '_'))}
+                        />
+                    </FormField>
+                    <FormField label="Description" htmlFor="rl-desc">
+                        <Input id="rl-desc" value={description} disabled={readOnly} onChange={(e) => setDescription(e.target.value)} placeholder="What this role is for" />
+                    </FormField>
+                </div>
+
+                {role?.immutable ? null : (
+                    <div className="max-h-[48vh] space-y-4 overflow-y-auto pr-1">
+                        {groups.map(([group, list]) => (
+                            <fieldset key={group}>
+                                <legend className="eyebrow mb-2">{group}</legend>
+                                <div className="grid grid-cols-1 gap-1 sm:grid-cols-2">
+                                    {list.map((p) => {
+                                        const allowed = canGrant(p.name);
+                                        const disabled = readOnly || (!allowed && !perms.has(p.name));
+                                        return (
+                                            <label
+                                                key={p.name}
+                                                className={cn(
+                                                    'flex items-start gap-2.5 rounded border px-2.5 py-2 transition-colors',
+                                                    perms.has(p.name) ? 'border-accent/40 bg-accent/5' : 'border-line',
+                                                    disabled ? 'cursor-not-allowed opacity-60' : 'cursor-pointer hover:bg-raised'
+                                                )}
+                                                title={!allowed ? 'Administrative permission you do not hold, so you cannot grant it' : undefined}
+                                            >
+                                                <input
+                                                    type="checkbox"
+                                                    className="mt-0.5 h-4 w-4 flex-none accent-accent"
+                                                    checked={perms.has(p.name)}
+                                                    disabled={disabled}
+                                                    onChange={() => toggle(p.name)}
+                                                />
+                                                <span className="min-w-0">
+                                                    <span className="block text-fg">{p.description}</span>
+                                                    <span className="font-mono text-xs text-fg-subtle">{p.name}</span>
+                                                </span>
+                                            </label>
+                                        );
+                                    })}
+                                </div>
+                            </fieldset>
+                        ))}
+                    </div>
+                )}
+                {!readOnly && ![...perms].some((p) => p.startsWith('view.')) && (
+                    <Notice tone="neutral">Without a workspace permission, users with this role can sign in to the API but will not see a dashboard.</Notice>
+                )}
+            </div>
+        </Dialog>
     );
 }
 
@@ -307,7 +819,7 @@ function RolesTab() {
 
 function AgenciesTab() {
     const agencies = useAgencies();
-    const { currentUserRole } = useAuth();
+    const { permissions } = useAuth();
     const qc = useQueryClient();
     const [open, setOpen] = useState(false);
     const [form, setForm] = useState({ name: '', acronym: '', type: 'POLICE', jurisdiction_scope: 'FEDERAL' });
@@ -361,7 +873,7 @@ function AgenciesTab() {
         <>
             <div className="flex flex-none items-center justify-between border-b border-line px-6 py-2.5">
                 <span className="text-sm text-fg-muted">{agencies.data?.length ?? 0} agencies registered</span>
-                {can(currentUserRole, 'manageUsers') && (
+                {can(permissions, 'manageAgencies') && (
                     <Button variant="secondary" icon={<Plus className="h-4 w-4" />} onClick={() => setOpen(true)}>
                         Register agency
                     </Button>

@@ -72,8 +72,8 @@ function StrategicView() {
 
 function Overview({ onSelect, selectedId }: { onSelect: (id: string) => void; selectedId: string | null }) {
     const alerts = useAlerts();
-    const { currentUserRole } = useAuth();
-    const canSeeMissions = can(currentUserRole, 'viewMissions');
+    const { permissions } = useAuth();
+    const canSeeMissions = can(permissions, 'viewMissions');
     const missions = useMissions({ enabled: canSeeMissions });
     const data = useMemo(() => alerts.data ?? [], [alerts.data]);
     const s = useMemo(() => computeAlertStats(data), [data]);

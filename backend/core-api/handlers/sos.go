@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"national_security_platform/backend/core-api/internal/middleware"
+	"national_security_platform/backend/core-api/internal/service"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
@@ -61,12 +62,12 @@ func (h *Handler) CreateSOSAlert(w http.ResponseWriter, r *http.Request) {
 			id, user_id, status, priority_class,
 			location, impact_radius_meters, broadcast_radius_meters,
 			alert_type, content_text, severity_score, verification_count,
-			created_at
+			classification_level, created_at
 		) VALUES (
 			$1, $2, 'ACTIVE', 'CRITICAL',
 			ST_SetSRID(ST_MakePoint($3, $4), 4326), $5, $6,
 			'SOS', 'EMERGENCY SOS SIGNAL DETECTED', 1.0, 1,
-			NOW()
+			$7, NOW()
 		)
 		RETURNING created_at
 	`
@@ -76,6 +77,7 @@ func (h *Handler) CreateSOSAlert(w http.ResponseWriter, r *http.Request) {
 		alertID, userID, req.Longitude, req.Latitude,
 		100, // Impact radius (immediate vicinity)
 		broadcastRadius,
+		service.ClassifyAlert("CRITICAL", "SOS"), // SECRET: carries the person's identity and live location
 	).Scan(&createdAt)
 
 	if err != nil {
@@ -98,12 +100,13 @@ func (h *Handler) CreateSOSAlert(w http.ResponseWriter, r *http.Request) {
 
 	// Publish to NATS for real-time dashboard updates
 	h.publishEvent("alert.created", map[string]interface{}{
-		"alert_id":       alertID,
-		"alert_type":     "SOS",
-		"priority":       "CRITICAL",
-		"latitude":       req.Latitude,
-		"longitude":      req.Longitude,
-		"affected_count": affectedCount,
+		"alert_id":             alertID,
+		"alert_type":           "SOS",
+		"priority":             "CRITICAL",
+		"classification_level": service.ClassifyAlert("CRITICAL", "SOS"),
+		"latitude":             req.Latitude,
+		"longitude":            req.Longitude,
+		"affected_count":       affectedCount,
 	})
 
 	// Return response
