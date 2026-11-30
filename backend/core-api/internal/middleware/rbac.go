@@ -24,6 +24,34 @@ var clearanceLevels = map[string]int{
 	"TOP_SECRET":   5,
 }
 
+// DashboardRoles are the operator roles allowed into the command dashboard.
+// Reporter roles (e.g. TRADITIONAL_RULER, citizens) are deliberately excluded.
+var DashboardRoles = []string{
+	"ADMIN",
+	"SYSTEM_ADMIN",
+	"SECURITY_OFFICER",
+	"CYBER_ANALYST",
+	"STRATEGIC_PLANNER",
+	"TACTICAL_COMMAND",
+	"AGENCY_OFFICER",
+}
+
+// IsDashboardRole reports whether role is one of DashboardRoles.
+func IsDashboardRole(role string) bool {
+	for _, r := range DashboardRoles {
+		if r == role {
+			return true
+		}
+	}
+	return false
+}
+
+// ClearanceRank returns the numeric rank of a clearance/classification level,
+// or 0 if the level is unknown.
+func ClearanceRank(level string) int {
+	return clearanceLevels[level]
+}
+
 // AuthMiddleware is chi-compatible middleware for JWT verification
 func AuthMiddleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

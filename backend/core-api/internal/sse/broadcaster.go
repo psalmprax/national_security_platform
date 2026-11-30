@@ -1,17 +1,38 @@
 package sse
 
 import (
+	"encoding/json"
 	"fmt"
+	"log"
 	"net/http"
 	"sync"
+
+	"national_security_platform/backend/core-api/internal/middleware"
 )
+
+const redactedText = "[REDACTED - INSUFFICIENT CLEARANCE]"
+const nilUUID = "00000000-0000-0000-0000-000000000000"
+
+// client is one connected SSE subscriber and the clearance it authenticated with.
+type client struct {
+	ch        chan string
+	clearance int
+}
+
+// event is a single alert prepared for delivery: the full payload for
+// subscribers cleared for it, and a redacted payload for everyone else.
+type event struct {
+	full     string
+	redacted string
+	level    int
+}
 
 // Broadcaster handles the SSE client connections logic
 type Broadcaster struct {
-	clients    map[chan string]bool
-	newClients chan chan string
-	defClients chan chan string
-	messages   chan string
+	clients    map[*client]bool
+	newClients chan *client
+	defClients chan *client
+	messages   chan event
 	mutex      sync.RWMutex
 }
 
@@ -21,10 +42,10 @@ var Stream *Broadcaster
 // Init initializes the SSE stream
 func Init() {
 	Stream = &Broadcaster{
-		clients:    make(map[chan string]bool),
-		newClients: make(chan chan string),
-		defClients: make(chan chan string),
-		messages:   make(chan string),
+		clients:    make(map[*client]bool),
+		newClients: make(chan *client),
+		defClients: make(chan *client),
+		messages:   make(chan event),
 	}
 	go Stream.start()
 }
@@ -32,30 +53,30 @@ func Init() {
 func (b *Broadcaster) start() {
 	for {
 		select {
-		case s := <-b.newClients:
+		case c := <-b.newClients:
 			b.mutex.Lock()
-			b.clients[s] = true
+			b.clients[c] = true
 			b.mutex.Unlock()
-			fmt.Println("New SSE client connected") // Debug
 
-		case s := <-b.defClients:
+		case c := <-b.defClients:
 			b.mutex.Lock()
-			if _, ok := b.clients[s]; ok {
-				delete(b.clients, s)
-				close(s)
+			if _, ok := b.clients[c]; ok {
+				delete(b.clients, c)
+				close(c.ch)
 			}
 			b.mutex.Unlock()
-			fmt.Println("SSE client disconnected") // Debug
 
-		case msg := <-b.messages:
+		case ev := <-b.messages:
 			b.mutex.RLock()
-			for s := range b.clients {
-				// Non-blocking send to avoid one slow client blocking everyone
+			for c := range b.clients {
+				msg := ev.redacted
+				if c.clearance >= ev.level {
+					msg = ev.full
+				}
+				// Non-blocking send so one slow client cannot block everyone.
 				select {
-				case s <- msg:
+				case c.ch <- msg:
 				default:
-					// Drop message if client is blocked? Or queue?
-					// For simple status updates, dropping is often acceptable or better than blocking.
 				}
 			}
 			b.mutex.RUnlock()
@@ -63,28 +84,31 @@ func (b *Broadcaster) start() {
 	}
 }
 
-// HandleEvents is the HTTP handler for SSE
+// HandleEvents is the HTTP handler for SSE. It must be mounted behind
+// AuthMiddleware and a dashboard-role check; it reads the caller's clearance
+// from the request context and filters every event against it.
 func (b *Broadcaster) HandleEvents(w http.ResponseWriter, r *http.Request) {
-	// CORS and Headers
+	clearanceLevel, _ := r.Context().Value(middleware.UserClearanceKey).(string)
+	rank := middleware.ClearanceRank(clearanceLevel)
+	if rank == 0 {
+		rank = 1 // Unknown clearance is treated as the lowest level (matches GetRecentAlerts)
+	}
+
 	w.Header().Set("Content-Type", "text/event-stream")
 	w.Header().Set("Cache-Control", "no-cache")
 	w.Header().Set("Connection", "keep-alive")
-	w.Header().Set("Access-Control-Allow-Origin", "*") // Adjust for production
 
-	messageChan := make(chan string, 10) // Buffer slightly
-	b.newClients <- messageChan
-
-	// Heartbeat to keep connection alive
-	// go func() ... ?
+	c := &client{ch: make(chan string, 10), clearance: rank}
+	b.newClients <- c
 
 	notify := r.Context().Done()
 	go func() {
 		<-notify
-		b.defClients <- messageChan
+		b.defClients <- c
 	}()
 
 	for {
-		msg, open := <-messageChan
+		msg, open := <-c.ch
 		if !open {
 			break
 		}
@@ -98,9 +122,41 @@ func (b *Broadcaster) HandleEvents(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// Broadcast sends a message to all clients
-func Broadcast(msg string) {
-	if Stream != nil {
-		Stream.messages <- msg
+// BroadcastAlert prepares a raw alert JSON payload (as published on NATS) and
+// sends it to subscribers. Subscribers whose clearance is below the alert's
+// classification receive a copy with the content and reporter identity
+// redacted, mirroring the ABAC rules of GET /api/v1/alerts. Payloads that are
+// not valid alert JSON are dropped rather than forwarded.
+func BroadcastAlert(raw []byte) {
+	if Stream == nil {
+		return
 	}
+
+	var alert map[string]interface{}
+	if err := json.Unmarshal(raw, &alert); err != nil {
+		log.Printf("SSE: dropping non-JSON alert payload: %v", err)
+		return
+	}
+
+	level := 1
+	if cl, ok := alert["classification_level"].(string); ok {
+		if r := middleware.ClearanceRank(cl); r > 0 {
+			level = r
+		}
+	}
+
+	full, err := json.Marshal(alert)
+	if err != nil {
+		return
+	}
+
+	alert["content_text"] = redactedText
+	alert["user_id"] = nilUUID
+	delete(alert, "content_media_url")
+	redacted, err := json.Marshal(alert)
+	if err != nil {
+		return
+	}
+
+	Stream.messages <- event{full: string(full), redacted: string(redacted), level: level}
 }

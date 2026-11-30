@@ -13,6 +13,8 @@ services:
       - INTELLIGENCE_SERVICE_URL=intelligence-service:50051
       - JWT_SECRET=${JWT_SECRET}
       - MASTER_ENCRYPTION_KEY=${MASTER_ENCRYPTION_KEY}
+      # Comma-separated responder numbers for CRITICAL alert SMS failover
+      - CRITICAL_ALERT_SMS_RECIPIENTS=${CRITICAL_ALERT_SMS_RECIPIENTS:-}
       - ALLOWED_ORIGINS=http://localhost:8085,http://localhost:3000,http://130.61.26.105:8086,http://130.61.26.105:3000,http://130.61.26.105:3001
       # Vault Integration (AppRole)
       - VAULT_ADDR=${VAULT_ADDR:-http://vault:8200}

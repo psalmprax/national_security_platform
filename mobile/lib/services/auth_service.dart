@@ -199,14 +199,14 @@ class AuthService extends ChangeNotifier {
   }
 
   Future<bool> performOnboarding() async {
-    if (_userId == null) return false;
+    if (_userId == null || _token == null) return false;
 
     // Simulate Hardware Identity Generation (PKI)
     final hwid = 'HWID-' + Random().nextInt(1000000).toString();
     final publicKey = 'PUB-' + Random().nextInt(1000000).toString();
     final signature = 'SIG-' + Random().nextInt(1000000).toString();
 
-    final success = await _apiService.onboard(_userId!, hwid, publicKey, signature);
+    final success = await _apiService.onboard(_userId!, hwid, publicKey, signature, _token!);
     if (success) {
       await _storage.write(key: 'is_onboarded', value: 'true');
       _isOnboarded = true;

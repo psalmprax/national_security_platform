@@ -1,17 +1,63 @@
 package handlers
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
 	"path/filepath"
 	"time"
 
+	"national_security_platform/backend/core-api/internal/middleware"
+
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 )
+
+// evidenceBucket is the only bucket media endpoints may read from or write to.
+const evidenceBucket = "national-security-evidence"
+
+// canAccessAlert reports whether the caller may read or attach evidence for an
+// alert: the original reporter always may; dashboard operators may if their
+// clearance is at least the alert's classification level.
+func canAccessAlert(r *http.Request, reporterID uuid.UUID, classification string) bool {
+	userID, _ := r.Context().Value(middleware.UserIDKey).(string)
+	role, _ := r.Context().Value(middleware.UserRoleKey).(string)
+	clearance, _ := r.Context().Value(middleware.UserClearanceKey).(string)
+
+	if userID != "" && userID == reporterID.String() {
+		return true
+	}
+	if !middleware.IsDashboardRole(role) {
+		return false
+	}
+
+	alertRank := middleware.ClearanceRank(classification)
+	if alertRank == 0 {
+		alertRank = 1
+	}
+	return middleware.ClearanceRank(clearance) >= alertRank
+}
+
+// lookupAlertAccess returns the reporter and classification of an alert.
+func (h *Handler) lookupAlertAccess(ctx context.Context, alertID uuid.UUID) (uuid.UUID, string, error) {
+	var reporterID uuid.UUID
+	var classification *string
+	err := h.db.QueryRow(ctx,
+		`SELECT user_id, classification_level FROM alerts WHERE id = $1`, alertID,
+	).Scan(&reporterID, &classification)
+	if err != nil {
+		return uuid.Nil, "", err
+	}
+	if classification == nil {
+		return reporterID, "UNCLASSIFIED", nil
+	}
+	return reporterID, *classification, nil
+}
 
 // UploadMediaResponse represents the response after a successful upload
 type UploadMediaResponse struct {
@@ -39,6 +85,31 @@ func (h *Handler) HandleMediaUpload(w http.ResponseWriter, r *http.Request) {
 
 	alertID := r.FormValue("alert_id")
 	contentType := header.Header.Get("Content-Type")
+
+	// alert_id becomes part of the storage key and links evidence to an alert,
+	// so it must be a real alert the caller is allowed to attach evidence to.
+	if alertID != "" {
+		parsedAlertID, err := uuid.Parse(alertID)
+		if err != nil {
+			http.Error(w, "Invalid alert_id", http.StatusBadRequest)
+			return
+		}
+		reporterID, classification, err := h.lookupAlertAccess(r.Context(), parsedAlertID)
+		if errors.Is(err, pgx.ErrNoRows) {
+			http.Error(w, "Alert not found", http.StatusNotFound)
+			return
+		}
+		if err != nil {
+			h.logger.Printf("Failed to look up alert for upload: %v", err)
+			http.Error(w, "Internal error", http.StatusInternalServerError)
+			return
+		}
+		if !canAccessAlert(r, reporterID, classification) {
+			http.Error(w, "Forbidden", http.StatusForbidden)
+			return
+		}
+		alertID = parsedAlertID.String()
+	}
 
 	// Calculate SHA-256 hash while reading to a buffer (or pipe)
 	hash := sha256.New()
@@ -69,10 +140,8 @@ func (h *Handler) HandleMediaUpload(w http.ResponseWriter, r *http.Request) {
 		storageKey = fmt.Sprintf("alerts/%s/%s", alertID, uniqueName)
 	}
 
-	bucketName := "national-security-evidence"
-
 	// Upload via storage provider
-	_, err = h.storage.Upload(r.Context(), bucketName, storageKey, pr, contentType)
+	_, err = h.storage.Upload(r.Context(), evidenceBucket, storageKey, pr, contentType)
 	if err != nil {
 		h.logger.Printf("Failed to upload to storage: %v", err)
 		http.Error(w, "Failed to upload to storage", http.StatusInternalServerError)
@@ -116,12 +185,13 @@ func (h *Handler) HandleMediaUpload(w http.ResponseWriter, r *http.Request) {
 	json.NewEncoder(w).Encode(response)
 }
 
-// HandleGetMediaDownloadURL generates a pre-signed URL for viewing evidence
+// HandleGetMediaDownloadURL generates a pre-signed URL for viewing evidence.
+// Only objects linked to an alert can be accessed, and only by that alert's
+// reporter or by dashboard operators cleared for the alert's classification.
 func (h *Handler) HandleGetMediaDownloadURL(w http.ResponseWriter, r *http.Request) {
-	// In a real app, this would check clearance levels for the associated alert
-	bucketName := r.URL.Query().Get("bucket")
-	if bucketName == "" {
-		bucketName = "national-security-evidence"
+	if b := r.URL.Query().Get("bucket"); b != "" && b != evidenceBucket {
+		http.Error(w, "Invalid bucket", http.StatusBadRequest)
+		return
 	}
 
 	objectKey := r.URL.Query().Get("key")
@@ -130,13 +200,43 @@ func (h *Handler) HandleGetMediaDownloadURL(w http.ResponseWriter, r *http.Reque
 		return
 	}
 
-	url, err := h.storage.GetDownloadURL(r.Context(), bucketName, objectKey, 15*time.Minute)
+	var reporterID uuid.UUID
+	var classification *string
+	err := h.db.QueryRow(r.Context(), `
+		SELECT a.user_id, a.classification_level
+		FROM alerts a
+		WHERE a.content_media_url = $1
+		   OR a.id = (SELECT ma.alert_id FROM media_attachments ma WHERE ma.storage_path = $1 LIMIT 1)
+		LIMIT 1
+	`, objectKey).Scan(&reporterID, &classification)
+	if errors.Is(err, pgx.ErrNoRows) {
+		// Unknown or unlinked objects are not served.
+		http.Error(w, "Not found", http.StatusNotFound)
+		return
+	}
+	if err != nil {
+		h.logger.Printf("Failed to look up media owner: %v", err)
+		http.Error(w, "Internal error", http.StatusInternalServerError)
+		return
+	}
+
+	level := "UNCLASSIFIED"
+	if classification != nil {
+		level = *classification
+	}
+	if !canAccessAlert(r, reporterID, level) {
+		http.Error(w, "Forbidden", http.StatusForbidden)
+		return
+	}
+
+	url, err := h.storage.GetDownloadURL(r.Context(), evidenceBucket, objectKey, 15*time.Minute)
 	if err != nil {
 		h.logger.Printf("Failed to generate download URL: %v", err)
 		http.Error(w, "Failed to generate access URL", http.StatusInternalServerError)
 		return
 	}
 
+	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(map[string]string{
 		"url": url,
 	})

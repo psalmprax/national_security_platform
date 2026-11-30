@@ -4,6 +4,8 @@ import (
 	"context"
 	"fmt"
 	"log"
+	"os"
+	"strings"
 
 	"national_security_platform/backend/core-api/internal/audit"
 	"national_security_platform/backend/core-api/internal/db"
@@ -17,10 +19,42 @@ import (
 // AlertService handles alert-related business logic
 type AlertService struct {
 	sms SMSService
+	// responderPhones receive SMS failover notifications for CRITICAL alerts.
+	responderPhones []string
 }
 
+// NewAlertService creates the alert service. Responder phone numbers for
+// critical-alert SMS failover are read from CRITICAL_ALERT_SMS_RECIPIENTS
+// (comma-separated).
 func NewAlertService(sms SMSService) *AlertService {
-	return &AlertService{sms: sms}
+	return &AlertService{
+		sms:             sms,
+		responderPhones: parsePhoneList(os.Getenv("CRITICAL_ALERT_SMS_RECIPIENTS")),
+	}
+}
+
+func parsePhoneList(raw string) []string {
+	var phones []string
+	for _, p := range strings.Split(raw, ",") {
+		if p = strings.TrimSpace(p); p != "" {
+			phones = append(phones, p)
+		}
+	}
+	return phones
+}
+
+// criticalAlertSMSRecipients returns the numbers to notify for a critical
+// alert. The reporter's own phone is never included: for distress alerts
+// (KIDNAPPING, DURESS) the device may be in an attacker's hands, and an
+// incoming "CRITICAL SECURITY ALERT" SMS would expose the victim.
+func criticalAlertSMSRecipients(responders []string, reporterPhone string) []string {
+	var out []string
+	for _, p := range responders {
+		if p != reporterPhone {
+			out = append(out, p)
+		}
+	}
+	return out
 }
 
 // SubmitAlert processes and stores a new alert
@@ -99,14 +133,22 @@ func (s *AlertService) SubmitAlert(ctx context.Context, userID uuid.UUID, alertT
 	mq.SafePublish(ctx, "alerts.new", alert)
 
 	// Trigger SMS for critical alerts (Resilient Communications Failover)
+	// Notifies configured responders only, never the reporter's own phone.
 	if alert.PriorityClass == "CRITICAL" && s.sms != nil {
-		go func() {
-			smsMsg := fmt.Sprintf("⚠️ CRITICAL SECURITY ALERT: [%s] detected. Source: %s. IMMEDIATE ACTION REQUIRED.",
-				alert.AlertType, alert.LocationSource)
-			if err := s.sms.SendSMS(context.Background(), user.PhoneNumber, smsMsg); err != nil {
-				log.Printf("⚠️ Failed to send critical SMS: %v", err)
-			}
-		}()
+		recipients := criticalAlertSMSRecipients(s.responderPhones, user.PhoneNumber)
+		if len(recipients) == 0 {
+			log.Printf("⚠️ CRITICAL alert %s: no SMS responders configured (CRITICAL_ALERT_SMS_RECIPIENTS)", alert.ID)
+		} else {
+			smsMsg := fmt.Sprintf("CRITICAL ALERT [%s] ref %s at %.3f,%.3f. Check command dashboard.",
+				alert.AlertType, alert.ID.String()[:8], alert.Latitude, alert.Longitude)
+			go func() {
+				for _, phone := range recipients {
+					if err := s.sms.SendSMS(context.Background(), phone, smsMsg); err != nil {
+						log.Printf("⚠️ Failed to send critical SMS to responder: %v", err)
+					}
+				}
+			}()
+		}
 	}
 
 	return alert, nil

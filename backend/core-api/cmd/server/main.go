@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/tls"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log"
 	"net"
@@ -157,7 +158,7 @@ func main() {
 	// Subscribe to NATS alerts and broadcast to SSE
 	go func() {
 		err := mq.Subscribe(context.Background(), "alerts.>", func(msg []byte) {
-			sse.Broadcast(string(msg))
+			sse.BroadcastAlert(msg)
 		})
 		if err != nil {
 			log.Printf("Failed to subscribe to alerts: %v", err)
@@ -300,9 +301,6 @@ func main() {
 	// Phase 1 Features: Public Endpoints
 	handlers.RegisterAnonymousTipRoutes(r, h) // Anonymous tip submission is public
 
-	// Server-Sent Events Pattern
-	r.Get("/api/v1/events/stream", sse.Stream.HandleEvents)
-
 	// Logging & telemetry
 	r.Post("/api/v1/logs", handlers.HandleLog)
 	r.Post("/api/v1/logs/batch", handlers.HandleLogBatch)
@@ -313,7 +311,14 @@ func main() {
 		r.Use(middleware.AuthMiddleware)
 
 		r.Get("/api/v1/auth/me", handleMe)
-		r.Get("/api/v1/alerts", handleGetAlerts)
+
+		// Live alert feed and alert listing expose reporter locations, so they are
+		// limited to dashboard operators (not reporters such as traditional rulers).
+		r.Group(func(r chi.Router) {
+			r.Use(middleware.RequireAnyRole(middleware.DashboardRoles...))
+			r.Get("/api/v1/events/stream", sse.Stream.HandleEvents)
+			r.Get("/api/v1/alerts", handleGetAlerts)
+		})
 		r.Get("/api/v1/alerts/{alertID}/related", h.GetRelatedAlerts)
 		// Mesh network status - available to authenticated users
 		r.Get("/api/v1/system/mesh-network", meshNetworkHandler.GetMeshNetworkStatus)
@@ -707,19 +712,39 @@ func handleOnboard(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// The device is always bound to the authenticated caller. A user_id in the
+	// body is accepted only for backwards compatibility and must match the token.
+	tokenUserID, _ := r.Context().Value(middleware.UserIDKey).(string)
+	userID, err := uuid.Parse(tokenUserID)
+	if err != nil || userID == uuid.Nil {
+		respondJSON(w, http.StatusUnauthorized, Response{Success: false, Message: "Unauthorized"})
+		return
+	}
+	if req.UserID != "" && req.UserID != tokenUserID {
+		respondJSON(w, http.StatusForbidden, Response{Success: false, Message: "Identity mismatch"})
+		return
+	}
+	if req.DeviceHWID == "" {
+		respondJSON(w, http.StatusBadRequest, Response{Success: false, Message: "Missing device_hwid"})
+		return
+	}
+
 	isValid, err := security.VerifySignature(req.PublicKey, req.DeviceHWID, req.Signature)
 	if err != nil || !isValid {
 		respondJSON(w, http.StatusUnauthorized, Response{Success: false, Message: "Cryptographic verification failed"})
 		return
 	}
 
-	userID, _ := uuid.Parse(req.UserID)
 	device := &models.Device{
 		ID: uuid.New(), UserID: userID, HWID: req.DeviceHWID, PublicKey: req.PublicKey,
 		DeviceModel: req.DeviceModel, OSVersion: req.OSVersion, Status: "ACTIVE",
 	}
 
 	if err := db.RegisterDevice(r.Context(), device); err != nil {
+		if errors.Is(err, db.ErrDeviceBoundToAnotherUser) {
+			respondJSON(w, http.StatusConflict, Response{Success: false, Message: "Device is already bound to another account"})
+			return
+		}
 		respondJSON(w, http.StatusInternalServerError, Response{Success: false, Message: "Internal server error during registration"})
 		return
 	}

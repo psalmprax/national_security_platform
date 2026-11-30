@@ -3,6 +3,7 @@ package db
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"time"
 
@@ -511,7 +512,12 @@ func GetSystemStats(ctx context.Context) (*models.SystemStats, error) {
 	return stats, nil
 }
 
-// RegisterDevice inserts a new device binding or updates an existing one
+// ErrDeviceBoundToAnotherUser is returned when a device HWID is already
+// registered to a different account.
+var ErrDeviceBoundToAnotherUser = errors.New("device is already bound to another user")
+
+// RegisterDevice inserts a new device binding, or updates an existing binding
+// for the same user. It never re-assigns a device owned by another user.
 func RegisterDevice(ctx context.Context, device *models.Device) error {
 	query := `
 		INSERT INTO devices (
@@ -527,9 +533,10 @@ func RegisterDevice(ctx context.Context, device *models.Device) error {
 			fcm_token = EXCLUDED.fcm_token,
 			status = EXCLUDED.status,
 			last_seen_at = EXCLUDED.last_seen_at
+		WHERE devices.user_id = EXCLUDED.user_id
 	`
 
-	_, err := Pool.Exec(ctx, query,
+	tag, err := Pool.Exec(ctx, query,
 		device.ID,
 		device.UserID,
 		device.HWID,
@@ -543,6 +550,12 @@ func RegisterDevice(ctx context.Context, device *models.Device) error {
 
 	if err != nil {
 		return fmt.Errorf("failed to register device: %w", err)
+	}
+
+	// The conditional upsert affects no rows when the HWID is already bound to
+	// a different user; refuse rather than silently re-binding the device.
+	if tag.RowsAffected() == 0 {
+		return ErrDeviceBoundToAnotherUser
 	}
 
 	return nil

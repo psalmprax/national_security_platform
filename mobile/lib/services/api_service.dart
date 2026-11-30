@@ -84,12 +84,15 @@ class ApiService {
     }
   }
 
-  Future<bool> onboard(String userId, String hwid, String publicKey, String signature) async {
+  Future<bool> onboard(String userId, String hwid, String publicKey, String signature, String token) async {
     try {
       final url = Uri.parse('$_baseUrl/api/v1/auth/onboard');
       final response = await http.post(
         url,
-        headers: {'Content-Type': 'application/json'},
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': 'Bearer $token',
+        },
         body: jsonEncode({
           'user_id': userId,
           'device_hwid': hwid,

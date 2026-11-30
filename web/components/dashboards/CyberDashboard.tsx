@@ -185,7 +185,8 @@ export default function CyberDashboard({ alerts, currentTime, securityStatus, us
 
     // Server-Sent Events (SSE) (NEW)
     useEffect(() => {
-        const eventSource = new EventSource(`${API_BASE_URL}/api/v1/events/stream`);
+        // The stream requires the auth_token cookie (dashboard roles only).
+        const eventSource = new EventSource(`${API_BASE_URL}/api/v1/events/stream`, { withCredentials: true });
 
         eventSource.onopen = () => {
             console.log("🟢 SSE Pipeline Connected: Listening for real-time intelligence...");
