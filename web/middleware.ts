@@ -1,119 +1,72 @@
-import { NextResponse } from 'next/server'
-import type { NextRequest } from 'next/server'
-import { verifySession, Session } from './lib/auth'
+import { NextResponse } from 'next/server';
+import type { NextRequest } from 'next/server';
+import { verifySession, Session } from './lib/auth';
+import { canAccess, defaultPathFor, sectionForPath } from './lib/roles';
 
-// Helper to format logs as JSON
-function logAccess(
-    req: NextRequest,
-    status: 'authenticated' | 'unauthenticated' | 'public_access' | 'redirect_login' | 'redirect_home',
-    session?: Session | null
-) {
-    const logEntry = {
-        timestamp: new Date().toISOString(),
-        ip: req.headers.get('x-forwarded-for') || (req as any).ip || 'unknown',
-        method: req.method,
-        path: req.nextUrl.pathname,
-        status: status,
-        user_id: session?.user || 'anonymous',
-        role: session?.role || 'guest',
-        user_agent: req.headers.get('user-agent') || 'unknown',
-    };
-    // Console.error is used here because Next.js/Docker stdout can be buffered/suppressed.
-    // Stderr ensures the logs are immediately visible in 'docker logs'.
-    console.error(JSON.stringify(logEntry));
+type AccessStatus = 'authenticated' | 'public_access' | 'redirect_login' | 'redirect_home' | 'forbidden_section';
+
+/** Structured access log (stderr so it is not buffered in `docker logs`). */
+function logAccess(req: NextRequest, status: AccessStatus, session?: Session | null) {
+    console.error(
+        JSON.stringify({
+            timestamp: new Date().toISOString(),
+            ip: req.headers.get('x-forwarded-for') || 'unknown',
+            method: req.method,
+            path: req.nextUrl.pathname,
+            status,
+            user_id: session?.user || 'anonymous',
+            role: session?.role || 'guest',
+            user_agent: req.headers.get('user-agent') || 'unknown',
+        })
+    );
 }
 
+const PUBLIC_PATHS = new Set(['/login', '/request-access']);
+
 export async function middleware(request: NextRequest) {
-    const authToken = request.cookies.get('auth_token')?.value
-    const session = await verifySession(authToken || '')
-
     const { pathname } = request.nextUrl;
-    const response = NextResponse.next()
+    const session = await verifySession(request.cookies.get('auth_token')?.value || '');
+    const isPublic = PUBLIC_PATHS.has(pathname);
 
-    // 0. Static Asset Protection (Internal assets and public files)
-    // Ensures that images, scripts, and non-page assets never trigger redirects.
-    const isAsset = pathname.includes('.') ||
-        pathname.startsWith('/_next') ||
-        pathname.startsWith('/icons/') ||
-        pathname.startsWith('/screenshots/') ||
-        pathname.startsWith('/map-assets/');
-
-    if (isAsset) {
-        return response;
+    if (!session) {
+        if (isPublic) return NextResponse.next();
+        logAccess(request, 'redirect_login', null);
+        const url = new URL('/login', request.url);
+        if (pathname !== '/') url.searchParams.set('next', pathname);
+        return NextResponse.redirect(url);
     }
 
-    // 1. Define public paths
-    const isPublicPath = pathname === '/login' ||
-        pathname === '/request-access' ||
-        pathname === '/manifest.json' ||
-        pathname === '/sw.js';
-
-    // 2. Handle protected routes
-
-    if (session) {
-        if (isPublicPath) {
-            logAccess(request, 'redirect_home', session);
-            return NextResponse.redirect(new URL('/', request.url))
-        }
-
-        // 3. Edge-based Role Protection
-
-        // Root Dashboard Protection
-        if (pathname === '/') {
-            const dashboardRoles = ['ADMIN', 'CYBER_ANALYST', 'STRATEGIC_PLANNER', 'TACTICAL_COMMAND', 'SYSTEM_ADMIN', 'SECURITY_OFFICER'];
-
-            // Redirect Agency Officers to their portal
-            if (session.role === 'AGENCY_OFFICER') {
-                logAccess(request, 'redirect_home', session);
-                return NextResponse.redirect(new URL('/agency/portal', request.url));
-            }
-
-            // Block Guests / Unauthorized Roles
-            if (!session.role || !dashboardRoles.includes(session.role)) {
-                logAccess(request, 'redirect_login', session);
-                return NextResponse.redirect(new URL('/login', request.url));
-            }
-        }
-
-        // Protecting Agency Portal from non-authorized roles
-        if (pathname.startsWith('/agency/portal')) {
-            const authorizedRoles = ['ADMIN', 'AGENCY_OFFICER'];
-            if (!session.role || !authorizedRoles.includes(session.role)) {
-                logAccess(request, 'redirect_home', session); // Unauthorized role attempt
-                return NextResponse.redirect(new URL('/', request.url))
-            }
-        }
-
-        // Log successful authenticated access
-        logAccess(request, 'authenticated', session);
-
-        response.headers.set('X-Security-Status', 'Authenticated')
-        response.headers.set('X-User-Role', session.role)
-    } else {
-        if (!isPublicPath) {
-            logAccess(request, 'redirect_login', null);
-            return NextResponse.redirect(new URL('/login', request.url))
-        }
-
-        // Log public access (e.g., login page)
-        logAccess(request, 'public_access', null);
-
-        response.headers.set('X-Security-Status', 'Unauthenticated')
+    // Signed-in users never see the sign-in pages.
+    if (isPublic) {
+        return NextResponse.redirect(new URL('/', request.url));
     }
 
-    return response
+    const home = defaultPathFor(session.role);
+
+    if (pathname === '/') {
+        if (!home) {
+            logAccess(request, 'redirect_login', session);
+            return NextResponse.redirect(new URL('/login?reason=no_access', request.url));
+        }
+        return NextResponse.redirect(new URL(home, request.url));
+    }
+
+    // Section guard: the API enforces access too, this keeps people out of screens they cannot use.
+    const section = sectionForPath(pathname);
+    if (section && !canAccess(session.role, section)) {
+        logAccess(request, 'forbidden_section', session);
+        return NextResponse.redirect(new URL(home || '/login', request.url));
+    }
+
+    logAccess(request, 'authenticated', session);
+    const response = NextResponse.next();
+    response.headers.set('X-Security-Status', 'Authenticated');
+    return response;
 }
 
 export const config = {
     matcher: [
-        /*
-         * Match all request paths except for the ones starting with:
-         * - api (API routes)
-         * - _next/static (static files)
-         * - _next/image (image optimization files)
-         * - favicon.ico, manifest.json, sw.js, etc.
-         * - Any path with a common file extension (static assets)
-         */
-        '/((?!api|_next/static|_next/image|favicon.ico|manifest.json|sw.js|robots.txt|sitemap.xml|.*\\.(?:svg|png|jpg|jpeg|gif|webp|ico|js|css|woff2|woff|ttf|otf|mp4|webm|json)).*)',
+        // Everything except API routes, Next internals and static files.
+        '/((?!api|health|_next/static|_next/image|favicon.ico|manifest.json|sw.js|robots.txt|.*\\.(?:svg|png|jpg|jpeg|gif|webp|ico|js|css|woff2|woff|ttf|otf|mp4|webm|json)).*)',
     ],
-}
+};

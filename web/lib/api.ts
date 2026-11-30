@@ -1,9 +1,8 @@
 // API client for Core API
-declare var process: any;
 export const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL || '';
 
 // Helper to ensure data is an array
-function ensureArray<T>(data: any): T[] {
+export function ensureArray<T>(data: any): T[] {
     // ensureArray v2 - robust check
     if (Array.isArray(data)) return data;
     if (!data) return [];
@@ -19,6 +18,9 @@ function ensureArray<T>(data: any): T[] {
     if (data.roles && Array.isArray(data.roles)) return data.roles;
     if (data.permissions && Array.isArray(data.permissions)) return data.permissions;
     if (data.scans && Array.isArray(data.scans)) return data.scans;
+    for (const key of ['scores', 'entries', 'persons', 'missions', 'assets', 'agencies', 'members', 'results', 'logs']) {
+        if (Array.isArray(data[key])) return data[key];
+    }
 
     return [];
 }
@@ -116,54 +118,52 @@ export function formatLabel(str: string | undefined | null): string {
     return str.replace(/_/g, ' ');
 }
 
+/** Maps a raw alert (REST or live stream) onto the UI shape. */
+export function normalizeAlert(alert: any): Alert {
+    const content = alert.content_text ?? null;
+    return {
+        ...alert,
+        id: alert.id || '',
+        latitude: Number(alert.latitude || 0),
+        longitude: Number(alert.longitude || 0),
+        type: formatLabel(alert.alert_type || 'Unknown'),
+        content: content || '',
+        location: `${Number(alert.latitude || 0).toFixed(4)}, ${Number(alert.longitude || 0).toFixed(4)}`,
+        timestamp: alert.created_at || alert.timestamp || new Date().toISOString(),
+        isTrusted: (alert.verification_count || 0) > 0,
+        severity: mapPriorityToSeverity(alert.priority_class || ''),
+        lga_name: alert.lga_name,
+        state_name: alert.state_name,
+        location_source: formatLabel(alert.location_source) as 'GPS' | 'GOVERNANCE_OVERRIDE',
+        isEncrypted: isBase64(content || '') && (content || '').length > 30 && !(content || '').includes(' '),
+        classification_level: alert.classification_level,
+        severity_score: alert.severity_score,
+        risk_keywords: (alert.risk_keywords || []).map((k: string) => formatLabel(k)),
+    };
+}
+
 export async function fetchAlerts(): Promise<Alert[]> {
     try {
-        const response = await apiFetch(`${API_BASE_URL}/api/v1/alerts`, {
-            method: 'GET',
-            headers: {
-                'Content-Type': 'application/json',
-            },
-        });
-
+        const response = await apiFetch(`/api/v1/alerts`);
         if (!response.ok) {
-            // If unauthorized, return empty but let the UI handle redirect via AuthContext
             if (response.status === 401) return [];
             throw new Error(`HTTP error! status: ${response.status}`);
         }
-
-        const data = await response.json();
-        const rawAlerts = ensureArray(data) as any[];
-
-        return rawAlerts.map(alert => ({
-            ...alert,
-            id: alert.id || '',
-            latitude: Number(alert.latitude || 0),
-            longitude: Number(alert.longitude || 0),
-            type: formatLabel(alert.alert_type || 'Unknown'),
-            content: alert.content_text || 'No description available.',
-            location: `${Number(alert.latitude || 0).toFixed(4)}, ${Number(alert.longitude || 0).toFixed(4)}`,
-            timestamp: alert.created_at || new Date().toISOString(),
-            isTrusted: (alert.verification_count || 0) > 0,
-            severity: mapPriorityToSeverity(alert.priority_class || 'LOW'),
-            lga_name: alert.lga_name,
-            state_name: alert.state_name,
-            location_source: formatLabel(alert.location_source) as 'GPS' | 'GOVERNANCE OVERRIDE',
-            isEncrypted: isBase64(alert.content_text || '') && (alert.content_text || '').length > 30 && !(alert.content_text || '').includes(' '),
-            classification_level: formatLabel(alert.classification_level),
-            severity_score: alert.severity_score,
-            risk_keywords: (alert.risk_keywords || []).map((k: string) => formatLabel(k))
-        }));
+        return ensureArray<any>(await response.json()).map(normalizeAlert);
     } catch (error) {
         console.error('Failed to fetch alerts:', error);
         return [];
     }
 }
 
+/** Backend priority classes are CRITICAL / URGENT / ROUTINE; HIGH/MEDIUM/LOW are legacy. */
 function mapPriorityToSeverity(priority: string): number {
-    switch (priority) {
+    switch ((priority || '').toUpperCase()) {
         case 'CRITICAL': return 1.0;
-        case 'HIGH': return 0.8;
-        case 'MEDIUM': return 0.5;
+        case 'URGENT':
+        case 'HIGH': return 0.75;
+        case 'ROUTINE':
+        case 'MEDIUM': return 0.4;
         case 'LOW': return 0.2;
         default: return 0.1;
     }

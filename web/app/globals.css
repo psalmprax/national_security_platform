@@ -2,370 +2,222 @@
 @tailwind components;
 @tailwind utilities;
 
+/*
+ * Design tokens. Every colour is an RGB triplet so Tailwind can apply opacity
+ * (e.g. bg-critical/10). Dark is the default operations theme; light is for
+ * briefings, printing and bright rooms.
+ */
 @layer base {
-  :root {
-    --background: 0 0% 2%;
-    --foreground: 154 100% 50%;
-    /* Cyber Green */
+  :root,
+  [data-theme='dark'] {
+    color-scheme: dark;
 
-    --card: 154 10% 8%;
-    --card-foreground: 0 0% 100%;
+    --canvas: 9 12 17;
+    --surface: 14 19 26;
+    --raised: 20 26 35;
+    --overlay: 26 33 44;
+    --line: 31 39 51;
+    --line-strong: 44 54 69;
 
-    --popover: 0 0% 3%;
-    --popover-foreground: 0 0% 100%;
+    --fg: 231 236 242;
+    --fg-muted: 160 172 188;
+    --fg-subtle: 112 124 140;
 
-    --primary: 154 100% 50%;
-    --primary-foreground: 0 0% 0%;
+    --accent: 61 220 151;
+    --accent-strong: 34 195 142;
+    --accent-fg: 4 30 20;
 
-    --secondary: 154 20% 15%;
-    --secondary-foreground: 154 100% 50%;
+    --critical: 240 68 56;
+    --urgent: 247 144 9;
+    --routine: 99 146 240;
 
-    --muted: 154 10% 15%;
-    --muted-foreground: 154 20% 50%;
+    --success: 52 199 123;
+    --warning: 245 176 38;
+    --danger: 240 68 56;
+    --info: 99 146 240;
 
-    --accent: 154 100% 50%;
-    --accent-foreground: 0 0% 0%;
+    --cls-unclassified: 52 168 108;
+    --cls-restricted: 139 112 236;
+    --cls-confidential: 59 130 246;
+    --cls-secret: 229 72 77;
+    --cls-topsecret: 245 165 36;
 
-    --destructive: 0 100% 50%;
-    --destructive-foreground: 0 0% 100%;
-
-    --border: 154 20% 20%;
-    --input: 154 20% 20%;
-    --ring: 154 100% 50%;
+    --map-land: 38 48 62;
+    --map-land-strong: 58 72 92;
   }
 
   [data-theme='light'] {
-    --background: 210 40% 98%;
-    --foreground: 222 47% 11%;
-    --card: 0 0% 100%;
-    --card-foreground: 222 47% 11%;
-    --border: 214 32% 91%;
-    --muted: 210 40% 96.1%;
-    --muted-foreground: 215.4 16.3% 46.9%;
+    color-scheme: light;
+
+    --canvas: 244 246 249;
+    --surface: 255 255 255;
+    --raised: 248 250 252;
+    --overlay: 255 255 255;
+    --line: 226 231 238;
+    --line-strong: 203 211 222;
+
+    --fg: 15 23 34;
+    --fg-muted: 71 84 103;
+    --fg-subtle: 112 124 140;
+
+    --accent: 0 135 81;
+    --accent-strong: 0 112 67;
+    --accent-fg: 255 255 255;
+
+    --critical: 217 45 32;
+    --urgent: 220 104 3;
+    --routine: 37 99 235;
+
+    --success: 3 152 85;
+    --warning: 202 133 4;
+    --danger: 217 45 32;
+    --info: 37 99 235;
+
+    --cls-unclassified: 3 132 72;
+    --cls-restricted: 109 74 220;
+    --cls-confidential: 29 78 216;
+    --cls-secret: 200 30 30;
+    --cls-topsecret: 194 120 3;
+
+    --map-land: 214 221 231;
+    --map-land-strong: 180 191 206;
   }
 
-  [data-theme='contrast'] {
-    --background: 0 0% 0%;
-    --foreground: 60 100% 50%;
-    --card: 0 0% 0%;
-    --card-foreground: 60 100% 50%;
-    --border: 0 0% 100%;
-    --primary: 60 100% 50%;
-    --primary-foreground: 0 0% 0%;
+  html {
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    text-rendering: optimizeLegibility;
   }
 
-  [data-theme='oled'] {
-    --background: 0 0% 0%;
-    --foreground: 0 0% 100%;
-    --card: 0 0% 0%;
-    --card-foreground: 0 0% 100%;
-    --border: 0 0% 10%;
+  body {
+    @apply bg-canvas text-fg font-sans text-base;
+    font-feature-settings: 'cv11', 'ss01', 'tnum' 0;
   }
 
-  [data-theme='terminal'] {
-    --background: 120 10% 3%;
-    --foreground: 120 100% 50%;
-    --card: 120 10% 5%;
-    --card-foreground: 120 100% 50%;
-    --border: 120 50% 20%;
-    --primary: 120 100% 50%;
-    --primary-foreground: 0 0% 0%;
-    --secondary: 120 20% 10%;
-    --muted: 120 20% 10%;
-    --accent: 120 100% 50%;
+  /* Tabular figures wherever numbers are compared */
+  .tabular,
+  .font-mono {
+    font-variant-numeric: tabular-nums;
+  }
+
+  ::selection {
+    background: rgb(var(--accent) / 0.3);
+  }
+
+  :focus-visible {
+    outline: 2px solid rgb(var(--accent));
+    outline-offset: 2px;
+    border-radius: 4px;
+  }
+
+  /* Quiet, thin scrollbars */
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: rgb(var(--line-strong)) transparent;
+  }
+  *::-webkit-scrollbar {
+    width: 8px;
+    height: 8px;
+  }
+  *::-webkit-scrollbar-thumb {
+    background: rgb(var(--line-strong));
+    border-radius: 8px;
+    border: 2px solid transparent;
+    background-clip: content-box;
+  }
+  *::-webkit-scrollbar-track {
+    background: transparent;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.01ms !important;
+    }
   }
 }
 
-body {
-  background-color: hsl(var(--background));
-  color: hsl(var(--foreground));
-  font-feature-settings: "rlig" 1, "calt" 1;
-  position: relative;
+@layer components {
+  /* Small uppercase section label */
+  .eyebrow {
+    @apply text-xs font-medium uppercase tracking-[0.08em] text-fg-subtle;
+  }
+
+  /* Subtle engineering grid used behind maps */
+  .bg-grid {
+    background-image:
+      linear-gradient(rgb(var(--line) / 0.55) 1px, transparent 1px),
+      linear-gradient(90deg, rgb(var(--line) / 0.55) 1px, transparent 1px);
+    background-size: 32px 32px;
+  }
+
+  /* Corner brackets: the one "tactical" ornament, used on map frames */
+  .frame-corners {
+    position: relative;
+  }
+  .frame-corners::before,
+  .frame-corners::after {
+    content: '';
+    position: absolute;
+    width: 14px;
+    height: 14px;
+    pointer-events: none;
+    border-color: rgb(var(--accent) / 0.7);
+    z-index: 2;
+  }
+  .frame-corners::before {
+    top: 8px;
+    left: 8px;
+    border-top: 1.5px solid;
+    border-left: 1.5px solid;
+  }
+  .frame-corners::after {
+    bottom: 8px;
+    right: 8px;
+    border-bottom: 1.5px solid;
+    border-right: 1.5px solid;
+  }
+
+  .skeleton {
+    background: linear-gradient(
+      90deg,
+      rgb(var(--raised)) 0%,
+      rgb(var(--overlay)) 50%,
+      rgb(var(--raised)) 100%
+    );
+    background-size: 200% 100%;
+    @apply animate-shimmer rounded;
+  }
 }
 
-/* Global Watermark Support - Works on body or any container with data-watermark */
-[data-watermark] {
-  position: relative;
-}
-
-[data-watermark]::before {
-  content: "";
-  position: fixed;
-  top: 50%;
-  left: 50%;
-  transform: translate(-50%, -50%);
-  width: 70vh;
-  height: 70vh;
-  background-size: contain;
-  background-repeat: no-repeat;
-  background-position: center;
-  opacity: 0.1;
-  pointer-events: none;
-  z-index: 0;
-  filter: grayscale(1) opacity(0.8);
-  transition: all 0.5s ease;
-}
-
-[data-watermark='seal']::before {
-  background-image: url('/security_seal.png');
-}
-
-[data-watermark='coat_of_arms']::before {
-  background-image: url('/coat_of_arms.png');
-  width: 85vh;
-  height: 85vh;
-}
-
-[data-theme='light'] [data-watermark]::before {
-  opacity: 0.05;
-  filter: grayscale(1) invert(1) brightness(0.7);
-}
-
-[data-theme='contrast'] [data-watermark]::before {
-  opacity: 0.15;
-  filter: grayscale(1) brightness(3);
-}
-
-[data-theme='terminal'] [data-watermark]::before {
-  opacity: 0.08;
-  filter: sepia(1) hue-rotate(90deg) brightness(1.1) drop-shadow(0 0 10px rgba(0, 255, 149, 0.2));
-}
-
-/* Ensure content stays above the watermark */
-[data-watermark]>* {
-  position: relative;
-  z-index: 10;
-}
-
-/* Theme-specific glass overrides */
-[data-theme='light'] .glass-card {
-  background: rgba(255, 255, 255, 0.8) !important;
-  border-color: rgba(0, 0, 0, 0.1) !important;
-  backdrop-filter: blur(12px);
-  color: #0f172a !important;
-}
-
-[data-theme='contrast'] .glass-card {
-  background: #000 !important;
-  border: 2px solid #fff !important;
-  color: #ffff00 !important;
-  backdrop-filter: none;
-}
-
-
-[data-theme='oled'] .glass-card {
-  background: #000 !important;
-  border: 1px solid rgba(255, 255, 255, 0.1) !important;
-}
-
-/* Terminal Theme Overrides */
-[data-theme='terminal'] .glass-card {
-  backdrop-filter: none !important;
-  background: rgba(0, 5, 0, 0.95) !important;
-  border: 1px solid #00ff00 !important;
+/* Mapbox controls and popups, restyled to the token system */
+.mapboxgl-ctrl-group {
+  background: rgb(var(--surface)) !important;
+  border: 1px solid rgb(var(--line-strong));
   box-shadow: none !important;
 }
-
-@layer utilities {
-  .glass-surface {
-    @apply bg-zinc-950/70 backdrop-blur-xl border border-zinc-800/50 shadow-2xl shadow-black/50;
-  }
-
-  .glass-card {
-    @apply bg-white/[0.03] backdrop-blur-md border border-white/10 rounded-2xl;
-  }
-
-  /* Enhanced glassmorphism with better blur */
-  .glass-card-premium {
-    @apply bg-white/[0.05] backdrop-blur-xl border border-white/[0.15] rounded-2xl shadow-[0_8px_32px_0_rgba(0,0,0,0.37)];
-    transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
-  }
-
-  .glass-card-premium:hover {
-    @apply bg-white/[0.08] border-white/[0.25] shadow-[0_8px_32px_0_rgba(0,255,149,0.1)];
-  }
-
-
-  .glow-green {
-    box-shadow: 0 0 20px -5px rgba(0, 255, 149, 0.4);
-  }
-
-  .glow-green-strong {
-    box-shadow:
-      0 0 10px rgba(0, 255, 149, 0.3),
-      0 0 20px rgba(0, 255, 149, 0.2),
-      0 0 40px rgba(0,255,149,0.1);
-  }
-
-  .glow-red {
-    box-shadow: 0 0 20px -5px rgba(255, 0, 60, 0.4);
-  }
-
-  .scanning-line {
-    @apply absolute left-0 right-0 h-[1px] bg-[#00FF95]/30 z-20;
-    animation: scan 4s linear infinite;
-  }
-
-  /* Smooth transitions for all interactive elements */
-  .transition-smooth {
-    transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
-  }
-
-  /* Icon glow effects */
-  .icon-glow {
-    filter: drop-shadow(0 0 6px rgba(0, 255, 149, 0.6));
-    transition: filter 0.3s ease;
-  }
-
-  .icon-glow:hover {
-    filter: drop-shadow(0 0 12px rgba(0, 255, 149, 0.9));
-    transform: scale(1.1);
-  }
-
-  /* Pulse animation for live indicators */
-  .pulse-glow {
-    animation: pulseGlow 2s cubic-bezier(0.4, 0, 0.6, 1) infinite;
-  }
-
-  /* Slide in animation */
-  .slide-in-right {
-    animation: slideInRight 0.3s cubic-bezier(0.4, 0, 0.2, 1) forwards;
-  }
-
-  /* Fade in animation */
-  .fade-in {
-    animation: fadeIn 0.3s ease-in forwards;
-  }
-
-  /* Enhanced aesthetic utilities for WOW factor */
-  .cyber-grid {
-    background-image:
-      linear-gradient(rgba(0, 255, 149, 0.03) 1px, transparent 1px),
-      linear-gradient(90deg, rgba(0, 255, 149, 0.03) 1px, transparent 1px);
-    background-size: 50px 50px;
-    background-position: center center;
-  }
-
-  .cyber-grid-animate {
-    animation: gridMove 20s linear infinite;
-  }
-
-  .cyber-scanline {
-    background: linear-gradient(to bottom,
-        transparent 0%,
-        rgba(0, 255, 149, 0.02) 50%,
-        transparent 100%);
-    background-size: 100% 4px;
-    animation: scanline 10s linear infinite;
-  }
-
-  .glass-contrast {
-    background: rgba(0, 0, 0, 0.8);
-    backdrop-filter: blur(10px);
-    border: 1px solid rgba(0, 255, 149, 0.2);
-    box-shadow: 0 0 40px rgba(0, 0, 0, 0.5);
-  }
-
-  .neon-text-green {
-    text-shadow: 0 0 5px rgba(0, 255, 149, 0.5), 0 0 10px rgba(0, 255, 149, 0.3);
-  }
-
-  .neon-text-red {
-    text-shadow: 0 0 5px rgba(255, 0, 60, 0.5), 0 0 10px rgba(255, 0, 60, 0.3);
-  }
+.mapboxgl-ctrl-group button + button {
+  border-top: 1px solid rgb(var(--line)) !important;
+}
+.mapboxgl-ctrl-group button .mapboxgl-ctrl-icon {
+  filter: invert(var(--map-ctrl-invert, 0.85));
+}
+[data-theme='light'] .mapboxgl-ctrl-group button .mapboxgl-ctrl-icon {
+  filter: none;
+}
+.mapboxgl-ctrl-attrib {
+  background: rgb(var(--surface) / 0.7) !important;
+  font-size: 11px;
+}
+.mapboxgl-ctrl-attrib a {
+  color: rgb(var(--fg-subtle)) !important;
 }
 
-@keyframes gridMove {
-  0% {
-    background-position: 0 0;
+@media print {
+  .no-print {
+    display: none !important;
   }
-
-  100% {
-    background-position: 50px 50px;
-  }
-}
-
-@keyframes scanline {
-  0% {
-    transform: translateY(-100%);
-  }
-
-  100% {
-    transform: translateY(100%);
-  }
-}
-
-@keyframes scan {
-  from {
-    top: 0%
-  }
-
-  to {
-    top: 100%
-  }
-}
-
-@keyframes pulseGlow {
-
-  0%,
-  100% {
-    box-shadow: 0 0 10px rgba(0, 255, 149, 0.4);
-    opacity: 1;
-  }
-
-  50% {
-    box-shadow: 0 0 20px rgba(0, 255, 149, 0.8);
-    opacity: 0.8;
-  }
-}
-
-@keyframes slideInRight {
-  from {
-    transform: translateX(100%);
-    opacity: 0;
-  }
-
-  to {
-    transform: translateX(0);
-    opacity: 1;
-  }
-}
-
-@keyframes fadeIn {
-  from {
-    opacity: 0;
-  }
-
-  to {
-    opacity: 1;
-  }
-}
-
-/* Global Scrollbar Styles - High Specificity */
-.scrollbar-cyber {
-  scrollbar-width: thin;
-  scrollbar-color: rgba(0, 255, 149, 0.5) transparent;
-  /* Thumb Track */
-}
-
-/* Chrome, Edge, Safari */
-.scrollbar-cyber::-webkit-scrollbar {
-  width: 5px;
-  height: 5px;
-}
-
-.scrollbar-cyber::-webkit-scrollbar-track {
-  background: transparent !important;
-}
-
-.scrollbar-cyber::-webkit-scrollbar-thumb {
-  background-color: rgba(0, 255, 149, 0.3) !important;
-  border-radius: 99px;
-  border: 1px solid transparent;
-  background-clip: content-box;
-}
-
-.scrollbar-cyber::-webkit-scrollbar-thumb:hover {
-  background-color: #00FF95 !important;
-  box-shadow: 0 0 15px rgba(0, 255, 149, 0.6);
 }
