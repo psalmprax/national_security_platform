@@ -72,8 +72,9 @@ resources:
   - namespace.yaml
   - network-policy.yaml
 patches:
-  # Shared parts run once, in infra/shared/platform.
-  - target: {kind: Namespace}
+  # Shared parts run once, in infra/shared/platform. (Targets name the base's
+  # objects exactly: a patch's target, not its body, decides what it removes.)
+  - target: {kind: Namespace, name: national-security}
     patch: |-
       $patch: delete
       apiVersion: v1
@@ -95,7 +96,9 @@ patches:
       metadata:
         name: cockroachdb
   # The tenant's secrets come from secret.env (below), not the placeholder.
-  - target: {kind: Secret, name: core-api-secrets}
+  # Patches run before the namespace is set, so the base's placeholder is
+  # still in national-security and the generated secret in none.
+  - target: {kind: Secret, name: core-api-secrets, namespace: national-security}
     patch: |-
       $patch: delete
       apiVersion: v1

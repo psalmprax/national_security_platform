@@ -109,6 +109,14 @@ func (b *Broadcaster) HandleEvents(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "text/event-stream")
 	w.Header().Set("Cache-Control", "no-cache")
 	w.Header().Set("Connection", "keep-alive")
+	// Open the stream at once (headers and a comment line), so the browser's
+	// EventSource, and anything waiting for the response, is connected
+	// before the first event.
+	w.WriteHeader(http.StatusOK)
+	_, _ = fmt.Fprint(w, ": connected\n\n")
+	if f, ok := w.(http.Flusher); ok {
+		f.Flush()
+	}
 
 	c := &client{ch: make(chan string, 10)}
 	c.clearance.Store(rankOf(clearanceLevel))
