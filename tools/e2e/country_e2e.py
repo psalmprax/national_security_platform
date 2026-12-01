@@ -16,6 +16,7 @@ from geoBoundaries). Environment:
 """
 import os
 import sys
+import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 os.environ.setdefault("API", "http://localhost:8081")
@@ -46,6 +47,39 @@ check(status == 200 and all(a.get("parent_name") for a in l2["areas"]), "every s
 check(all(not a.get("geometry") for a in l2["areas"]), "outlines are only sent when asked for")
 status, ng = call("GET", "/api/v1/geo/areas?level=1")
 check(not any(a["name"] in ("Lagos", "Kano", "Borno") for a in ng["areas"]), "no Nigerian states leak into another country")
+
+# Registration, before signing in: this country's areas, names only, and
+# the rules for this country (no national ID check, no traditional rulers).
+check(d.get("identity") is None and d.get("traditional_rulers") is False,
+      f"no NIN check or traditional-ruler role outside Nigeria ({d.get('identity')}, {d.get('traditional_rulers')})")
+status, reg1 = call("GET", "/api/v1/deployment/areas?level=1", auth=False)
+check(status == 200 and len(reg1["areas"]) == d["areas"]["level1"] and all(set(a) <= {"id", "name", "parent_id"} for a in reg1["areas"]),
+      "the registration form can list the regions without signing in, names only")
+status, reg2 = call("GET", "/api/v1/deployment/areas?level=2", auth=False)
+region = next(a for a in reg1["areas"] if any(x.get("parent_id") == a["id"] for x in reg2["areas"]))
+district = next(a for a in reg2["areas"] if a.get("parent_id") == region["id"])
+other = next(a for a in reg1["areas"] if a["id"] != region["id"])
+stamp = int(time.time()) % 10**6
+
+
+def apply(n, state, lga, role="TACTICAL_COMMAND"):
+    body = {"phone_number": f"+2332{n}{stamp:06d}", "full_name": "E2E Applicant", "email": "", "password": "Str0ng!pass-e2e",
+            "role": role, "nin": "", "state_id": state, "lga_id": lga}
+    return call("POST", "/api/v1/auth/request-access", body, auth=False)[0]
+
+
+check(apply(1, region["id"], district["id"]) == 201, "an applicant registers with this country's areas")
+check(apply(2, region["id"], district["id"]) == 201, "a second applicant without a national ID registers too")
+check(apply(3, other["id"], district["id"]) == 400, "a district under the wrong region is refused")
+check(apply(4, region["id"], district["id"], "TRADITIONAL_RULER") == 400, "no traditional-ruler applications where that hierarchy is not used")
+
+# Sign-in: a seeded demo account with the public default password is
+# refused; a real administrator made with nsp-admin signs in.
+status, r = call("POST", "/api/v1/auth/login", {"phone_number": "+2348000000105", "password": "password"}, auth=False)
+check(status == 403, f"a seeded account with the public default password cannot sign in (HTTP {status})")
+if os.environ.get("ADMIN_PHONE"):
+    status, r = call("POST", "/api/v1/auth/login", {"phone_number": os.environ["ADMIN_PHONE"], "password": os.environ["ADMIN_PASSWORD"]}, auth=False)
+    check(status == 200 and isinstance(r, dict) and r.get("token"), f"the administrator made with nsp-admin signs in (HTTP {status})")
 
 uid = os.environ["E2E_USER_ID"]
 status, r = call("POST", "/api/v1/alerts", {"user_id": uid, "alert_type": "THEFT", "latitude": lat, "longitude": lon, "content": "Country e2e"})

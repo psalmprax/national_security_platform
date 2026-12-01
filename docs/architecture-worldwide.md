@@ -42,7 +42,7 @@ Everything country-specific moves into a pack chosen per deployment: languages, 
 
 | Element | Status | Notes |
 | --- | --- | --- |
-| Country packs | Partly built | The country's geography is per deployment (section 4a). App messages come in English and French, with a deployment default language. Still Nigerian: NIN/NIMC checks, the traditional-ruler hierarchy, Africa's Talking SMS. |
+| Country packs | Partly built | Per deployment: geography (section 4a); the data-protection law and regulator shown at consent (`NSP_PRIVACY_*`); whether the traditional-ruler role is used (`NSP_TRADITIONAL_RULERS`, on in Nigeria only); SMS through Africa's Talking or Twilio; the analyser's place names and number plates; road speeds for arrival estimates. App messages come in English and French. Still Nigeria-only: the national ID check (NIN through NIMC); other countries get none until their scheme is added. |
 | Second pilot (francophone West Africa), Arabic test build for right-to-left | Designed only | |
 
 ## 4. Geography and public alerts
@@ -78,7 +78,8 @@ A deployment names its country with `NSP_COUNTRY` (ISO 3166-1, for example `GH` 
 | Sharing a cross-border incident with the neighbour's deployment | Designed only | Each country's deployment is separate (section 2). |
 | Reports and SOS without a position fix | Built | App: `PositionFix`; server: `location_source` `LAST_KNOWN` / `UNKNOWN`. |
 | Self-hosted map tiles for offline street maps | Partly built | `NSP_MAP_STYLE_URL` picks the street-map style; the offline SVG map needs no tiles. A MapLibre build with the country's own tiles is still to do. |
-| Nigerian demo incidents and users from early migrations | Designed only | Seeded in every database; a non-Nigerian deployment should remove them before go-live. |
+| Nigerian demo incidents and users from early migrations | Built | `nsp-admin remove-demo` (see the go-live checklist, `docs/go-live.md`). |
+| Disputed borders on the offline map | Built | The built-in outlines follow the deployment's own government where Natural Earth has its point of view (about 30, among them India, China, Pakistan and Morocco), or `NSP_BORDER_VIEW`. |
 
 Setting up a new country:
 
@@ -109,7 +110,7 @@ Budgets (95th percentile): SOS to responders 3 s; new report on the dashboard 2 
 | --- | --- | --- |
 | Reports queued on the phone and sent on reconnect | Partly built | `sync_service.dart` queues reports in SQLite. |
 | SMS and USSD reporting | Partly built | Outbound SMS to responders exists; inbound SMS/USSD reporting does not. |
-| Fully disconnected (air-gapped) deployment | Partly built | Services are self-hosted. Still depends on the internet: Mapbox maps in the dashboard, Google ads in the app, and Firebase for push notifications. Offline map tiles and an ad-free official build are needed; without Firebase, apps receive messages while open. |
+| Fully disconnected (air-gapped) deployment | Partly built | Services are self-hosted, and app builds load no ad library unless built with `ENABLE_ADS=true` (officials never see ads). Still depends on the internet: Mapbox street maps in the dashboard (the offline map needs nothing) and Firebase for push notifications; without Firebase, apps receive messages while open. |
 | One-way (data-diode) links | Designed only | Planned for v2. |
 
 ## 7. Apps
@@ -121,7 +122,7 @@ Two apps on one codebase: a **public app** (report, SOS, public warnings, report
 | App inbox and live link | Built | Assignments and report status, pushed over MQTT. Off in duress mode. |
 | Real user identity after sign-in | Built | Taken from the session token (was hard-coded). |
 | Public app rebuild | Designed only | |
-| Silent duress alert | Designed only | `_sendDuressAlert` sends nothing yet. |
+| Silent duress alert | Built | Unlocking under duress sends a SECRET `DURESS` report with the best position, queued if offline, with no logs, prompts or visible trace (`duress_reporter.dart`). |
 | Other known gaps | Open | Fixed fallback coordinates; consent screen not wired in and overflows; agency selection unreachable; acoustic toggle does nothing; fixed report text and no photos; no citizen role at registration; placeholder storage figure; small, low-contrast text; ads in an emergency app. |
 
 ## 8. Sensors

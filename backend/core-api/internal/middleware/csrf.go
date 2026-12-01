@@ -4,6 +4,7 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"net/http"
+	"os"
 	"strings"
 )
 
@@ -14,7 +15,7 @@ func CSRFMiddleware(next http.Handler) http.Handler {
 		if r.Method == "GET" || r.Method == "HEAD" || r.Method == "OPTIONS" || r.Method == "TRACE" {
 			// Ensure a CSRF token exists for the next request
 			if _, err := r.Cookie("csrf_token"); err != nil {
-				setCSRFCookie(w)
+				setCSRFCookie(w, r)
 			}
 			next.ServeHTTP(w, r)
 			return
@@ -63,14 +64,14 @@ func CSRFMiddleware(next http.Handler) http.Handler {
 	})
 }
 
-func setCSRFCookie(w http.ResponseWriter) {
+func setCSRFCookie(w http.ResponseWriter, r *http.Request) {
 	token := generateRandomToken(32)
 	http.SetCookie(w, &http.Cookie{
 		Name:     "csrf_token",
 		Value:    token,
 		Path:     "/",
 		HttpOnly: false, // Must be readable by frontend JS
-		Secure:   false, // Set to false for HTTP debugging on port 8086
+		Secure:   SecureRequest(r),
 		SameSite: http.SameSiteLaxMode,
 	})
 }
@@ -81,4 +82,17 @@ func generateRandomToken(n int) string {
 		return ""
 	}
 	return hex.EncodeToString(b)
+}
+
+// SecureRequest reports whether cookies should be marked Secure: the
+// request came over HTTPS (directly or through a proxy that says so), or
+// NSP_SECURE_COOKIES=true. Plain HTTP stays possible for local development.
+func SecureRequest(r *http.Request) bool {
+	if r == nil {
+		return false
+	}
+	if r.TLS != nil || strings.EqualFold(r.Header.Get("X-Forwarded-Proto"), "https") {
+		return true
+	}
+	return strings.EqualFold(os.Getenv("NSP_SECURE_COOKIES"), "true")
 }

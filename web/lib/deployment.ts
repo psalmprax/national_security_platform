@@ -32,6 +32,11 @@ export interface Deployment {
     tenant: string;
     timezone: string;
     calling_code?: number;
+    /** Whether the traditional-ruler role and its hierarchy are used here. */
+    traditional_rulers: boolean;
+    /** The national ID check offered at registration, if any (e.g. Nigeria's NIN). */
+    identity?: { code: string; label: string; length: number };
+    privacy: { law?: string; authority?: string; contact?: string };
 }
 
 export interface Area {
@@ -64,6 +69,9 @@ export function normalizeDeployment(d: any): Deployment | null {
         tenant: d.tenant || '',
         timezone: d.timezone || '',
         calling_code: d.calling_code || undefined,
+        traditional_rulers: d.traditional_rulers === true,
+        identity: d.identity?.code ? d.identity : undefined,
+        privacy: d.privacy && typeof d.privacy === 'object' ? d.privacy : {},
     };
 }
 

@@ -21,6 +21,9 @@ type Deployment struct {
 		// Worldview picks how the street map draws disputed borders
 		// (Mapbox: CN, IN, JP or US); empty leaves the map's default.
 		Worldview string `json:"worldview,omitempty"`
+		// BorderView is the government whose point of view the built-in
+		// outlines follow (empty: Natural Earth's de facto depiction).
+		BorderView string `json:"border_view,omitempty"`
 	} `json:"map"`
 	// Neighbours are the countries around the map, clipped to it, so the
 	// offline map can show where the border runs.
@@ -35,6 +38,29 @@ type Deployment struct {
 	// country's main zone); empty means the viewer's own.
 	Timezone    string `json:"timezone"`
 	CallingCode int    `json:"calling_code,omitempty"`
+	// Privacy names the data-protection law and regulator shown to people
+	// before they share personal data (NSP_PRIVACY_*).
+	Privacy Privacy `json:"privacy"`
+	// Identity is the national ID check offered at registration, if this
+	// deployment has one (today: Nigeria's NIN, through NIMC).
+	Identity *Identity `json:"identity,omitempty"`
+	// TraditionalRulers turns on the traditional-ruler role and its
+	// hierarchy (NSP_TRADITIONAL_RULERS; on by default in Nigeria only).
+	TraditionalRulers bool `json:"traditional_rulers"`
+}
+
+// Privacy is the data-protection law and regulator for a deployment.
+type Privacy struct {
+	Law       string `json:"law,omitempty"`
+	Authority string `json:"authority,omitempty"`
+	Contact   string `json:"contact,omitempty"`
+}
+
+// Identity describes a national ID check.
+type Identity struct {
+	Code   string `json:"code"`   // short name, e.g. NIN
+	Label  string `json:"label"`  // e.g. National Identification Number
+	Length int    `json:"length"` // digits, 0 if variable
 }
 
 // AreaSummary says how many areas of each level the deployment has loaded.
@@ -51,6 +77,12 @@ func Describe(c *Country, outline json.RawMessage, outlineSource string, areas A
 	d.Country.ISO2, d.Country.ISO3, d.Country.Name = c.ISO2, c.ISO3, c.Name
 	d.Map.Center, d.Map.Bounds = c.Center, c.Bounds
 	d.Outline, d.OutlineSource = c.Outline, CatalogueSource()
+	if c.View != "" {
+		d.Map.BorderView = c.View
+		if _, redrawn := views[c.View][c.ISO2]; redrawn {
+			d.OutlineSource = ViewsSource()
+		}
+	}
 	if len(outline) > 0 {
 		if b, err := BoundsOf(outline); err == nil {
 			d.Outline, d.OutlineSource = outline, outlineSource
@@ -81,6 +113,9 @@ func Describe(c *Country, outline json.RawMessage, outlineSource string, areas A
 		d.Timezone = c.Timezones[0]
 	}
 	d.CallingCode = c.CallingCode
+	d.Privacy = PrivacyFor(c.ISO2)
+	d.Identity = IdentityFor(c.ISO2)
+	d.TraditionalRulers = TraditionalRulers(c.ISO2)
 	d.Tenant = os.Getenv("NSP_TENANT")
 	if d.Tenant == "" {
 		d.Tenant = "ng"
@@ -103,4 +138,47 @@ func Worldview(iso2 string) string {
 		return strings.ToUpper(iso2)
 	}
 	return ""
+}
+
+// knownPrivacy are the data-protection laws and regulators for countries
+// with deployments; others set NSP_PRIVACY_LAW and NSP_PRIVACY_AUTHORITY.
+var knownPrivacy = map[string]Privacy{
+	"NG": {Law: "Nigeria Data Protection Act 2023", Authority: "Nigeria Data Protection Commission (NDPC)"},
+}
+
+// PrivacyFor gives the deployment's data-protection details.
+func PrivacyFor(iso2 string) Privacy {
+	p := knownPrivacy[strings.ToUpper(iso2)]
+	if v := os.Getenv("NSP_PRIVACY_LAW"); v != "" {
+		p.Law = v
+	}
+	if v := os.Getenv("NSP_PRIVACY_AUTHORITY"); v != "" {
+		p.Authority = v
+	}
+	if v := os.Getenv("NSP_PRIVACY_CONTACT"); v != "" {
+		p.Contact = v
+	}
+	return p
+}
+
+// IdentityFor is the national ID check this deployment can run. Only
+// Nigeria's NIN (through NIMC) is built; NSP_ID_CHECK=off turns it off.
+func IdentityFor(iso2 string) *Identity {
+	if strings.EqualFold(os.Getenv("NSP_ID_CHECK"), "off") || strings.ToUpper(iso2) != "NG" {
+		return nil
+	}
+	return &Identity{Code: "NIN", Label: "National Identification Number", Length: 11}
+}
+
+// TraditionalRulers reports whether the traditional-ruler role and its
+// hierarchy are used: NSP_TRADITIONAL_RULERS=on|off, on by default in
+// Nigeria, where the hierarchy comes from.
+func TraditionalRulers(iso2 string) bool {
+	switch strings.ToLower(os.Getenv("NSP_TRADITIONAL_RULERS")) {
+	case "on", "true", "1":
+		return true
+	case "off", "false", "0":
+		return false
+	}
+	return strings.ToUpper(iso2) == "NG"
 }

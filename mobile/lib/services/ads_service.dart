@@ -1,7 +1,20 @@
 import 'dart:io';
 import 'package:material_ui/material_ui.dart';
 import 'package:google_mobile_ads/google_mobile_ads.dart';
+import 'package:provider/provider.dart';
+import 'auth_service.dart';
 import 'subscription_service.dart';
+
+/// Whether this build may show ads at all. Off unless a public build is made
+/// with --dart-define=ENABLE_ADS=true: government and agency builds never
+/// load the ad library, so it sends nothing to Google.
+const bool buildAllowsAds = bool.fromEnvironment('ENABLE_ADS');
+
+/// Ads are only ever shown to members of the public, in a build that allows
+/// them. Officials (commanders, analysts, rulers, responders) never see ads,
+/// and nobody does before signing in.
+bool adsAllowed({required bool build, String? role}) =>
+    build && role == 'CITIZEN';
 
 /// Ad service for managing advertisements in the free tier
 class AdService {
@@ -41,6 +54,10 @@ class AdService {
 
   /// Initialize ad service
   Future<void> initialize() async {
+    if (!buildAllowsAds) {
+      _adsEnabled = false; // the ad library is never started
+      return;
+    }
     // Check subscription tier
     final subscriptionService = SubscriptionService();
     await subscriptionService.initialize();
@@ -241,8 +258,10 @@ class AdBannerWidget extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    if (!_adService.isAdsEnabled) {
-      return const SizedBox.shrink(); // No ad for premium users
+    final role = context.watch<AuthService>().role;
+    if (!adsAllowed(build: buildAllowsAds, role: role) ||
+        !_adService.isAdsEnabled) {
+      return const SizedBox.shrink(); // No ads for officials or premium users
     }
 
     final bannerAd = _adService.getBannerAd();

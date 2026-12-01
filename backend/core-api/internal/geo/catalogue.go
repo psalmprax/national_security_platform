@@ -33,13 +33,26 @@ type Country struct {
 	// Shape is a finer outline (about 1 km) used to tell which side of a
 	// border a point is on; Outline is the lighter one for drawing.
 	Shape json.RawMessage `json:"shape,omitempty"`
+	// View is the government whose point of view the borders are drawn
+	// from (ISO alpha-2), or empty for Natural Earth's default depiction.
+	View string `json:"-"`
+}
+
+// viewEntry is how one country is drawn from a government's point of view.
+type viewEntry struct {
+	Center  [2]float64      `json:"center"`
+	Bounds  [4]float64      `json:"bounds"`
+	Outline json.RawMessage `json:"outline"`
+	Shape   json.RawMessage `json:"shape"`
 }
 
 var (
-	loadOnce  sync.Once
-	byCode    map[string]*Country
-	loadErr   error
-	catSource string
+	loadOnce    sync.Once
+	byCode      map[string]*Country
+	views       map[string]map[string]*viewEntry
+	loadErr     error
+	catSource   string
+	viewsSource string
 )
 
 func load() {
@@ -54,14 +67,17 @@ func load() {
 		return
 	}
 	var doc struct {
-		Source    string              `json:"source"`
-		Countries map[string]*Country `json:"countries"`
+		Source      string                           `json:"source"`
+		Countries   map[string]*Country              `json:"countries"`
+		Views       map[string]map[string]*viewEntry `json:"views"`
+		ViewsSource string                           `json:"views_source"`
 	}
 	if err := json.Unmarshal(raw, &doc); err != nil {
 		loadErr = err
 		return
 	}
 	catSource = doc.Source
+	views, viewsSource = doc.Views, doc.ViewsSource
 	byCode = map[string]*Country{}
 	for _, c := range doc.Countries {
 		byCode[c.ISO2] = c
@@ -114,7 +130,7 @@ func DeploymentCountry() (*Country, error) {
 			continue
 		}
 		if c, ok := Lookup(code); ok {
-			return c, nil
+			return InView(c, BorderView(c.ISO2)), nil
 		}
 		if os.Getenv("NSP_COUNTRY") == code {
 			return nil, fmt.Errorf("NSP_COUNTRY %q is not an ISO 3166-1 country code", code)
@@ -124,7 +140,7 @@ func DeploymentCountry() (*Country, error) {
 	if !ok {
 		return nil, fmt.Errorf("country catalogue unreadable: %v", loadErr)
 	}
-	return c, nil
+	return InView(c, BorderView(c.ISO2)), nil
 }
 
 // Labels are the names a country gives its administrative levels.
@@ -172,4 +188,47 @@ func pluralOf(s, given string) string {
 		return given
 	}
 	return s + "s"
+}
+
+// BorderView is the government whose point of view a deployment draws
+// disputed borders from: NSP_BORDER_VIEW (an ISO code, or "default"), else
+// the country's own when Natural Earth has one (India, China, Pakistan,
+// Morocco and about 25 others), else Natural Earth's de facto depiction.
+func BorderView(iso2 string) string {
+	loadOnce.Do(load)
+	v := strings.ToUpper(strings.TrimSpace(os.Getenv("NSP_BORDER_VIEW")))
+	switch v {
+	case "DEFAULT", "NONE":
+		return ""
+	case "":
+		v = strings.ToUpper(iso2)
+	default:
+		if c, ok := Lookup(v); ok {
+			v = c.ISO2
+		}
+	}
+	if _, ok := views[v]; ok {
+		return v
+	}
+	return ""
+}
+
+// InView returns the country as drawn from a government's point of view
+// (unchanged when that view draws it like everyone else).
+func InView(c *Country, view string) *Country {
+	if c == nil || view == "" {
+		return c
+	}
+	cp := *c
+	cp.View = view
+	if e, ok := views[view][c.ISO2]; ok {
+		cp.Center, cp.Bounds, cp.Outline, cp.Shape = e.Center, e.Bounds, e.Outline, e.Shape
+	}
+	return &cp
+}
+
+// ViewsSource names where the point-of-view outlines come from.
+func ViewsSource() string {
+	loadOnce.Do(load)
+	return viewsSource
 }

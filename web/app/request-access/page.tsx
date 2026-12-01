@@ -11,7 +11,7 @@ import { FormField, Input } from '@/components/ui/form';
 import { phonePlaceholder, useDeployment } from '@/lib/deployment';
 
 const ROLES = [
-    { value: 'AGENCY_OFFICER', label: 'Agency officer', description: 'Police, DSS, NSCDC, military or emergency services' },
+    { value: 'AGENCY_OFFICER', label: 'Agency officer', description: 'Police, security services, military or emergency services' },
     { value: 'CYBER_ANALYST', label: 'Intelligence analyst', description: 'Triage and verify incoming reports' },
     { value: 'TACTICAL_COMMAND', label: 'Tactical commander', description: 'Coordinate assets and missions' },
     { value: 'STRATEGIC_PLANNER', label: 'Strategic planner', description: 'National trends and reporting' },
@@ -89,7 +89,7 @@ export default function RequestAccessPage() {
                 <fieldset>
                     <legend className="mb-1.5 text-sm font-medium text-fg">Role</legend>
                     <div className="space-y-1.5">
-                        {ROLES.map((r) => (
+                        {ROLES.filter((r) => r.value !== 'TRADITIONAL_RULER' || deployment?.traditional_rulers).map((r) => (
                             <label
                                 key={r.value}
                                 className={cn(

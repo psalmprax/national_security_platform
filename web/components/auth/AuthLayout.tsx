@@ -2,6 +2,7 @@ import React from 'react';
 import { FileLock2, Fingerprint, ShieldCheck } from 'lucide-react';
 import { BrandLockup } from '@/components/shell/Brand';
 import { NationalMap } from '@/components/maps/NationalMap';
+import { Tagline } from './Tagline';
 
 /** Split layout shared by sign-in and request-access. */
 export function AuthLayout({ children }: { children: React.ReactNode }) {
@@ -23,10 +24,7 @@ export function AuthLayout({ children }: { children: React.ReactNode }) {
 
                     <div className="relative max-w-lg">
                         <h1 className="text-3xl font-semibold tracking-tight text-fg">One national picture, shared by every agency.</h1>
-                        <p className="mt-3 text-md text-fg-muted">
-                            Reports from traditional rulers and the public are triaged, verified and routed to the agencies that respond — with
-                            every action recorded.
-                        </p>
+                        <Tagline />
                         <ul className="mt-8 grid grid-cols-1 gap-3 text-sm text-fg-muted xl:grid-cols-3">
                             <li className="flex items-start gap-2">
                                 <ShieldCheck className="mt-0.5 h-4 w-4 flex-none text-accent" />

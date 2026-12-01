@@ -21,6 +21,7 @@ import (
 	"national_security_platform/backend/core-api/internal/audit"
 	"national_security_platform/backend/core-api/internal/config"
 	"national_security_platform/backend/core-api/internal/db"
+	"national_security_platform/backend/core-api/internal/geo"
 	igrpc "national_security_platform/backend/core-api/internal/grpc"
 	"national_security_platform/backend/core-api/internal/middleware"
 	"national_security_platform/backend/core-api/internal/models"
@@ -227,21 +228,10 @@ func main() {
 		log.Printf("⚠️ Warning: Failed to initialize storage provider: %v", err)
 	}
 
-	// Initialize SMS Service (Resilient Communications)
-	var smsService service.SMSService
-	if os.Getenv("SMS_PROVIDER") == "africastalking" {
-		username := os.Getenv("AT_USERNAME")
-		apiKey := os.Getenv("AT_API_KEY")
-		if username == "" || apiKey == "" {
-			log.Printf("⚠️ Warning: SMS_PROVIDER is set to africastalking but credentials missing. Falling back to Mock.")
-			smsService = service.NewMockSMSService()
-		} else {
-			log.Printf("📱 [SMS] Initializing AfricasTalking gateway...")
-			smsService = service.NewAfricasTalkingService(username, apiKey)
-		}
-	} else {
-		smsService = service.NewMockSMSService()
-	}
+	// SMS for responders: Africa's Talking (parts of Africa), Twilio (most
+	// countries) or, unset, logged only.
+	smsService, smsName := service.SMSFromEnv()
+	log.Printf("📱 [SMS] Provider: %s", smsName)
 	alertService := service.NewAlertService(smsService)
 
 	// Messages for app users, then field sensors over MQTT (NATS).
@@ -333,6 +323,7 @@ func main() {
 	r.Get("/api/v1/time", handleTime)
 	// The deployment's country, map and area names (no sign-in needed).
 	r.Get("/api/v1/deployment", handleDeployment)
+	r.Get("/api/v1/deployment/areas", handleDeploymentAreas)
 	r.Post("/api/v1/auth/dashboard-login", handleDashboardLogin)
 	r.Post("/api/v1/auth/request-access", handleRequestAccess)
 	r.Post("/api/v1/auth/logout", handleLogout)
@@ -567,7 +558,7 @@ func handleLogin(w http.ResponseWriter, r *http.Request) {
 	user, err := authenticateUser(r.Context(), req.PhoneNumber, req.Password)
 	if err != nil {
 		log.Printf("❌ Mobile Login failed: %v", err)
-		respondJSON(w, http.StatusUnauthorized, Response{Success: false, Message: "Invalid credentials"})
+		loginRefused(w, err)
 		return
 	}
 
@@ -584,7 +575,7 @@ func handleLogin(w http.ResponseWriter, r *http.Request) {
 		Path:     "/",
 		Expires:  time.Now().Add(24 * time.Hour),
 		HttpOnly: true,
-		Secure:   false, // Set to true in production (checking TLS)
+		Secure:   middleware.SecureRequest(r),
 		SameSite: http.SameSiteLaxMode,
 	})
 
@@ -600,7 +591,7 @@ func handleLogout(w http.ResponseWriter, r *http.Request) {
 		Expires:  time.Unix(0, 0),
 		MaxAge:   -1,
 		HttpOnly: true,
-		Secure:   false, // Set to false for HTTP debugging on port 8086
+		Secure:   middleware.SecureRequest(r),
 		SameSite: http.SameSiteLaxMode,
 	})
 
@@ -616,7 +607,7 @@ func handleDashboardLogin(w http.ResponseWriter, r *http.Request) {
 
 	user, err := authenticateUser(r.Context(), req.PhoneNumber, req.Password)
 	if err != nil {
-		respondJSON(w, http.StatusUnauthorized, Response{Success: false, Message: "Invalid credentials"})
+		loginRefused(w, err)
 		return
 	}
 
@@ -641,7 +632,7 @@ func handleDashboardLogin(w http.ResponseWriter, r *http.Request) {
 		Path:     "/",
 		Expires:  time.Now().Add(24 * time.Hour),
 		HttpOnly: true,
-		Secure:   false, // Set to false for HTTP debugging on port 8086
+		Secure:   middleware.SecureRequest(r),
 		SameSite: http.SameSiteLaxMode,
 	})
 
@@ -663,24 +654,37 @@ func handleRequestAccess(w http.ResponseWriter, r *http.Request) {
 
 	pwStr := string(hashedPassword)
 	fullName := req.FullName
-	stateID, _ := uuid.Parse(req.StateID)
-	lgaID, _ := uuid.Parse(req.LGAID)
+
+	// The applicant's areas must be this country's own (and the second
+	// inside the first); a traditional ruler only where that role is used.
+	if err := (geo.Store{Pool: db.Pool}).CheckAreas(r.Context(), deploymentCountry.ISO2, req.StateID, req.LGAID); err != nil {
+		respondJSON(w, http.StatusBadRequest, Response{Success: false, Message: "Choose your area from this country's list"})
+		return
+	}
+	if req.Role == "TRADITIONAL_RULER" && !geo.TraditionalRulers(deploymentCountry.ISO2) {
+		respondJSON(w, http.StatusBadRequest, Response{Success: false, Message: "This deployment has no traditional-ruler role"})
+		return
+	}
+	nin := req.NIN
+	if geo.IdentityFor(deploymentCountry.ISO2) == nil {
+		nin = "" // no national ID check here: do not keep one
+	}
 
 	user := &models.User{
 		ID:              uuid.New(),
 		PhoneNumber:     req.PhoneNumber,
-		Email:           &req.Email,
+		Email:           optional(req.Email),
 		FullName:        &fullName,
-		NIN:             &req.NIN,
+		NIN:             optional(nin), // unique: empty must be NULL, not ""
 		Role:            req.Role,
-		MonarchGrade:    &req.MonarchGrade,
-		DomainTerritory: &req.DomainTerritory,
+		MonarchGrade:    optional(req.MonarchGrade),
+		DomainTerritory: optional(req.DomainTerritory),
 		Status:          "PENDING",
 		PasswordHash:    &pwStr,
 		TrustScore:      0.1,
 		ClearanceLevel:  "UNCLASSIFIED",
-		StateID:         &stateID,
-		LGAID:           &lgaID,
+		StateID:         optionalUUID(req.StateID),
+		LGAID:           optionalUUID(req.LGAID),
 	}
 
 	if err := db.CreateUserRequest(r.Context(), user); err != nil {
@@ -932,7 +936,24 @@ func authenticateUser(ctx context.Context, phoneNumber, password string) (*model
 	if err := bcrypt.CompareHashAndPassword([]byte(*user.PasswordHash), []byte(password)); err != nil {
 		return nil, err
 	}
+	// The seeded default password is public: such an account must be given
+	// a real password first (nsp-admin set-password), except in local
+	// development with the demo accounts.
+	if security.IsDefaultPassword(*user.PasswordHash) && !security.DefaultPasswordsAllowed() {
+		return nil, security.ErrDefaultPassword
+	}
 	return user, nil
+}
+
+// loginRefused answers a failed sign-in; an account on the public default
+// password is told how to get a real one (only someone who typed that
+// password can reach this).
+func loginRefused(w http.ResponseWriter, err error) {
+	if errors.Is(err, security.ErrDefaultPassword) {
+		respondJSON(w, http.StatusForbidden, Response{Success: false, Message: "This account still has the default password. Ask an administrator to set a new one."})
+		return
+	}
+	respondJSON(w, http.StatusUnauthorized, Response{Success: false, Message: "Invalid credentials"})
 }
 
 func respondJSON(w http.ResponseWriter, status int, payload interface{}) {

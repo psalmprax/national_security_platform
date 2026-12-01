@@ -63,6 +63,7 @@ func NewLocator(c *Country, outline json.RawMessage) *Locator {
 			continue
 		}
 		seen[other.ISO2] = true
+		other = InView(other, c.View) // neighbours drawn from the same point of view
 		s := newShape(other.ISO2, other.Name, firstOf(other.Shape, other.Outline))
 		if s == nil {
 			continue

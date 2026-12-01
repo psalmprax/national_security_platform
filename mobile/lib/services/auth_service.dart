@@ -3,6 +3,7 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'api_service.dart';
 import 'biometric_service.dart';
+import 'duress_reporter.dart';
 import 'token_claims.dart';
 import 'dart:math';
 import 'dart:convert';
@@ -30,6 +31,9 @@ class AuthService extends ChangeNotifier {
   bool get ninVerified => _ninVerified;
 
   AuthService(this._apiService, this._biometricService);
+
+  /// Sends the silent duress alert; set once at start-up.
+  DuressReporter? duressReporter;
 
   Future<void> checkAuthStatus() async {
     if (kIsWeb) {
@@ -112,7 +116,6 @@ class AuthService extends ChangeNotifier {
       _duressMode = true;
       await _storage.write(key: 'duress_mode', value: 'true');
 
-      // TODO: Send silent duress alert to backend
       _sendDuressAlert();
 
       notifyListeners();
@@ -158,13 +161,14 @@ class AuthService extends ChangeNotifier {
   }
 
   /// Send silent duress alert to backend
-  Future<void> _sendDuressAlert() async {
-    if (kIsWeb) {
-      return; // Silent alerts might not work or are less relevant on web mock
-    }
-    // NOT IMPLEMENTED: no duress alert is sent to the backend yet.
-    // Deliberately logs nothing, so a coerced user's device shows no trace.
-    // TODO: submit a DURESS alert (with location) via ApiService.
+  /// Silently tells responders the user is under duress. Deliberately
+  /// logs nothing and is not awaited, so the unlock looks normal.
+  void _sendDuressAlert() {
+    final reporter = duressReporter;
+    final token = _token;
+    final userId = _userId;
+    if (reporter == null || token == null || userId == null) return;
+    reporter.report(token: token, userId: userId).catchError((_) => false);
   }
 
   Future<bool> register({

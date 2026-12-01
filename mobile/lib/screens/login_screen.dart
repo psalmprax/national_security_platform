@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 import '../services/auth_service.dart';
 import '../services/biometric_service.dart';
+import '../services/deployment_service.dart';
 import 'register_screen.dart';
 
 class LoginScreen extends StatefulWidget {
@@ -236,7 +237,7 @@ class _LoginScreenState extends State<LoginScreen> {
         _buildInputField(
           controller: _phoneController,
           label: 'PHONE NUMBER',
-          hint: '+2348000000100',
+          hint: context.watch<DeploymentService?>()?.info?.phoneHint ?? '+…',
           icon: Icons.phone_android,
         ),
         const SizedBox(height: 24),

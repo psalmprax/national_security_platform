@@ -1,9 +1,10 @@
 import logging
 import spacy
-from typing import Dict, List, Optional
+from typing import Dict, Optional
 import re
 import asyncio
 from llm_provider import get_llm_provider
+from locations import load_locations, locations_regex, plate_pattern
 
 # Initialize Logger
 logger = logging.getLogger("nlp_analyzer")
@@ -26,8 +27,10 @@ class NLPAnalyzer:
         self.nlp = nlp
         self.llm = get_llm_provider()
         
-        # Nigerian-specific entity patterns
-        self.nigerian_locations = self.load_nigerian_locations()
+        # The deployment's own place names and number-plate format
+        self.locations = load_locations()
+        self._locations_re = locations_regex(self.locations)
+        self._plate_re = plate_pattern()
         self.threat_keywords = {
             'critical': ['gunfire', 'shooting', 'explosion', 'bomb', 'armed', 'weapons', 'hostage', 'massacre'],
             'high': ['kidnapping', 'abduction', 'ransom', 'threat', 'attack', 'robbery', 'violence'],
@@ -69,16 +72,18 @@ class NLPAnalyzer:
         # Extract vehicle mentions (pattern matching)
         vehicle_patterns = [
             r'\b(hilux|sienna|camry|corolla|bus|truck|motorcycle|okada|keke|vehicle|car|van)\b',
-            r'\b([A-Z]{3}-\d{3}[A-Z]{2})\b',  # Nigerian license plate format
         ]
+        if self._plate_re:
+            vehicle_patterns.append(self._plate_re)  # this country's number plates
         for pattern in vehicle_patterns:
             matches = re.findall(pattern, description, re.IGNORECASE)
             entities['vehicles'].extend(matches)
         
-        # Extract location mentions from nigerian_locations list
-        for loc in self.nigerian_locations:
-            if re.search(r'\b' + re.escape(loc) + r'\b', desc_lower):
-                entities['locations'].append(loc)
+        # Extract mentions of the country's own places
+        if self._locations_re:
+            for loc in self._locations_re.findall(desc_lower):
+                if loc not in entities['locations']:
+                    entities['locations'].append(loc)
 
         # Extract weapon mentions
         weapon_patterns = r'\b(gun|rifle|ak-47|pistol|machete|knife|weapon|grenade|bomb|explosive)\b'
@@ -182,15 +187,6 @@ class NLPAnalyzer:
             'auto_categorized': False
         }
     
-    def load_nigerian_locations(self) -> List[str]:
-        """Load common Nigerian location names for better entity recognition"""
-        # This would ideally load from a comprehensive database
-        return [
-            'lagos', 'abuja', 'kano', 'ibadan', 'kaduna', 'port harcourt',
-            'benin city', 'maiduguri', 'zaria', 'jos', 'ilorin', 'oyo',
-            'enugu', 'abeokuta', 'aba', 'sokoto', 'owerri', 'damaturu'
-        ]
-
 # Singleton instance
 analyzer = NLPAnalyzer()
 

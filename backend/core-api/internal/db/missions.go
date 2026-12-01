@@ -5,6 +5,8 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"os"
+	"strconv"
 	"strings"
 
 	"national_security_platform/backend/core-api/internal/models"
@@ -76,10 +78,12 @@ func AssetRouteToAlert(ctx context.Context, assetID, alertID uuid.UUID) (meters 
 }
 
 // EstimateETAMinutes turns a straight-line distance into a travel-time estimate.
-// Road distance is taken as 1.35× the straight line; speeds are typical
-// averages for each asset class on Nigerian roads and waterways.
+// Road distance is taken as 1.35× the straight line and vehicles average
+// 40 km/h, figures measured on Nigerian roads; a deployment elsewhere sets
+// its own with NSP_ROAD_DETOUR_FACTOR and NSP_ROAD_SPEED_KMH.
 func EstimateETAMinutes(meters float64, assetType string) int {
-	speedKmh := 40.0
+	speedKmh := envFloat("NSP_ROAD_SPEED_KMH", 40)
+	detour := envFloat("NSP_ROAD_DETOUR_FACTOR", 1.35)
 	switch t := strings.ToUpper(assetType); {
 	case strings.Contains(t, "HELI") || strings.Contains(t, "AIR"):
 		return int(math.Ceil(meters / 1000 / 180 * 60)) // flies direct
@@ -90,7 +94,7 @@ func EstimateETAMinutes(meters float64, assetType string) int {
 	case strings.Contains(t, "MOTORCYCLE") || strings.Contains(t, "BIKE"):
 		speedKmh = 45
 	}
-	eta := int(math.Ceil(meters * 1.35 / 1000 / speedKmh * 60))
+	eta := int(math.Ceil(meters * detour / 1000 / speedKmh * 60))
 	if eta < 1 {
 		eta = 1
 	}
@@ -105,4 +109,12 @@ func AssetAgency(ctx context.Context, assetID uuid.UUID) (uuid.UUID, error) {
 		return uuid.Nil, ErrNotFound
 	}
 	return agencyID, err
+}
+
+// envFloat reads a positive number from the environment, or the default.
+func envFloat(key string, def float64) float64 {
+	if v, err := strconv.ParseFloat(os.Getenv(key), 64); err == nil && v > 0 {
+		return v
+	}
+	return def
 }

@@ -7,9 +7,12 @@ import (
 	"log"
 	"net/http"
 	"strconv"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
+
+	"github.com/google/uuid"
 
 	"national_security_platform/backend/core-api/internal/db"
 	"national_security_platform/backend/core-api/internal/geo"
@@ -116,4 +119,48 @@ func handleGeoAreas(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Cache-Control", "private, max-age=300")
 	respondJSON(w, http.StatusOK, map[string]any{"country": deploymentCountry.ISO2, "level": level, "areas": areas})
+}
+
+// GET /api/v1/deployment/areas?level=1|2 — public: the names of the
+// country's areas, for the registration form (no outlines).
+func handleDeploymentAreas(w http.ResponseWriter, r *http.Request) {
+	level, _ := strconv.Atoi(r.URL.Query().Get("level"))
+	if level != 1 && level != 2 {
+		respondJSON(w, http.StatusBadRequest, Response{Success: false, Message: "level must be 1 or 2"})
+		return
+	}
+	areas, err := geo.Store{Pool: db.Pool}.Areas(r.Context(), deploymentCountry.ISO2, level, false, 0)
+	if err != nil {
+		log.Printf("deployment areas: %v", err)
+		respondJSON(w, http.StatusInternalServerError, Response{Success: false, Message: "Could not load areas"})
+		return
+	}
+	type entry struct {
+		ID       string `json:"id"`
+		Name     string `json:"name"`
+		ParentID string `json:"parent_id,omitempty"`
+	}
+	out := make([]entry, 0, len(areas))
+	for _, a := range areas {
+		out = append(out, entry{ID: a.ID, Name: a.Name, ParentID: a.ParentID})
+	}
+	w.Header().Set("Cache-Control", "public, max-age=600")
+	respondJSON(w, http.StatusOK, map[string]any{"country": deploymentCountry.ISO2, "level": level, "areas": out})
+}
+
+// optional turns an empty form field into NULL.
+func optional(s string) *string {
+	if s = strings.TrimSpace(s); s == "" {
+		return nil
+	}
+	return &s
+}
+
+// optionalUUID turns an empty or malformed ID into NULL.
+func optionalUUID(s string) *uuid.UUID {
+	id, err := uuid.Parse(strings.TrimSpace(s))
+	if err != nil {
+		return nil
+	}
+	return &id
 }

@@ -15,6 +15,8 @@ COPY . .
 RUN CGO_ENABLED=0 GOOS=linux go build -o core-api ./cmd/server
 # Loads a country's areas: docker exec <container> ./geo-import -country GH -all
 RUN CGO_ENABLED=0 GOOS=linux go build -o geo-import ./cmd/geo-import
+# Go-live administration: first admin, passwords, demo-data removal
+RUN CGO_ENABLED=0 GOOS=linux go build -o nsp-admin ./cmd/nsp-admin
 
 # Run Stage
 FROM alpine:latest
@@ -23,6 +25,7 @@ WORKDIR /root/
 
 COPY --from=builder /app/core-api .
 COPY --from=builder /app/geo-import .
+COPY --from=builder /app/nsp-admin .
 
 EXPOSE 8084
 

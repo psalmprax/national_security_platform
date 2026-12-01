@@ -47,7 +47,9 @@ class SyncService {
         return;
       }
 
-      debugPrint('🔄 Syncing ${unsynced.length} alerts to backend...');
+      // Queued duress alerts are not mentioned in the device's logs.
+      final visible = unsynced.where((a) => !a.isDuress).length;
+      if (visible > 0) debugPrint('🔄 Syncing $visible alerts to backend...');
 
       for (final alert in unsynced) {
         final success = await _apiService.submitAlert(alert, token);

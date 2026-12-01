@@ -13,6 +13,9 @@ import 'services/biometric_service.dart';
 import 'services/settings_service.dart';
 import 'services/ads_service.dart';
 import 'services/subscription_service.dart';
+import 'services/device_position.dart';
+import 'services/duress_reporter.dart';
+import 'services/deployment_service.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -23,10 +26,21 @@ void main() async {
   final apiService = ApiService();
   final biometricService = BiometricService();
   final authService = AuthService(apiService, biometricService);
+  // Under duress the app unlocks as normal and silently tells responders.
+  authService.duressReporter = DuressReporter(
+    apiService,
+    DevicePosition().current,
+    queue: (alert) => persistenceService.saveAlert(alert).then((_) {}),
+  );
   await authService.checkAuthStatus();
 
   final settingsService = SettingsService();
   await settingsService.init();
+
+  // Which country this deployment serves (its dialling code, area names,
+  // data-protection law); the last copy is kept for offline starts.
+  final deploymentService = DeploymentService(apiService);
+  deploymentService.load();
 
   final subscriptionService = SubscriptionService();
   await subscriptionService.initialize();
@@ -80,6 +94,8 @@ void main() async {
         Provider<SyncService>.value(value: syncService),
         ChangeNotifierProvider<SettingsService>.value(value: settingsService),
         ChangeNotifierProvider<InboxService>.value(value: inboxService),
+        ChangeNotifierProvider<DeploymentService>.value(
+            value: deploymentService),
       ],
       child: const CommunityAlertApp(),
     ),

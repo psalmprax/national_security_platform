@@ -103,6 +103,33 @@ func TestCountryAreasEndToEnd(t *testing.T) {
 		t.Fatalf("districts placed in %v", parent)
 	}
 
+	// Registration only accepts this country's areas, the second inside the first.
+	var west, east, riverside string
+	for _, a := range l1 {
+		if a.Name == "West Region" {
+			west = a.ID
+		} else {
+			east = a.ID
+		}
+	}
+	for _, a := range l2 {
+		if a.Name == "Riverside" {
+			riverside = a.ID
+		}
+	}
+	if err := st.CheckAreas(ctx, testCountry, west, riverside); err != nil {
+		t.Fatalf("valid areas refused: %v", err)
+	}
+	if err := st.CheckAreas(ctx, testCountry, "", ""); err != nil {
+		t.Fatalf("no areas refused: %v", err)
+	}
+	if st.CheckAreas(ctx, testCountry, east, riverside) == nil {
+		t.Fatal("a district accepted under the wrong region")
+	}
+	if st.CheckAreas(ctx, "NG", west, "") == nil {
+		t.Fatal("another country's region accepted")
+	}
+
 	sum, err := st.Summary(ctx, testCountry)
 	if err != nil || sum.Level1 != 2 || sum.Level2 != 3 || strings.Join(sum.Sources, ",") != "test" {
 		t.Fatalf("summary %+v %v", sum, err)

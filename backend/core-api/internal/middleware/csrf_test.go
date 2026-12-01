@@ -38,3 +38,20 @@ func TestCSRFAppliesToCookieSessionsOnly(t *testing.T) {
 		t.Fatalf("non-bearer authorization: %d", code)
 	}
 }
+
+func TestCookiesAreSecureOverHTTPS(t *testing.T) {
+	t.Setenv("NSP_SECURE_COOKIES", "")
+	plain := httptest.NewRequest(http.MethodGet, "http://localhost/", nil)
+	if SecureRequest(plain) {
+		t.Fatal("plain HTTP marked secure")
+	}
+	proxied := httptest.NewRequest(http.MethodGet, "http://core-api/", nil)
+	proxied.Header.Set("X-Forwarded-Proto", "https")
+	if !SecureRequest(proxied) {
+		t.Fatal("HTTPS behind a proxy not marked secure")
+	}
+	t.Setenv("NSP_SECURE_COOKIES", "true")
+	if !SecureRequest(plain) {
+		t.Fatal("NSP_SECURE_COOKIES ignored")
+	}
+}

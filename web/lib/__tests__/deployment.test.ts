@@ -20,6 +20,9 @@ describe('deployment', () => {
         expect(d.map.style_url).toBeUndefined();
         expect(d.areas.level2).toBe(260);
         expect(phonePlaceholder(d)).toBe('+233 …');
+        expect(d.traditional_rulers).toBe(false);
+        expect(d.identity).toBeUndefined();
+        expect(normalizeDeployment({ ...ghana, traditional_rulers: true, identity: { code: 'NIN', label: 'x', length: 11 } })!.identity?.code).toBe('NIN');
     });
     it('fills gaps and rejects nonsense', () => {
         expect(normalizeDeployment(null)).toBeNull();

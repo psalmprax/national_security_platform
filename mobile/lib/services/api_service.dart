@@ -139,6 +139,34 @@ class ApiService {
     }
   }
 
+  /// The deployment's country and settings (public).
+  Future<Map<String, dynamic>?> fetchDeployment() async {
+    try {
+      final response =
+          await http.get(Uri.parse('$_baseUrl/api/v1/deployment'));
+      if (response.statusCode != 200) return null;
+      final body = jsonDecode(response.body);
+      return body is Map<String, dynamic> ? body : null;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// The names of the country's areas of one level (public).
+  Future<List<dynamic>?> fetchDeploymentAreas(int level) async {
+    try {
+      final response = await http
+          .get(Uri.parse('$_baseUrl/api/v1/deployment/areas?level=$level'));
+      if (response.statusCode != 200) return null;
+      final body = jsonDecode(response.body);
+      return body is Map && body['areas'] is List
+          ? body['areas'] as List
+          : null;
+    } catch (_) {
+      return null;
+    }
+  }
+
   Future<bool> submitAlert(AlertModel alert, String token) async {
     try {
       final url = Uri.parse('$_baseUrl/api/v1/alerts');
@@ -161,15 +189,20 @@ class ApiService {
         body: jsonEncode(payload),
       );
 
+      // A duress alert leaves no trace in the device's logs.
+      final quiet = alert.isDuress;
       if (response.statusCode == 201 || response.statusCode == 200) {
-        debugPrint('✅ Alert synchronized: ${alert.id}');
+        if (!quiet) debugPrint('✅ Alert synchronized: ${alert.id}');
         return true;
       } else {
-        debugPrint('❌ Sync failed: ${response.statusCode} - ${response.body}');
+        if (!quiet) {
+          debugPrint(
+              '❌ Sync failed: ${response.statusCode} - ${response.body}');
+        }
         return false;
       }
     } catch (e) {
-      debugPrint('❌ Network error during sync: $e');
+      if (!alert.isDuress) debugPrint('❌ Network error during sync: $e');
       return false;
     }
   }

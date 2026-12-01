@@ -282,3 +282,28 @@ func SortedNames(areas []Area) []string {
 	sort.Strings(out)
 	return out
 }
+
+// CheckAreas confirms that a first-level area, and a second-level area
+// within it, belong to the country and are in use. Empty IDs are allowed.
+func (s Store) CheckAreas(ctx context.Context, country, level1ID, level2ID string) error {
+	if level1ID != "" {
+		var n int
+		if err := s.Pool.QueryRow(ctx, `SELECT count(*) FROM states WHERE id::STRING = $1 AND country = $2 AND NOT retired`, level1ID, country).Scan(&n); err != nil {
+			return err
+		}
+		if n == 0 {
+			return fmt.Errorf("unknown area %q", level1ID)
+		}
+	}
+	if level2ID != "" {
+		var n int
+		if err := s.Pool.QueryRow(ctx, `SELECT count(*) FROM lgas WHERE id::STRING = $1 AND country = $2 AND NOT retired
+		                                 AND ($3 = '' OR state_id::STRING = $3)`, level2ID, country, level1ID).Scan(&n); err != nil {
+			return err
+		}
+		if n == 0 {
+			return fmt.Errorf("unknown area %q, or not inside %q", level2ID, level1ID)
+		}
+	}
+	return nil
+}

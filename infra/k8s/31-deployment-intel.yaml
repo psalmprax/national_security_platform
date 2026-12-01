@@ -34,6 +34,15 @@ spec:
             secretKeyRef:
               name: core-api-secrets
               key: NATS_URL
+        # The deployment's country: its own place names (from core-api)
+        # and number-plate format.
+        - name: NSP_COUNTRY
+          valueFrom:
+            configMapKeyRef:
+              name: core-api-config
+              key: NSP_COUNTRY
+        - name: NSP_CORE_API_URL
+          value: "http://core-api"
         livenessProbe:
           httpGet:
             path: /health

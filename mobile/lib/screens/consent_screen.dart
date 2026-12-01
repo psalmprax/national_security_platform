@@ -1,5 +1,8 @@
 import 'package:material_ui/material_ui.dart';
+import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+
+import '../services/deployment_service.dart';
 
 /// NDPR Compliance Consent Screen
 /// This screen is shown before collecting PII data like NIN
@@ -66,7 +69,7 @@ class _ConsentScreenState extends State<ConsentScreen> {
               ),
               const SizedBox(height: 8),
               Text(
-                'Nigeria Data Protection Regulation (NDPR) Compliant',
+                _lawLine(context.watch<DeploymentService?>()?.info),
                 style: TextStyle(
                   color: Colors.grey.shade600,
                   fontSize: 14,
@@ -123,19 +126,21 @@ class _ConsentScreenState extends State<ConsentScreen> {
               ),
               const Divider(height: 1),
 
-              _buildConsentTile(
-                title: 'National Identification Number (NIN)',
-                description:
-                    'Verify your identity using NIN to increase your trust score and access classified alerts. '
-                    'Your NIN is encrypted and securely stored.',
-                icon: Icons.badge_outlined,
-                value: _allowNIN,
-                onChanged: (v) => setState(() => _allowNIN = v),
-                required: false,
-                warning:
-                    'Optional - Without NIN, your reports will have lower trust scores.',
-              ),
-              const Divider(height: 1),
+              if (_idInfo(context) case final id?) ...[
+                _buildConsentTile(
+                  title: '${id.idLabel ?? id.idCode} (${id.idCode})',
+                  description:
+                      'Verify your identity using your ${id.idCode} to increase your trust score and access classified alerts. '
+                      'Your ${id.idCode} is encrypted and securely stored.',
+                  icon: Icons.badge_outlined,
+                  value: _allowNIN,
+                  onChanged: (v) => setState(() => _allowNIN = v),
+                  required: false,
+                  warning:
+                      'Optional - Without it, your reports will have lower trust scores.',
+                ),
+                const Divider(height: 1),
+              ],
 
               _buildConsentTile(
                 title: 'Biometric Authentication',
@@ -210,7 +215,9 @@ class _ConsentScreenState extends State<ConsentScreen> {
                       children: [
                         _buildRetentionItem(
                             'Location Data', '24 hours (unless emergency)'),
-                        _buildRetentionItem('NIN', 'Until account deletion'),
+                        if (_idInfo(context) case final id?)
+                          _buildRetentionItem(
+                              id.idCode!, 'Until account deletion'),
                         _buildRetentionItem('Alert History', '7 years'),
                         _buildRetentionItem('Activity Logs', '2 years'),
                       ],
@@ -402,11 +409,7 @@ class _ConsentScreenState extends State<ConsentScreen> {
                 ),
               ),
               const SizedBox(height: 8),
-              const Text(
-                'For data protection inquiries:\n'
-                'dpo@nationalsecurity.gov.ng\n'
-                'NITDA Hotline: +234 800 123 4567',
-              ),
+              Text(_contactText(context.read<DeploymentService?>()?.info)),
             ],
           ),
         ),
@@ -419,6 +422,35 @@ class _ConsentScreenState extends State<ConsentScreen> {
       ),
     );
   }
+
+  /// The national ID check, when this deployment has one.
+  DeploymentInfo? _idInfo(BuildContext context) {
+    final info = context.watch<DeploymentService?>()?.info;
+    return (info?.hasIdCheck ?? false) ? info : null;
+  }
+
+  static String _lawLine(DeploymentInfo? info) {
+    final law = info?.privacyLaw;
+    final authority = info?.privacyAuthority;
+    if (law != null && authority != null) {
+      return 'Under the $law, overseen by the $authority';
+    }
+    if (law != null) return 'Under the $law';
+    return 'Your data is handled under your country\'s data-protection law';
+  }
+
+  static String _contactText(DeploymentInfo? info) {
+    final lines = <String>['For data protection inquiries:'];
+    if (info?.privacyContact != null) lines.add(info!.privacyContact!);
+    if (info?.privacyAuthority != null) {
+      lines.add('Regulator: ${info!.privacyAuthority}');
+    }
+    if (lines.length == 1) {
+      lines.add('Ask the administrator of this service.');
+    }
+    return lines.join('\n');
+  }
+
 }
 
 /// Helper function to check if consent has been given

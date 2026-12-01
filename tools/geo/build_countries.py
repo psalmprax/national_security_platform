@@ -10,8 +10,15 @@ time zone database (via pytz) for each country's time zones; libphonenumber
 Natural Earth's de facto depiction; a deployment can load its own official
 outline with cmd/geo-import (level 0), which then takes precedence.
 
-  pip install shapely pytz phonenumbers
-  python3 tools/geo/build_countries.py ne_50m_admin_0_countries.geojson
+Disputed borders: Natural Earth also publishes "point of view" editions
+(1:10m) that draw borders as about 30 governments officially see them. With
+--views DIR (holding ne_10m_admin_0_countries.shp and its _ind, _chn, _pak,
+... editions) the catalogue gets, for each such government, the outlines
+that differ from the default depiction; a deployment in that country then
+uses them, so for instance India's map shows India's claimed borders.
+
+  pip install shapely pytz phonenumbers pyshp
+  python3 tools/geo/build_countries.py ne_50m_admin_0_countries.geojson [--views DIR]
 """
 import gzip
 import json
@@ -85,7 +92,75 @@ def rounded(coords, nd=4):
     return [rounded(c, nd) for c in coords]
 
 
-def main(path):
+# Natural Earth's point-of-view editions and the country each speaks for.
+POV = {"arg": "AR", "bdg": "BD", "bra": "BR", "chn": "CN", "deu": "DE", "egy": "EG", "esp": "ES", "fra": "FR",
+       "gbr": "GB", "grc": "GR", "idn": "ID", "ind": "IN", "isr": "IL", "ita": "IT", "jpn": "JP", "kor": "KR",
+       "mar": "MA", "nep": "NP", "nld": "NL", "pak": "PK", "pol": "PL", "prt": "PT", "pse": "PS", "rus": "RU",
+       "sau": "SA", "swe": "SE", "tur": "TR", "twn": "TW", "ukr": "UA", "usa": "US", "vnm": "VN"}
+
+
+def read_shapes(path):
+    """Country geometries from a Natural Earth shapefile, by ISO alpha-2."""
+    import shapefile  # pyshp
+
+    out = {}
+    r = shapefile.Reader(path)
+    fields = [f[0] for f in r.fields[1:]]
+    for rec in r.iterShapeRecords():
+        props = dict(zip(fields, rec.record))
+        iso2 = props.get("ISO_A2_EH") or props.get("ISO_A2")
+        if not iso2 or iso2 == "-99" or rec.shape.shapeType == 0:
+            continue
+        g = shape(rec.shape.__geo_interface__)
+        if not g.is_valid:
+            g = g.buffer(0)
+        out.setdefault(iso2, []).append(g)
+    return {k: unary_union(v) for k, v in out.items()}
+
+
+def entry_for(geom, label=None):
+    """Outline, fine shape, bounds and centre for one country geometry."""
+    geom = unwrap(geom)
+    cluster, box = main_cluster(geom)
+    size = max(box[2] - box[0], box[3] - box[1])
+    simple = geom.simplify(max(size / 700.0, 0.002), preserve_topology=True) or geom
+    fine = geom.simplify(0.01, preserve_topology=True) or geom
+    lx, ly = label if label else (None, None)
+    if lx is None or not (box[0] - 1 <= lx <= box[2] + 1 and box[1] - 1 <= ly <= box[3] + 1):
+        c = cluster.representative_point()
+        lx, ly = c.x, c.y
+    multi = lambda g: g if isinstance(g, MultiPolygon) else MultiPolygon([g])
+    return {
+        "center": [round(lx, 4), round(ly, 4)],
+        "bounds": [round(v, 4) for v in box],
+        "outline": {"type": "MultiPolygon", "coordinates": rounded(mapping(multi(simple))["coordinates"])},
+        "shape": {"type": "MultiPolygon", "coordinates": rounded(mapping(multi(fine))["coordinates"], 3)},
+    }
+
+
+def build_views(folder, labels):
+    """For each government's point of view, the countries it draws differently."""
+    base = read_shapes(os.path.join(folder, "ne_10m_admin_0_countries.shp"))
+    views = {}
+    for code, iso2 in sorted(POV.items()):
+        path = os.path.join(folder, f"ne_10m_admin_0_countries_{code}.shp")
+        if not os.path.exists(path):
+            continue
+        changed = {}
+        for country, g in read_shapes(path).items():
+            b = base.get(country)
+            if b is None:
+                continue
+            diff = g.symmetric_difference(b).area
+            if diff > max(0.002 * b.area, 0.01):
+                changed[country] = entry_for(g, labels.get(country))
+        if changed:
+            views[iso2] = changed
+            print(f"  {iso2} view: {', '.join(sorted(changed))}")
+    return views
+
+
+def main(path, views_dir=None):
     features = json.load(open(path))["features"]
     by_iso = {}
     for f in features:
@@ -130,7 +205,12 @@ def main(path):
             "outline": {"type": "MultiPolygon", "coordinates": rounded(mapping(simple if isinstance(simple, MultiPolygon) else MultiPolygon([simple]))["coordinates"])},
             "shape": {"type": "MultiPolygon", "coordinates": rounded(mapping(fine if isinstance(fine, MultiPolygon) else MultiPolygon([fine]))["coordinates"], 3)},
         }
-    data = json.dumps({"source": "Natural Earth 1:50m Admin 0 (public domain)", "tz": pytz.__version__, "countries": out}, separators=(",", ":"), ensure_ascii=False).encode()
+    doc = {"source": "Natural Earth 1:50m Admin 0 (public domain)", "tz": pytz.__version__, "countries": out}
+    if views_dir:
+        labels = {k: tuple(v["center"]) for k, v in out.items()}
+        doc["views"] = build_views(views_dir, labels)
+        doc["views_source"] = "Natural Earth 1:10m Admin 0 points of view (public domain)"
+    data = json.dumps(doc, separators=(",", ":"), ensure_ascii=False).encode()
     os.makedirs(os.path.dirname(OUT), exist_ok=True)
     with gzip.GzipFile(OUT, "wb", mtime=0) as g:
         g.write(data)
@@ -138,4 +218,10 @@ def main(path):
 
 
 if __name__ == "__main__":
-    main(sys.argv[1])
+    args = sys.argv[1:]
+    views = None
+    if "--views" in args:
+        i = args.index("--views")
+        views = args[i + 1]
+        del args[i : i + 2]
+    main(args[0], views)
