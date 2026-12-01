@@ -38,7 +38,9 @@ func LoadKey() (ed25519.PrivateKey, error) {
 	if v == "" {
 		return nil, errors.New("NSP_EXCHANGE_KEY not set (make one with: nsp-admin exchange-key)")
 	}
-	seed, err := base64.StdEncoding.DecodeString(v)
+	// Padding is optional: keys lose their trailing "=" when cut out of
+	// "NAME=value" lines.
+	seed, err := base64.RawStdEncoding.DecodeString(strings.TrimRight(v, "="))
 	if err != nil || len(seed) != ed25519.SeedSize {
 		return nil, errors.New("NSP_EXCHANGE_KEY must be a 32-byte Ed25519 seed in base64")
 	}

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"errors"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 )
@@ -17,6 +18,11 @@ func TestSignedRequests(t *testing.T) {
 	key, err := LoadKey()
 	if err != nil || PublicKey(key) != pubText {
 		t.Fatalf("key round trip: %v", err)
+	}
+	// The same key without its base64 padding (as "cut -d= -f2" leaves it).
+	t.Setenv("NSP_EXCHANGE_KEY", strings.TrimRight(seed, "="))
+	if k, err := LoadKey(); err != nil || PublicKey(k) != pubText {
+		t.Fatalf("key without padding: %v", err)
 	}
 	pub, _ := ParsePublicKey(pubText)
 	now := time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC)
