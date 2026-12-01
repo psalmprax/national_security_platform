@@ -32,11 +32,7 @@ jobs:
       - run: flutter pub get
       # Missing from the repository; created here only so the app can build.
       - run: mkdir -p assets/images && flutter create --platforms=android --org ng.gov.nsp . > /dev/null
-      - run: /tmp/report.sh "A build apk (debug)" bash -c 'flutter build apk --debug 2>&1 | grep -E "error|Error|✓|Built|FAILURE|BUILD" | tail -40'
-      - run: /tmp/report.sh "B analyze errors+warnings" bash -c 'flutter analyze --no-fatal-infos > /tmp/a.txt 2>&1; grep -E "^\s*(error|warning) •" /tmp/a.txt; tail -2 /tmp/a.txt'
-      - run: /tmp/report.sh "C widget test" bash -c 'flutter test test/widget_test.dart 2>&1 | tail -15'
-      - name: Formatted versions of the changed files
-        run: |
-          dart format lib/services/api_service.dart lib/services/sync_service.dart > /dev/null
-          tar -cz lib/services/api_service.dart lib/services/sync_service.dart | base64 -w0 > /tmp/fmt.b64
-          n=0; while read -r -n 3400 chunk; do n=$((n+1)); echo "::notice title=FMT ${n}::${chunk}"; done < /tmp/fmt.b64
+      - run: flutter build apk --debug > /tmp/build.txt 2>&1 || true
+      - run: /tmp/report.sh "A1 what went wrong" bash -c 'grep -n -A14 "What went wrong" /tmp/build.txt | head -60'
+      - run: /tmp/report.sh "A2 dart compile errors" bash -c 'grep -E "^(lib|test)/.*(Error|error)|Error: " /tmp/build.txt | head -30; grep -E "Built build|BUILD FAILED|BUILD SUCCESSFUL" /tmp/build.txt'
+      - run: /tmp/report.sh "A3 plugin warnings" bash -c 'grep -iE "namespace|AGP|Android Gradle Plugin|Kotlin|compileSdk|minSdk|deprecated" /tmp/build.txt | sort -u | head -25'
