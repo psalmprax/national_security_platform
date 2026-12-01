@@ -1,6 +1,6 @@
 import 'dart:async';
 import 'dart:io' show Platform;
-import 'package:flutter/foundation.dart' show kIsWeb;
+import 'package:flutter/foundation.dart' show kIsWeb, debugPrint;
 import 'persistence_service.dart';
 import 'api_service.dart';
 import 'auth_service.dart';
@@ -47,7 +47,7 @@ class SyncService {
         return;
       }
 
-      print('🔄 Syncing ${unsynced.length} alerts to backend...');
+      debugPrint('🔄 Syncing ${unsynced.length} alerts to backend...');
 
       for (final alert in unsynced) {
         final success = await _apiService.submitAlert(alert, token);
@@ -56,7 +56,7 @@ class SyncService {
         }
       }
     } catch (e) {
-      print('❌ Sync loop error: $e');
+      debugPrint('❌ Sync loop error: $e');
     } finally {
       _isSyncing = false;
     }
@@ -64,7 +64,10 @@ class SyncService {
 
   Future<void> _maybeHeartbeat(String token, int queued) async {
     final now = DateTime.now();
-    if (_lastHeartbeat != null && now.difference(_lastHeartbeat!) < heartbeatInterval) return;
+    if (_lastHeartbeat != null &&
+        now.difference(_lastHeartbeat!) < heartbeatInterval) {
+      return;
+    }
     final ok = await _apiService.sendHeartbeat(
       token: token,
       queuedAlerts: queued,

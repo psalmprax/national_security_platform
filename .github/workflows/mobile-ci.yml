@@ -23,6 +23,10 @@ jobs:
       - name: Setup Flutter
         uses: subosito/flutter-action@v2
         with:
+          # Pinned so a new stable release (new deprecations, which
+          # `flutter analyze` treats as failures) cannot break CI unannounced.
+          # Upgrade deliberately; material_ui ^1.12 needs Flutter 3.47 or later.
+          flutter-version: 3.50.1
           channel: 'stable'
           cache: true
 

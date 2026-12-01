@@ -1,6 +1,6 @@
 import 'dart:convert';
 import 'package:http/http.dart' as http;
-import 'package:flutter/foundation.dart' show kIsWeb;
+import 'package:flutter/foundation.dart' show kIsWeb, debugPrint;
 import '../models/alert_model.dart';
 
 class ApiService {
@@ -12,13 +12,14 @@ class ApiService {
     if (kIsWeb) {
       // In web mode, we often use relative paths if served via gateway
       // or point to the gateway port.
-      return ''; 
+      return '';
     }
     // Default for Android emulator to host machine
     return 'http://10.0.2.2:8085';
   }
 
-  Future<Map<String, dynamic>?> login(String phoneNumber, String password) async {
+  Future<Map<String, dynamic>?> login(
+      String phoneNumber, String password) async {
     try {
       final url = Uri.parse('$_baseUrl/api/v1/auth/login');
       final response = await http.post(
@@ -35,7 +36,7 @@ class ApiService {
       }
       return null;
     } catch (e) {
-      print('❌ Login error: $e');
+      debugPrint('❌ Login error: $e');
       return null;
     }
   }
@@ -79,12 +80,13 @@ class ApiService {
 
       return response.statusCode == 201;
     } catch (e) {
-      print('❌ Request access error: $e');
+      debugPrint('❌ Request access error: $e');
       return false;
     }
   }
 
-  Future<bool> onboard(String userId, String hwid, String publicKey, String signature, String token) async {
+  Future<bool> onboard(String userId, String hwid, String publicKey,
+      String signature, String token) async {
     try {
       final url = Uri.parse('$_baseUrl/api/v1/auth/onboard');
       final response = await http.post(
@@ -103,7 +105,7 @@ class ApiService {
 
       return response.statusCode == 200;
     } catch (e) {
-      print('❌ Onboarding error: $e');
+      debugPrint('❌ Onboarding error: $e');
       return false;
     }
   }
@@ -117,18 +119,20 @@ class ApiService {
     required String appVersion,
   }) async {
     try {
-      final response = await http.post(
-        Uri.parse('$_baseUrl/api/v1/devices/heartbeat'),
-        headers: {
-          'Content-Type': 'application/json',
-          'Authorization': 'Bearer $token',
-        },
-        body: jsonEncode({
-          'platform': platform,
-          'app_version': appVersion,
-          'queued_alerts': queuedAlerts,
-        }),
-      ).timeout(const Duration(seconds: 10));
+      final response = await http
+          .post(
+            Uri.parse('$_baseUrl/api/v1/devices/heartbeat'),
+            headers: {
+              'Content-Type': 'application/json',
+              'Authorization': 'Bearer $token',
+            },
+            body: jsonEncode({
+              'platform': platform,
+              'app_version': appVersion,
+              'queued_alerts': queuedAlerts,
+            }),
+          )
+          .timeout(const Duration(seconds: 10));
       return response.statusCode == 200;
     } catch (_) {
       return false;
@@ -138,7 +142,7 @@ class ApiService {
   Future<bool> submitAlert(AlertModel alert, String token) async {
     try {
       final url = Uri.parse('$_baseUrl/api/v1/alerts');
-      
+
       final payload = {
         'user_id': alert.userId,
         'alert_type': alert.alertType,
@@ -157,17 +161,18 @@ class ApiService {
       );
 
       if (response.statusCode == 201 || response.statusCode == 200) {
-        print('✅ Alert synchronized: ${alert.id}');
+        debugPrint('✅ Alert synchronized: ${alert.id}');
         return true;
       } else {
-        print('❌ Sync failed: ${response.statusCode} - ${response.body}');
+        debugPrint('❌ Sync failed: ${response.statusCode} - ${response.body}');
         return false;
       }
     } catch (e) {
-      print('❌ Network error during sync: $e');
+      debugPrint('❌ Network error during sync: $e');
       return false;
     }
   }
+
   Future<Map<String, dynamic>?> verifyNIN(String nin, String token) async {
     try {
       final url = Uri.parse('$_baseUrl/api/v1/auth/verify-nin');
@@ -183,15 +188,17 @@ class ApiService {
       if (response.statusCode == 200) {
         return jsonDecode(response.body);
       }
-      print('❌ NIN Verification failed: ${response.statusCode} - ${response.body}');
+      debugPrint(
+          '❌ NIN Verification failed: ${response.statusCode} - ${response.body}');
       return null;
     } catch (e) {
-      print('❌ NIN verification error: $e');
+      debugPrint('❌ NIN verification error: $e');
       return null;
     }
   }
 
-  Future<bool> triggerSOS(double latitude, double longitude, String token) async {
+  Future<bool> triggerSOS(
+      double latitude, double longitude, String token) async {
     try {
       final url = Uri.parse('$_baseUrl/api/v1/sos');
       final response = await http.post(
@@ -208,7 +215,7 @@ class ApiService {
 
       return response.statusCode == 201 || response.statusCode == 200;
     } catch (e) {
-      print('❌ SOS trigger error: $e');
+      debugPrint('❌ SOS trigger error: $e');
       return false;
     }
   }

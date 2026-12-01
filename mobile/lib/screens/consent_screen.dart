@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 /// NDPR Compliance Consent Screen
@@ -26,7 +26,7 @@ class _ConsentScreenState extends State<ConsentScreen> {
 
   Future<void> _saveConsent() async {
     final prefs = await SharedPreferences.getInstance();
-    
+
     await prefs.setBool('consent_location', _allowLocation);
     await prefs.setBool('consent_nin', _allowNIN);
     await prefs.setBool('consent_biometric', _allowBiometric);
@@ -49,9 +49,8 @@ class _ConsentScreenState extends State<ConsentScreen> {
               // Header
               Row(
                 children: [
-                  Icon(Icons.shield_outlined, 
-                       color: Colors.blue.shade800, 
-                       size: 32),
+                  Icon(Icons.shield_outlined,
+                      color: Colors.blue.shade800, size: 32),
                   const SizedBox(width: 12),
                   Expanded(
                     child: Text(
@@ -115,7 +114,8 @@ class _ConsentScreenState extends State<ConsentScreen> {
               // Consent Options
               _buildConsentTile(
                 title: 'Location Data',
-                description: 'Allow us to collect your location to provide emergency response services and safety alerts near you.',
+                description:
+                    'Allow us to collect your location to provide emergency response services and safety alerts near you.',
                 icon: Icons.location_on_outlined,
                 value: _allowLocation,
                 onChanged: (v) => setState(() => _allowLocation = v),
@@ -125,19 +125,22 @@ class _ConsentScreenState extends State<ConsentScreen> {
 
               _buildConsentTile(
                 title: 'National Identification Number (NIN)',
-                description: 'Verify your identity using NIN to increase your trust score and access classified alerts. '
-                             'Your NIN is encrypted and securely stored.',
+                description:
+                    'Verify your identity using NIN to increase your trust score and access classified alerts. '
+                    'Your NIN is encrypted and securely stored.',
                 icon: Icons.badge_outlined,
                 value: _allowNIN,
                 onChanged: (v) => setState(() => _allowNIN = v),
                 required: false,
-                warning: 'Optional - Without NIN, your reports will have lower trust scores.',
+                warning:
+                    'Optional - Without NIN, your reports will have lower trust scores.',
               ),
               const Divider(height: 1),
 
               _buildConsentTile(
                 title: 'Biometric Authentication',
-                description: 'Use fingerprint or face recognition for secure and quick app access.',
+                description:
+                    'Use fingerprint or face recognition for secure and quick app access.',
                 icon: Icons.fingerprint,
                 value: _allowBiometric,
                 onChanged: (v) => setState(() => _allowBiometric = v),
@@ -147,7 +150,8 @@ class _ConsentScreenState extends State<ConsentScreen> {
 
               _buildConsentTile(
                 title: 'Marketing Communications',
-                description: 'Receive updates about new features, safety tips, and promotional offers.',
+                description:
+                    'Receive updates about new features, safety tips, and promotional offers.',
                 icon: Icons.notifications_outlined,
                 value: _allowMarketing,
                 onChanged: (v) => setState(() => _allowMarketing = v),
@@ -169,7 +173,8 @@ class _ConsentScreenState extends State<ConsentScreen> {
                       children: [
                         Checkbox(
                           value: _readTerms,
-                          onChanged: (v) => setState(() => _readTerms = v ?? false),
+                          onChanged: (v) =>
+                              setState(() => _readTerms = v ?? false),
                         ),
                         Expanded(
                           child: GestureDetector(
@@ -194,15 +199,17 @@ class _ConsentScreenState extends State<ConsentScreen> {
 
               // Data retention info
               ExpansionTile(
-                leading: Icon(Icons.storage_outlined, color: Colors.grey.shade600),
-                title: Text('Data Retention Policy'),
+                leading:
+                    Icon(Icons.storage_outlined, color: Colors.grey.shade600),
+                title: const Text('Data Retention Policy'),
                 children: [
                   Padding(
                     padding: const EdgeInsets.all(16),
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        _buildRetentionItem('Location Data', '24 hours (unless emergency)'),
+                        _buildRetentionItem(
+                            'Location Data', '24 hours (unless emergency)'),
                         _buildRetentionItem('NIN', 'Until account deletion'),
                         _buildRetentionItem('Alert History', '7 years'),
                         _buildRetentionItem('Activity Logs', '2 years'),
@@ -280,7 +287,7 @@ class _ConsentScreenState extends State<ConsentScreen> {
           Switch(
             value: value,
             onChanged: onChanged,
-            activeColor: Colors.green.shade700,
+            activeThumbColor: Colors.green.shade700,
           ),
           const SizedBox(width: 12),
           Expanded(

@@ -28,9 +28,10 @@ class SettingsService with ChangeNotifier {
 
   Future<void> init() async {
     _prefs = await SharedPreferences.getInstance();
-    
+
     // Load general preferences
-    _acousticDetectionEnabled = _prefs.getBool('acoustic_detection_enabled') ?? false;
+    _acousticDetectionEnabled =
+        _prefs.getBool('acoustic_detection_enabled') ?? false;
     _acousticSensitivity = _prefs.getDouble('acoustic_sensitivity') ?? 0.5;
     _personalizedAlerts = _prefs.getBool('personalized_alerts') ?? true;
     _shareUsageData = _prefs.getBool('share_usage_data') ?? false;
@@ -40,7 +41,7 @@ class SettingsService with ChangeNotifier {
     if (!kIsWeb) {
       _duressPin = await _secureStorage.read(key: 'duress_pin');
     }
-    
+
     notifyListeners();
   }
 

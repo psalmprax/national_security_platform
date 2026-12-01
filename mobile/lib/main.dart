@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 import 'screens/panic_screen.dart';
 import 'screens/login_screen.dart';
@@ -14,7 +14,7 @@ import 'services/subscription_service.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  
+
   final persistenceService = PersistenceService();
   await persistenceService.init();
 
@@ -76,7 +76,6 @@ class CommunityAlertApp extends StatelessWidget {
       scaffoldBackgroundColor: const Color(0xFF050505),
       colorScheme: const ColorScheme.dark(
         primary: Color(0xFF00FF95),
-        background: Color(0xFF050505),
         surface: Color(0xFF0A0A0A),
         error: Color(0xFFFF003C),
       ),
@@ -95,7 +94,7 @@ class CommunityAlertApp extends StatelessWidget {
 /// Wrapper that shows consent screen if needed
 class ConsentWrapper extends StatefulWidget {
   final Widget child;
-  
+
   const ConsentWrapper({super.key, required this.child});
 
   @override

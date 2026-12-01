@@ -95,7 +95,8 @@ class MeshRelayService {
     _isScanning = false;
     _relayStatusController.add('IDLE');
     _peersController.add(_discoveredPeers);
-    debugPrint('📡 [MeshRelay] Discovery complete. Found ${_discoveredPeers.length} peers');
+    debugPrint(
+        '📡 [MeshRelay] Discovery complete. Found ${_discoveredPeers.length} peers');
   }
 
   /// Stop scanning for peers
@@ -109,7 +110,8 @@ class MeshRelayService {
   void queueAlertForRelay(String alertId, Map<String, dynamic> payload) {
     _relayQueue.add(QueuedRelay(alertId: alertId, payload: payload));
     _relayStatusController.add('QUEUED:${_relayQueue.length}');
-    debugPrint('📦 [MeshRelay] Alert $alertId queued for relay. Queue size: ${_relayQueue.length}');
+    debugPrint(
+        '📦 [MeshRelay] Alert $alertId queued for relay. Queue size: ${_relayQueue.length}');
   }
 
   /// Attempt to relay all queued alerts to connected peers
@@ -118,7 +120,8 @@ class MeshRelayService {
     _isRelaying = true;
     _relayStatusController.add('RELAYING');
 
-    debugPrint('🚀 [MeshRelay] Flushing ${_relayQueue.length} queued alerts...');
+    debugPrint(
+        '🚀 [MeshRelay] Flushing ${_relayQueue.length} queued alerts...');
 
     // TODO: Implement actual BLE GATT write / Wi-Fi Direct transfer
     // For each connected peer, send queued payloads
@@ -128,7 +131,8 @@ class MeshRelayService {
       // Simulate relay attempt
       relay.retryCount++;
       if (relay.retryCount > 3) {
-        debugPrint('⚠️ [MeshRelay] Alert ${relay.alertId} exceeded max retries');
+        debugPrint(
+            '⚠️ [MeshRelay] Alert ${relay.alertId} exceeded max retries');
         completed.add(relay);
       }
     }
@@ -136,7 +140,8 @@ class MeshRelayService {
     _relayQueue.removeWhere((r) => completed.contains(r));
     _isRelaying = false;
     _relayStatusController.add('IDLE');
-    debugPrint('🚀 [MeshRelay] Relay flush complete. Remaining: ${_relayQueue.length}');
+    debugPrint(
+        '🚀 [MeshRelay] Relay flush complete. Remaining: ${_relayQueue.length}');
   }
 
   /// Get mesh network status for diagnostics
@@ -148,7 +153,7 @@ class MeshRelayService {
       'queued_relays': _relayQueue.length,
       'transports': {
         'bluetooth_le': false, // TODO: Check BLE availability
-        'wifi_direct': false,  // TODO: Check Wi-Fi Direct availability
+        'wifi_direct': false, // TODO: Check Wi-Fi Direct availability
       },
     };
   }

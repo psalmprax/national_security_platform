@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 import '../services/auth_service.dart';
 
@@ -18,13 +18,14 @@ class _RegisterScreenState extends State<RegisterScreen> {
   final _rankController = TextEditingController();
   final _badgeController = TextEditingController();
   final _domainController = TextEditingController();
-  
+
   String _selectedRole = 'TACTICAL_COMMAND';
-  String _selectedState = '40670977-950e-4358-b026-1c3fb8f270b0'; // Default: Akwa Ibom
+  String _selectedState =
+      '40670977-950e-4358-b026-1c3fb8f270b0'; // Default: Akwa Ibom
   String _selectedLGA = '63baaf12-d55c-429b-9529-897e0c28a30f'; // Default: Abak
   String _selectedMonarchGrade = 'UNGRADED';
   String? _selectedAgency;
-  
+
   bool _isLoading = false;
   bool _isSuccess = false;
   String? _error;
@@ -43,20 +44,25 @@ class _RegisterScreenState extends State<RegisterScreen> {
     });
 
     final success = await context.read<AuthService>().register(
-      fullName: _nameController.text,
-      email: _emailController.text,
-      phoneNumber: _phoneController.text,
-      password: _passwordController.text,
-      role: _selectedRole,
-      nin: _ninController.text,
-      stateId: _selectedState,
-      lgaId: _selectedLGA,
-      agencyId: _selectedAgency,
-      rank: _rankController.text.isNotEmpty ? _rankController.text : null,
-      badgeNumber: _badgeController.text.isNotEmpty ? _badgeController.text : null,
-      monarchGrade: _selectedRole == 'TRADITIONAL_RULER' ? _selectedMonarchGrade : null,
-      domainTerritory: _selectedRole == 'TRADITIONAL_RULER' ? _domainController.text : null,
-    );
+          fullName: _nameController.text,
+          email: _emailController.text,
+          phoneNumber: _phoneController.text,
+          password: _passwordController.text,
+          role: _selectedRole,
+          nin: _ninController.text,
+          stateId: _selectedState,
+          lgaId: _selectedLGA,
+          agencyId: _selectedAgency,
+          rank: _rankController.text.isNotEmpty ? _rankController.text : null,
+          badgeNumber:
+              _badgeController.text.isNotEmpty ? _badgeController.text : null,
+          monarchGrade: _selectedRole == 'TRADITIONAL_RULER'
+              ? _selectedMonarchGrade
+              : null,
+          domainTerritory: _selectedRole == 'TRADITIONAL_RULER'
+              ? _domainController.text
+              : null,
+        );
 
     if (mounted) {
       if (success) {
@@ -121,7 +127,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
         Text(
           'IDENTITY VERIFICATION REQUIRED FOR COMMAND ACCESS',
           style: TextStyle(
-            color: Colors.white.withOpacity(0.3),
+            color: Colors.white.withValues(alpha: 0.3),
             fontSize: 10,
             fontWeight: FontWeight.bold,
             letterSpacing: 1.0,
@@ -168,7 +174,8 @@ class _RegisterScreenState extends State<RegisterScreen> {
         _buildLocationPickers(),
         const SizedBox(height: 24),
         _buildRolePicker(),
-        if (_selectedRole == 'TACTICAL_COMMAND' || _selectedRole == 'CYBER_ANALYST') ...[
+        if (_selectedRole == 'TACTICAL_COMMAND' ||
+            _selectedRole == 'CYBER_ANALYST') ...[
           const SizedBox(height: 24),
           _buildAgencyPicker(),
           const SizedBox(height: 24),
@@ -243,7 +250,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
         Text(
           label,
           style: TextStyle(
-            color: Colors.white.withOpacity(0.4),
+            color: Colors.white.withValues(alpha: 0.4),
             fontSize: 10,
             fontWeight: FontWeight.bold,
             letterSpacing: 1.5,
@@ -254,20 +261,23 @@ class _RegisterScreenState extends State<RegisterScreen> {
           controller: controller,
           obscureText: isPassword,
           keyboardType: keyboardType,
-          style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold),
+          style:
+              const TextStyle(color: Colors.white, fontWeight: FontWeight.bold),
           decoration: InputDecoration(
             prefixIcon: Icon(icon, color: const Color(0xFF00FF95), size: 20),
             hintText: hint,
-            hintStyle: TextStyle(color: Colors.white.withOpacity(0.1)),
+            hintStyle: TextStyle(color: Colors.white.withValues(alpha: 0.1)),
             filled: true,
-            fillColor: Colors.white.withOpacity(0.03),
+            fillColor: Colors.white.withValues(alpha: 0.03),
             enabledBorder: OutlineInputBorder(
               borderRadius: BorderRadius.circular(12),
-              borderSide: BorderSide(color: Colors.white.withOpacity(0.1)),
+              borderSide:
+                  BorderSide(color: Colors.white.withValues(alpha: 0.1)),
             ),
             focusedBorder: OutlineInputBorder(
               borderRadius: BorderRadius.circular(12),
-              borderSide: const BorderSide(color: Color(0xFF00FF95), width: 1.5),
+              borderSide:
+                  const BorderSide(color: Color(0xFF00FF95), width: 1.5),
             ),
           ),
         ),
@@ -283,8 +293,14 @@ class _RegisterScreenState extends State<RegisterScreen> {
             label: 'STATE',
             value: _selectedState,
             items: [
-              {'value': '40670977-950e-4358-b026-1c3fb8f270b0', 'label': 'AKWA IBOM'},
-              {'value': '3481d9f8-810e-4057-94fe-5a560b528855', 'label': 'ADAMAWA'},
+              {
+                'value': '40670977-950e-4358-b026-1c3fb8f270b0',
+                'label': 'AKWA IBOM'
+              },
+              {
+                'value': '3481d9f8-810e-4057-94fe-5a560b528855',
+                'label': 'ADAMAWA'
+              },
             ],
             onChanged: (val) => setState(() => _selectedState = val!),
           ),
@@ -295,8 +311,14 @@ class _RegisterScreenState extends State<RegisterScreen> {
             label: 'LGA',
             value: _selectedLGA,
             items: [
-              {'value': '63baaf12-d55c-429b-9529-897e0c28a30f', 'label': 'ABAK'},
-              {'value': 'e5995e3e-670c-4da0-940f-12a2c5c2da69', 'label': 'EKET'},
+              {
+                'value': '63baaf12-d55c-429b-9529-897e0c28a30f',
+                'label': 'ABAK'
+              },
+              {
+                'value': 'e5995e3e-670c-4da0-940f-12a2c5c2da69',
+                'label': 'EKET'
+              },
             ],
             onChanged: (val) => setState(() => _selectedLGA = val!),
           ),
@@ -310,8 +332,14 @@ class _RegisterScreenState extends State<RegisterScreen> {
       label: 'ATTACHED AGENCY',
       value: _selectedAgency,
       items: [
-        {'value': 'b1eebc99-9c0b-4ef8-bb6d-6bb9bd380a12', 'label': 'POLICE (BORNO)'},
-        {'value': 'a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11', 'label': 'ARMY (7TH DIV)'},
+        {
+          'value': 'b1eebc99-9c0b-4ef8-bb6d-6bb9bd380a12',
+          'label': 'POLICE (BORNO)'
+        },
+        {
+          'value': 'a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11',
+          'label': 'ARMY (7TH DIV)'
+        },
         {'value': 'c2eebc99-9c0b-4ef8-bb6d-6bb9bd380a13', 'label': 'DSS HQ'},
       ],
       hint: 'SELECT AGENCY',
@@ -332,7 +360,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
         Text(
           label,
           style: TextStyle(
-            color: Colors.white.withOpacity(0.4),
+            color: Colors.white.withValues(alpha: 0.4),
             fontSize: 10,
             fontWeight: FontWeight.bold,
             letterSpacing: 1.5,
@@ -342,18 +370,27 @@ class _RegisterScreenState extends State<RegisterScreen> {
         Container(
           padding: const EdgeInsets.symmetric(horizontal: 12),
           decoration: BoxDecoration(
-            color: Colors.white.withOpacity(0.03),
+            color: Colors.white.withValues(alpha: 0.03),
             borderRadius: BorderRadius.circular(12),
-            border: Border.all(color: Colors.white.withOpacity(0.1)),
+            border: Border.all(color: Colors.white.withValues(alpha: 0.1)),
           ),
           child: DropdownButtonHideUnderline(
             child: DropdownButton<String>(
               value: value,
-              hint: hint != null ? Text(hint, style: TextStyle(color: Colors.white.withOpacity(0.1), fontSize: 13)) : null,
+              hint: hint != null
+                  ? Text(hint,
+                      style: TextStyle(
+                          color: Colors.white.withValues(alpha: 0.1),
+                          fontSize: 13))
+                  : null,
               isExpanded: true,
               dropdownColor: const Color(0xFF0A0A0A),
-              style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 13),
-              icon: const Icon(Icons.keyboard_arrow_down, color: Color(0xFF00FF95)),
+              style: const TextStyle(
+                  color: Colors.white,
+                  fontWeight: FontWeight.bold,
+                  fontSize: 13),
+              icon: const Icon(Icons.keyboard_arrow_down,
+                  color: Color(0xFF00FF95)),
               items: items.map((item) {
                 return DropdownMenuItem<String>(
                   value: item['value'],
@@ -384,7 +421,10 @@ class _RegisterScreenState extends State<RegisterScreen> {
       padding: const EdgeInsets.only(top: 16.0),
       child: Text(
         _error!,
-        style: const TextStyle(color: Color(0xFFFF003C), fontSize: 10, fontWeight: FontWeight.bold),
+        style: const TextStyle(
+            color: Color(0xFFFF003C),
+            fontSize: 10,
+            fontWeight: FontWeight.bold),
       ),
     );
   }
@@ -398,11 +438,14 @@ class _RegisterScreenState extends State<RegisterScreen> {
         style: ElevatedButton.styleFrom(
           backgroundColor: const Color(0xFF00FF95),
           foregroundColor: Colors.black,
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+          shape:
+              RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
         ),
         child: _isLoading
             ? const CircularProgressIndicator(color: Colors.black)
-            : const Text('SUBMIT FOR APPROVAL', style: TextStyle(fontWeight: FontWeight.w900, letterSpacing: 1.5)),
+            : const Text('SUBMIT FOR APPROVAL',
+                style:
+                    TextStyle(fontWeight: FontWeight.w900, letterSpacing: 1.5)),
       ),
     );
   }
@@ -411,17 +454,22 @@ class _RegisterScreenState extends State<RegisterScreen> {
     return Center(
       child: Column(
         children: [
-          const Icon(Icons.check_circle_outline, color: Color(0xFF00FF95), size: 80),
+          const Icon(Icons.check_circle_outline,
+              color: Color(0xFF00FF95), size: 80),
           const SizedBox(height: 24),
           const Text(
             'REQUEST FILED',
-            style: TextStyle(color: Colors.white, fontSize: 24, fontWeight: FontWeight.w900),
+            style: TextStyle(
+                color: Colors.white, fontSize: 24, fontWeight: FontWeight.w900),
           ),
           const SizedBox(height: 16),
           Text(
             'YOUR IDENTITY IS BEING VERIFIED.\nACCESS WILL BE GRANTED UPON APPROVAL.',
             textAlign: TextAlign.center,
-            style: TextStyle(color: Colors.white.withOpacity(0.5), fontSize: 12, height: 1.5),
+            style: TextStyle(
+                color: Colors.white.withValues(alpha: 0.5),
+                fontSize: 12,
+                height: 1.5),
           ),
           const SizedBox(height: 48),
           SizedBox(
@@ -431,9 +479,12 @@ class _RegisterScreenState extends State<RegisterScreen> {
               onPressed: () => Navigator.pop(context),
               style: OutlinedButton.styleFrom(
                 side: const BorderSide(color: Color(0xFF00FF95)),
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(12)),
               ),
-              child: const Text('RETURN TO LOGIN', style: TextStyle(color: Color(0xFF00FF95), fontWeight: FontWeight.w900)),
+              child: const Text('RETURN TO LOGIN',
+                  style: TextStyle(
+                      color: Color(0xFF00FF95), fontWeight: FontWeight.w900)),
             ),
           ),
         ],
