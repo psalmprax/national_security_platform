@@ -8,7 +8,8 @@ Map<String, dynamic>? tokenClaims(String? token) {
   final parts = token.split('.');
   if (parts.length != 3) return null;
   try {
-    final payload = utf8.decode(base64Url.decode(base64Url.normalize(parts[1])));
+    final payload =
+        utf8.decode(base64Url.decode(base64Url.normalize(parts[1])));
     final claims = jsonDecode(payload);
     return claims is Map<String, dynamic> ? claims : null;
   } catch (_) {

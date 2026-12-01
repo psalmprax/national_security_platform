@@ -39,7 +39,7 @@ jobs:
         run: dart format --output=none --set-exit-if-changed .
 
       - name: Show the formatting changes needed
-        if: steps.format.outcome == 'failure'
+        if: ${{ failure() && steps.format.outcome == 'failure' }}
         run: |
           dart format . > /dev/null
           git diff --stat
