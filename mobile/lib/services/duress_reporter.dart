@@ -19,7 +19,8 @@ class DuressReporter {
   final String Function() _newId;
 
   DuressReporter(this._api, this._position,
-      {Future<void> Function(AlertModel alert)? queue, String Function()? newId})
+      {Future<void> Function(AlertModel alert)? queue,
+      String Function()? newId})
       : _queue = queue,
         _newId = newId ?? (() => const Uuid().v4());
 
@@ -49,9 +50,10 @@ class DuressReporter {
     try {
       sent = await _api.submitAlert(alert, token);
     } catch (_) {}
-    if (!sent && _queue != null) {
+    final queue = _queue;
+    if (!sent && queue != null) {
       try {
-        await _queue(alert);
+        await queue(alert);
       } catch (_) {}
     }
     return sent;

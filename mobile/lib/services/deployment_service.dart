@@ -105,8 +105,8 @@ class DeploymentService extends ChangeNotifier {
       prefs = await SharedPreferences.getInstance();
       final cached = prefs.getString(_cacheKey);
       if (cached != null) {
-        _info = DeploymentInfo.fromJson(
-            jsonDecode(cached) as Map<String, dynamic>);
+        _info =
+            DeploymentInfo.fromJson(jsonDecode(cached) as Map<String, dynamic>);
         notifyListeners();
       }
     } catch (_) {}

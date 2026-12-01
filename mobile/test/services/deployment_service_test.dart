@@ -62,20 +62,21 @@ void main() {
     final areas = await http.runWithClient(() async {
       await svc.load();
       return svc.areas(2);
-    }, () => MockClient((r) async {
-      if (r.url.path == '/api/v1/deployment') {
-        return http.Response(jsonEncode(ghana), 200);
-      }
-      expect(r.url.queryParameters['level'], '2');
-      return http.Response(
-          jsonEncode({
-            'areas': [
-              {'id': 'd1', 'name': 'Ho Municipal', 'parent_id': 'r1'},
-              {'bad': true},
-            ]
-          }),
-          200);
-    }));
+    },
+        () => MockClient((r) async {
+              if (r.url.path == '/api/v1/deployment') {
+                return http.Response(jsonEncode(ghana), 200);
+              }
+              expect(r.url.queryParameters['level'], '2');
+              return http.Response(
+                  jsonEncode({
+                    'areas': [
+                      {'id': 'd1', 'name': 'Ho Municipal', 'parent_id': 'r1'},
+                      {'bad': true},
+                    ]
+                  }),
+                  200);
+            }));
     expect(svc.info?.name, 'Ghana');
     expect(areas, hasLength(1));
     expect(areas.single.parentId, 'r1');

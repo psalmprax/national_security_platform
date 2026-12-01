@@ -450,7 +450,6 @@ class _ConsentScreenState extends State<ConsentScreen> {
     }
     return lines.join('\n');
   }
-
 }
 
 /// Helper function to check if consent has been given

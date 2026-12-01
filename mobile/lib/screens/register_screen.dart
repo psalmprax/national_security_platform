@@ -67,8 +67,8 @@ class _RegisterScreenState extends State<RegisterScreen> {
   void _handleRegister() async {
     final info = context.read<DeploymentService?>()?.info;
     if (_level1.isNotEmpty && _selectedState == null) {
-      setState(() => _error =
-          'CHOOSE YOUR ${(info?.level1 ?? 'Region').toUpperCase()}');
+      setState(() =>
+          _error = 'CHOOSE YOUR ${(info?.level1 ?? 'Region').toUpperCase()}');
       return;
     }
     setState(() {

@@ -142,8 +142,7 @@ class ApiService {
   /// The deployment's country and settings (public).
   Future<Map<String, dynamic>?> fetchDeployment() async {
     try {
-      final response =
-          await http.get(Uri.parse('$_baseUrl/api/v1/deployment'));
+      final response = await http.get(Uri.parse('$_baseUrl/api/v1/deployment'));
       if (response.statusCode != 200) return null;
       final body = jsonDecode(response.body);
       return body is Map<String, dynamic> ? body : null;
