@@ -12,6 +12,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -40,7 +41,12 @@ func requireDB(t *testing.T) *PGStore {
 		dbErr = db.InitDB()
 	})
 	if dbErr != nil {
-		t.Fatalf("database: %v", dbErr)
+		// One line, so CI annotations show the database's own message.
+		msg := strings.Join(strings.Fields(dbErr.Error()), " ")
+		if len(msg) > 900 {
+			msg = msg[:300] + " … " + msg[len(msg)-600:]
+		}
+		t.Fatalf("database: %s", msg)
 	}
 	return &PGStore{Pool: db.Pool}
 }
