@@ -300,13 +300,16 @@ class _LoginScreenState extends State<LoginScreen> {
         children: [
           const Icon(Icons.error_outline, color: Color(0xFFFF003C), size: 14),
           const SizedBox(width: 8),
-          Text(
-            _error!,
-            style: const TextStyle(
-              color: Color(0xFFFF003C),
-              fontSize: 10,
-              fontWeight: FontWeight.bold,
-              letterSpacing: 0.5,
+          // Expanded lets long messages wrap instead of overflowing narrow screens.
+          Expanded(
+            child: Text(
+              _error!,
+              style: const TextStyle(
+                color: Color(0xFFFF003C),
+                fontSize: 10,
+                fontWeight: FontWeight.bold,
+                letterSpacing: 0.5,
+              ),
             ),
           ),
         ],

@@ -32,31 +32,30 @@ jobs:
           chmod +x /tmp/report.sh
       - name: Dependencies
         run: |
-          /tmp/report.sh "G1 pub get" bash -c 'flutter pub get 2>&1 | grep -vE "^\+ |^  " | tail -30'
-      - name: Material package investigation
+          /tmp/report.sh "H1 pub get" bash -c 'flutter pub get 2>&1 | grep -vE "^\+ |^  |^> |^- " | tail -20'
+      - name: Why material_ui 1.x does not resolve
         run: |
-          /tmp/report.sh "G2 material_ui" bash -c 'ls "$FLUTTER_ROOT/packages"; echo ---; flutter pub add material_ui 2>&1 | tail -15; echo ---; grep -n material_ui pubspec.yaml; ls ~/.pub-cache/hosted/pub.dev | grep -i material_ui; git checkout -- pubspec.yaml; rm -f pubspec.lock; flutter pub get > /dev/null'
-      - name: Generate Android project
+          /tmp/report.sh "H2 material_ui" bash -c 'flutter pub add "material_ui:^1.12.0" 2>&1 | tail -20; git checkout -- pubspec.yaml pubspec.lock; flutter pub get > /dev/null'
+      - name: Automatic fixes and format
         run: |
-          flutter create --platforms=android --org ng.gov.nsp . > /tmp/create.txt 2>&1
-          /tmp/report.sh "G3 created files" bash -c 'git status --porcelain --untracked-files=all | grep -v "^?? android/" ; echo; git status --porcelain --untracked-files=all android | wc -l'
-      - name: Format
-        run: |
-          /tmp/report.sh "G4 dart format" dart format .
-      - name: Commit generated and formatted files back to the scratch branch
+          /tmp/report.sh "H3 dart fix" bash -c 'dart fix --apply 2>&1 | tail -60'
+          dart format . > /dev/null
+      - name: Commit back to the scratch branch
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add -A .
-          git commit -q -m "generated: flutter create android + dart format" || echo "nothing to commit"
+          git commit -q -m "generated: dart fix + format" || echo "nothing to commit"
           git push -q origin HEAD:ci/mobile-check
       - name: Analyze
         run: |
-          /tmp/report.sh "G5 analyze by rule" bash -c 'flutter analyze > /tmp/a.txt 2>&1; grep -oE "• [a-z_]+$" /tmp/a.txt | sort | uniq -c | sort -rn; grep -E "^\s*(error|warning) •" /tmp/a.txt | head -20; tail -1 /tmp/a.txt'
+          flutter analyze > /tmp/a.txt 2>&1 || true
+          /tmp/report.sh "H4 analyze" bash -c 'sed -nE "s#^ *(error|warning|info) • (.*) • (lib|test)/([^ ]+) • ([a-z_]+)\$#\1 \3/\4 \5 | \2#p" /tmp/a.txt | cut -c1-230; tail -1 /tmp/a.txt'
       - name: Test
         run: |
-          /tmp/report.sh "G6 test" bash -c 'flutter test 2>&1 | grep -vE "^\s*$" | tail -30'
+          flutter test > /tmp/t.txt 2>&1 || true
+          /tmp/report.sh "H5 test" bash -c 'grep -E "EXCEPTION CAUGHT|The following|was thrown|Expected:|Actual:|The test description was|tests passed|All tests passed|Some tests failed|failed\." /tmp/t.txt | head -40'
       - name: Build
         run: |
           flutter build apk --debug > /tmp/build.txt 2>&1 || true
-          /tmp/report.sh "G7 build" bash -c 'grep -n -A16 "What went wrong" /tmp/build.txt | head -50; grep -E "^(lib|test)/.*rror|Error: |Built build|BUILD FAILED" /tmp/build.txt | head -20'
+          /tmp/report.sh "H6 build" bash -c 'grep -n -A16 "What went wrong" /tmp/build.txt | head -45; grep -E "^(lib|test)/.*rror|Error: |Built build|BUILD FAILED" /tmp/build.txt | head -20'
