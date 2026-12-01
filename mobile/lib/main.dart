@@ -61,7 +61,9 @@ void main() async {
       WarningsService(apiService, position: DevicePosition().current);
   inboxService.onWarning = warningsService.receive;
   warningsService.load();
-  final pushService = PushService(apiService);
+  // Firebase, or UnifiedPush through the deployment's own push server.
+  final pushService =
+      PushService(apiService, unifiedPush: UnifiedPushLink.forPlatform());
   String? inboxToken;
   void followSession() {
     final token = authService.isAuthenticated ? authService.token : null;

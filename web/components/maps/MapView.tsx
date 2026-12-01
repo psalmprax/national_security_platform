@@ -3,11 +3,12 @@
 import React, { useEffect, useRef, useState } from 'react';
 import type mapboxgl from 'mapbox-gl';
 import 'mapbox-gl/dist/mapbox-gl.css';
+import 'maplibre-gl/dist/maplibre-gl.css';
 import { Layers, WifiOff } from 'lucide-react';
 import { cn } from '@/lib/cn';
 import { Bounds, fitBoundsFor } from '@/lib/geo';
 import { useDeployment } from '@/lib/deployment';
-import { usesWorldview, withWorldview } from '@/lib/mapStyle';
+import { mapEngine, usesWorldview, withWorldview } from '@/lib/mapStyle';
 import { priorityKey } from '@/lib/format';
 import { useTheme } from '@/components/shell/ThemeProvider';
 import { MapPoint, NationalMap } from './NationalMap';
@@ -42,8 +43,11 @@ function toGeoJSON(points: MapPoint[]): GeoJSON.FeatureCollection {
 }
 
 /**
- * Street-level operational map (Mapbox). Falls back to the offline national
- * map when no token is configured or the map service cannot be reached.
+ * Street-level operational map. With a deployment style of its own (self-
+ * hosted tiles, NSP_MAP_STYLE_URL) it runs MapLibre and needs neither a
+ * token nor the internet; otherwise Mapbox, with a token. Falls back to the
+ * offline national map when neither is available or the tiles cannot be
+ * reached.
  */
 export function MapView({
     points,
@@ -64,7 +68,8 @@ export function MapView({
     const container = useRef<HTMLDivElement>(null);
     const map = useRef<mapboxgl.Map | null>(null);
     const [ready, setReady] = useState(false);
-    const [failed, setFailed] = useState(!TOKEN);
+    const engine = mapEngine(deployment?.map.style_url, TOKEN);
+    const [failed, setFailed] = useState(engine === 'none');
     const [satellite, setSatellite] = useState(false);
     const onSelectRef = useRef(onSelect);
     onSelectRef.current = onSelect;
@@ -72,13 +77,20 @@ export function MapView({
     pointsRef.current = points;
 
     // A deployment may name its own style (local-language labels, its own tiles).
-    const style = satellite ? STYLES.satellite : deployment?.map.style_url || (theme === 'light' ? STYLES.light : STYLES.dark);
+    const style =
+        satellite && engine === 'mapbox' ? STYLES.satellite : deployment?.map.style_url || (theme === 'light' ? STYLES.light : STYLES.dark);
+
+    useEffect(() => {
+        if (deployment) setFailed(mapEngine(deployment.map.style_url, TOKEN) === 'none');
+    }, [deployment]);
 
     // Create the map once the deployment's country is known, opening on it.
-    // Mapbox (≈450 KB) is only downloaded when a token is configured.
+    // The map library (Mapbox or MapLibre, ≈450 KB) is only downloaded when
+    // there is a street map to show.
     useEffect(() => {
         const dep = deploymentRef.current;
-        if (!TOKEN || !container.current || map.current || !dep) return;
+        const which = mapEngine(dep?.map.style_url, TOKEN);
+        if (which === 'none' || !container.current || map.current || !dep) return;
         let cancelled = false;
         let loaded = false;
         let m: mapboxgl.Map | null = null;
@@ -86,26 +98,40 @@ export function MapView({
             if (!loaded) setFailed(true);
         }, 12_000);
 
-        import('mapbox-gl')
-            .then(({ default: mapbox }) => {
-                if (cancelled || !container.current) return;
-                mapbox.accessToken = TOKEN;
-                m = new mapbox.Map({
-                    container: container.current,
-                    style,
-                    center: dep.map.center,
-                    bounds: fitBoundsFor(dep.map.bounds as Bounds),
-                    fitBoundsOptions: { padding: 24 },
-                    // How disputed borders are drawn (newer styles read this;
-                    // classic ones are adjusted on style.load below).
-                    ...(dep.map.worldview ? { worldview: dep.map.worldview } : {}),
-                    attributionControl: true,
-                });
-                map.current = m;
-                m.addControl(new mapbox.NavigationControl({ showCompass: false }), 'top-right');
-                wire(m);
-            })
-            .catch(() => setFailed(true));
+        const open = (lib: typeof mapboxgl) => {
+            if (cancelled || !container.current) return;
+            m = new lib.Map({
+                container: container.current,
+                style,
+                center: dep.map.center,
+                bounds: fitBoundsFor(dep.map.bounds as Bounds),
+                fitBoundsOptions: { padding: 24 },
+                // How disputed borders are drawn (newer Mapbox styles read
+                // this; classic ones are adjusted on style.load below).
+                ...(which === 'mapbox' && dep.map.worldview ? { worldview: dep.map.worldview } : {}),
+                attributionControl: true,
+            } as mapboxgl.MapOptions);
+            map.current = m;
+            m.addControl(new lib.NavigationControl({ showCompass: false }), 'top-right');
+            wire(m);
+        };
+        const load =
+            which === 'maplibre'
+                ? Promise.all([import('maplibre-gl'), import('pmtiles')]).then(([{ default: maplibre }, { Protocol }]) => {
+                      // Country tiles in one PMTiles file, read with range
+                      // requests from the deployment's own server.
+                      try {
+                          maplibre.addProtocol('pmtiles', new Protocol().tile);
+                      } catch {
+                          /* already added by an earlier map */
+                      }
+                      return maplibre as unknown as typeof mapboxgl;
+                  })
+                : import('mapbox-gl').then(({ default: mapbox }) => {
+                      mapbox.accessToken = TOKEN;
+                      return mapbox;
+                  });
+        load.then(open).catch(() => setFailed(true));
 
         const wire = (m: mapboxgl.Map) => {
             m.on('error', () => {
@@ -113,7 +139,7 @@ export function MapView({
             });
             m.on('style.load', () => {
                 loaded = true;
-                applyWorldview(m, deploymentRef.current?.map.worldview);
+                if (which === 'mapbox') applyWorldview(m, deploymentRef.current?.map.worldview);
                 addLayers(m, pointsRef.current);
                 setReady(true);
             });
@@ -168,7 +194,7 @@ export function MapView({
                     <NationalMap points={points} selectedId={selectedId} onSelect={onSelect} className="h-full w-full" />
                     <div className="absolute right-3 top-3 flex items-center gap-1.5 rounded border border-line bg-surface/90 px-2 py-1 text-xs text-fg-muted">
                         <WifiOff className="h-3.5 w-3.5" aria-hidden />
-                        {TOKEN ? 'Map service unreachable — offline map' : 'Offline map (no Mapbox token)'}
+                        {engine !== 'none' ? 'Map service unreachable — offline map' : 'Offline map (no street-map tiles configured)'}
                     </div>
                 </div>
             </div>
@@ -180,6 +206,7 @@ export function MapView({
           <div className="relative h-full w-full">
             <div ref={container} className="absolute inset-0" />
             {!ready && <div className="absolute inset-0 bg-grid" aria-hidden />}
+            {engine === 'mapbox' && (
             <button
                 onClick={() => setSatellite((s) => !s)}
                 className="absolute left-3 top-3 flex h-8 items-center gap-1.5 rounded border border-line-strong bg-surface/95 px-2.5 text-sm text-fg-muted hover:text-fg"
@@ -188,6 +215,7 @@ export function MapView({
                 <Layers className="h-4 w-4" aria-hidden />
                 {satellite ? 'Satellite' : 'Streets'}
             </button>
+            )}
           </div>
         </div>
     );

@@ -324,9 +324,29 @@ class ApiService {
     }
   }
 
-  /// Registers this install for push notifications.
+  /// How the deployment sends push notifications (Firebase, UnifiedPush or
+  /// both), or null when it cannot be asked.
+  Future<PushConfig?> fetchPushConfig(String token) async {
+    try {
+      final response = await http.get(
+        Uri.parse('$_baseUrl/api/v1/push/config'),
+        headers: {'Authorization': 'Bearer $token'},
+      );
+      if (response.statusCode != 200) return null;
+      return PushConfig.fromJson(
+          jsonDecode(response.body) as Map<String, dynamic>);
+    } catch (e) {
+      debugPrint('Push config error: $e');
+      return null;
+    }
+  }
+
+  /// Registers this install for push notifications: a Firebase token, or a
+  /// UnifiedPush endpoint URL with the [keys] its messages are encrypted
+  /// with (`p256dh` and `auth`).
   Future<bool> registerPushToken(
-      String token, String pushToken, String platform) async {
+      String token, String pushToken, String platform,
+      {Map<String, String>? keys}) async {
     try {
       final response = await http.post(
         Uri.parse('$_baseUrl/api/v1/auth/device-token'),
@@ -334,7 +354,11 @@ class ApiService {
           'Content-Type': 'application/json',
           'Authorization': 'Bearer $token',
         },
-        body: jsonEncode({'token': pushToken, 'platform': platform}),
+        body: jsonEncode({
+          'token': pushToken,
+          'platform': platform,
+          if (keys != null) 'keys': keys,
+        }),
       );
       return response.statusCode == 200;
     } catch (e) {
@@ -378,4 +402,24 @@ class ApiService {
       return false;
     }
   }
+}
+
+/// How a deployment sends push notifications (GET /api/v1/push/config).
+class PushConfig {
+  final bool firebase;
+  final bool unifiedPush;
+
+  /// The deployment's VAPID public key, given to the UnifiedPush server.
+  final String? vapidKey;
+
+  const PushConfig(
+      {this.firebase = false, this.unifiedPush = false, this.vapidKey});
+
+  factory PushConfig.fromJson(Map<String, dynamic> j) => PushConfig(
+        firebase: j['firebase'] == true,
+        unifiedPush: j['unifiedpush'] == true,
+        vapidKey: (j['vapid_public_key'] as String?)?.isNotEmpty == true
+            ? j['vapid_public_key'] as String
+            : null,
+      );
 }

@@ -41,3 +41,8 @@ data:
   MQTT_PUBLIC_TLS: "true"
   # Push notifications: mount a Firebase service account JSON here (optional).
   FCM_SERVICE_ACCOUNT_FILE: "/etc/nsp/fcm/service-account.json"
+  # Push without Firebase: the UnifiedPush servers phones may use (the
+  # offline component runs one), and a VAPID key in the secrets if they ask.
+  # NSP_UNIFIEDPUSH_HOSTS: "push.example.gov"
+  # Street map from the deployment's own tiles (no Mapbox, no internet):
+  # NSP_MAP_STYLE_URL: "/tiles/style.json"

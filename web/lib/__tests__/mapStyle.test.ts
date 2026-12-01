@@ -1,4 +1,5 @@
 import { usesWorldview, withWorldview } from '../mapStyle';
+import { mapEngine } from '../mapStyle';
 
 describe('map border point of view', () => {
     const classic = ['all', ['==', ['get', 'disputed'], 'false'], ['match', ['get', 'worldview'], ['all', 'US'], true, false]];
@@ -11,5 +12,17 @@ describe('map border point of view', () => {
         expect(withWorldview(roads, 'IN')).toEqual(roads);
         expect(usesWorldview(roads)).toBe(false);
         expect(withWorldview(undefined, 'IN')).toBeUndefined();
+    });
+});
+
+
+describe('mapEngine', () => {
+    it('uses self-hosted tiles without a token, Mapbox with one, else the offline map', () => {
+        expect(mapEngine('/tiles/style.json', '')).toBe('maplibre');
+        expect(mapEngine('https://tiles.gov.example/style.json', 'pk.x')).toBe('maplibre');
+        expect(mapEngine('mapbox://styles/me/custom', 'pk.x')).toBe('mapbox');
+        expect(mapEngine('mapbox://styles/me/custom', '')).toBe('none');
+        expect(mapEngine(undefined, 'pk.x')).toBe('mapbox');
+        expect(mapEngine('', '')).toBe('none');
     });
 });

@@ -17,10 +17,10 @@ Three parts:
 
 | Part | Status | Notes |
 | --- | --- | --- |
-| Government deployment (sovereign style) | Partly built | Today's code is one deployment (Docker Compose, Kubernetes manifests) serving one tenant. |
-| Dedicated and shared tiers | Designed only | Needs tenant separation throughout the data model (see 2). |
+| Government deployment (sovereign style) | Built | One deployment per country or organisation (Docker Compose, Kubernetes `infra/k8s`), able to run with no internet ([offline.md](offline.md)). |
+| Dedicated and shared tiers | Built | Dedicated: the same deployment in the customer's cloud. Shared: one database cluster with a database and SQL user per tenant, one namespace and message broker per tenant, made by `nsp-admin tenant create` and `tenant render` (`infra/shared`). CI runs a Ghana tenant beside Nigeria end to end. |
 | Public network | Designed only | |
-| Jurisdiction exchange | Designed only | |
+| Jurisdiction exchange | Partly built | Sharing single incidents between deployments is built (section 2). Routing reports from a public network is not, as there is none yet. |
 
 ## 2. Tenants and who sees what
 
@@ -33,8 +33,8 @@ Three parts:
 | Clearance-based release of incident content | Built | `db.ReleaseAlert`. |
 | Audit entry in the same transaction as each change | Built | `db.Audited`. |
 | Tenant code on sensors, MQTT topics and app inbox | Built | `NSP_TENANT`, topics `nsp/v1/{tenant}/…`. |
-| Tenant on alerts, users, agencies and every query | Designed only | The core tables are single-tenant. Needed before the shared tier. |
-| Sharing one incident with another tenant | Designed only | |
+| Tenant separation for alerts, users, agencies and every query | Built | A database per tenant rather than a tenant column, so every table and query is the tenant's own (`internal/tenancy`). |
+| Sharing one incident with another tenant or deployment | Built | `internal/exchange`: signed (Ed25519) messages between deployments, a partner list with the highest classification each may receive, exact or area-only positions, retries, acknowledgements back. Dashboard: Share with partner, Partners panel, partner administration. CI shares a Ghana incident with Nigeria within 5 s and back. |
 
 ## 3. Country packs
 
@@ -42,7 +42,7 @@ Everything country-specific moves into a pack chosen per deployment: languages, 
 
 | Element | Status | Notes |
 | --- | --- | --- |
-| Country packs | Partly built | Per deployment: geography (section 4a); the data-protection law and regulator shown at consent (`NSP_PRIVACY_*`); whether the traditional-ruler role is used (`NSP_TRADITIONAL_RULERS`, on in Nigeria only); SMS through Africa's Talking or Twilio; the analyser's place names and number plates; road speeds for arrival estimates. App messages come in English and French. Still Nigeria-only: the national ID check (NIN through NIMC); other countries get none until their scheme is added. |
+| Country packs | Partly built | Per deployment: geography (section 4a); the data-protection law and regulator shown at consent (`NSP_PRIVACY_*`); whether the traditional-ruler role is used (`NSP_TRADITIONAL_RULERS`, on in Nigeria only); SMS through Africa's Talking or Twilio; the analyser's place names and number plates; road speeds for arrival estimates. App messages come in English and French. National ID formats for 13 countries (NG, GH, KE, UG, TZ, RW, ZA, EG, IN, PK, BD, ID, BR) or a custom one (`NSP_ID_*`), confirmed only by the register's service (`NSP_ID_VERIFY_URL`); production confirms nothing without one. |
 | Second pilot (francophone West Africa), Arabic test build for right-to-left | Designed only | |
 
 ## 4. Geography and public alerts
@@ -53,7 +53,7 @@ Everything country-specific moves into a pack chosen per deployment: languages, 
 | Element | Status | Notes |
 | --- | --- | --- |
 | H3 cell index and cell topics | Designed only | Today alerts are placed by PostGIS point and the deployment's own areas (section 4a). |
-| CAP in and out | Designed only | Public alerts exist (`handlers/public_alerts.go`) but not in CAP format. |
+| CAP in and out | Built | `internal/warnings`: warnings written in the dashboard as CAP 1.2; a CAP Atom feed and documents out (`/api/v1/cap/alerts`); other agencies' feeds and documents in (`NSP_CAP_FEEDS`, `/api/v1/cap/ingest`); withdrawals as CAP Cancel. |
 
 ## 4a. Every country sees its own map
 
@@ -75,9 +75,9 @@ A deployment names its country with `NSP_COUNTRY` (ISO 3166-1, for example `GH` 
 | Area names per country across the dashboard | Built | Tables, filters, search, strategic overview, agency jurisdiction. |
 | Incidents across the border named after their country | Built | `geo.Locator`; CI checks a report from Kpalimé, Togo, on the Ghana deployment. |
 | Neighbours on the offline map; street-map border point of view | Built | `/api/v1/deployment` `neighbours`, `map.worldview`. |
-| Sharing a cross-border incident with the neighbour's deployment | Designed only | Each country's deployment is separate (section 2). |
+| Sharing a cross-border incident with the neighbour's deployment | Built | Through the exchange (section 2). |
 | Reports and SOS without a position fix | Built | App: `PositionFix`; server: `location_source` `LAST_KNOWN` / `UNKNOWN`. |
-| Self-hosted map tiles for offline street maps | Partly built | `NSP_MAP_STYLE_URL` picks the street-map style; the offline SVG map needs no tiles. A MapLibre build with the country's own tiles is still to do. |
+| Self-hosted map tiles for offline street maps | Built | `tools/tiles/make-tiles.sh` cuts the country from the Protomaps/OpenStreetMap build into one PMTiles file with fonts, icons and a style; the gateway serves it at `/tiles/`; with `NSP_MAP_STYLE_URL=/tiles/style.json` the dashboard draws streets with MapLibre, no token or internet ([offline.md](offline.md)). |
 | Nigerian demo incidents and users from early migrations | Built | `nsp-admin remove-demo` (see the go-live checklist, `docs/go-live.md`). |
 | Disputed borders on the offline map | Built | The built-in outlines follow the deployment's own government where Natural Earth has its point of view (about 30, among them India, China, Pakistan and Morocco), or `NSP_BORDER_VIEW`. |
 
@@ -96,21 +96,21 @@ Budgets (95th percentile): SOS to responders 3 s; new report on the dashboard 2 
 | Element | Status | Notes |
 | --- | --- | --- |
 | Live dashboard feed | Built | NATS → server-sent events. |
-| Sensor ingestion over MQTT, kept in a JetStream queue until handled | Built | `internal/sensors`, rules for 8 sensor kinds. |
+| Sensor ingestion over MQTT, kept in a JetStream queue until handled | Built | `internal/sensors`, rules per sensor kind (`docs/use-cases-and-realtime.md`). |
 | Per-client broker logins (sensors and app users) | Built | `internal/brokerauth` (NATS auth callout). |
 | App inbox pushed live over MQTT | Built | `internal/inbox`; Flutter live link in `mobile/lib/services/live`. |
-| Measured latency against the budgets; load tests | Partly built | CI measures sensor events under a telemetry flood (p95 under 1 s against a 2 s budget). The other budgets are not measured yet. |
-| Separate fast lane under surge | Partly built | Sensor events have their own consumer apart from routine telemetry. App SOS reports still share the normal API path. |
-| Push notifications when the app is closed | Built | Firebase, generic notice only; needs a Firebase project. |
-| Public warnings by cell to phones | Designed only | Depends on 4. |
+| Measured latency against the budgets; load tests | Built | CI's `nsp-load` runs a surge of reports and reads while timing SOS to the live feed (3 s), a report on the dashboard (2 s) and a warning to phones (30 s), and fails the build when a budget is missed; sensor events are timed under a telemetry flood; partner sharing within 5 s in the country test. |
+| Separate fast lane under surge | Built | SOS reports have their own database connections at critical priority (`NSP_SOS_POOL_SIZE`), are never rate-limited, and reach the live feed at once; sensor events have their own consumer. |
+| Push notifications when the app is closed | Built | Firebase, or UnifiedPush through the deployment's own push server with no Google involved (Android); a short notice only. |
+| Public warnings by area to phones | Built | Every phone with the app open hears every warning on its live link, those for where it is first; phones last seen or registered in the area also get a push notification. Areas are districts or polygons, not H3 cells. |
 
 ## 6. Working without coverage, and without internet
 
 | Element | Status | Notes |
 | --- | --- | --- |
 | Reports queued on the phone and sent on reconnect | Partly built | `sync_service.dart` queues reports in SQLite. |
-| SMS and USSD reporting | Partly built | Outbound SMS to responders exists; inbound SMS/USSD reporting does not. |
-| Fully disconnected (air-gapped) deployment | Partly built | Services are self-hosted, and app builds load no ad library unless built with `ENABLE_ADS=true` (officials never see ads). Still depends on the internet: Mapbox street maps in the dashboard (the offline map needs nothing) and Firebase for push notifications; without Firebase, apps receive messages while open. |
+| SMS and USSD reporting | Built | `internal/inbound`: keyword SMS in English and French and a USSD menu by area, through Africa's Talking, Twilio (signature checked) or any gateway; per-number limits, SOS never limited; reports are placed in the area they name. |
+| Fully disconnected (air-gapped) deployment | Built | Street maps from the deployment's own tiles (MapLibre), phone notifications through its own UnifiedPush server (ntfy, Web Push encrypted per RFC 8291, optional VAPID) instead of Firebase, app builds without ads; the Kubernetes `components/offline` adds both ([offline.md](offline.md)). SMS, ID checks and CAP feeds use services on the network when configured. iPhones have no UnifiedPush and get messages while the app is open. |
 | One-way (data-diode) links | Designed only | Planned for v2. |
 
 ## 7. Apps
@@ -131,7 +131,7 @@ Two apps on one codebase: a **public app** (report, SOS, public warnings, report
 | --- | --- | --- |
 | Registry, secrets, rules, correlation, incidents | Built | See `docs/use-cases-and-realtime.md`. |
 | Dashboard Sensors workspace | Built | List, health, register with one-time secret, edit, new secret, recent detections. |
-| Rules for trackers, air quality, camera analytics | Designed only | Their messages are verified and stored but open nothing. |
+| Rules for trackers, air quality, camera analytics | Built | Trackers: panic, tamper, crash and geofences drawn in the dashboard; air quality at the US AQI "very unhealthy" thresholds for PM2.5, PM10, O3, NO2, SO2 and CO; cameras: fire, smoke, weapon, intrusion, crowd density, watched plates. |
 | Offline-sensor alerts to operators | Built | Offline, silent and low-battery sensors go to sensor managers' inbox and phones, once each. |
 | Evidence: re-verifiable detections | Built | Signed messages and secret history kept; proof endpoint and "Check signature" in the dashboard. |
 | Delayed (stored-and-forwarded) detections | Built | Accepted up to 24 hours late, marked as late. |

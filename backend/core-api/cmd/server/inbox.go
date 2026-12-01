@@ -30,18 +30,31 @@ func startInbox() {
 		}
 		return mq.NC.Publish(subject, data)
 	}}
-	// Push notifications wake phones whose app is closed.
-	sender, err := push.FromEnv()
+	// Push notifications wake phones whose app is closed: through Firebase,
+	// or a UnifiedPush server of the deployment's choosing (no Google, no
+	// internet needed), or both.
+	router, err := push.RouterFromEnv(db.Pool)
 	switch {
 	case err != nil:
 		log.Printf("⚠️ Push notifications off: %v", err)
-	case sender == nil:
-		log.Printf("ℹ️ Push notifications off (no FCM service account); apps receive messages while open")
+	case router == nil:
+		log.Printf("ℹ️ Push notifications off (no FCM service account, no NSP_UNIFIEDPUSH_HOSTS); apps receive messages while open")
 	default:
-		p := &push.Notifier{Pool: db.Pool, Sender: sender}
+		pushRouter = router
+		p := &push.Notifier{Pool: db.Pool, Sender: router}
 		notifier.Push = p.Notify
-		log.Printf("🔔 Push notifications on (Firebase project %s)", sender.ProjectID)
+		log.Printf("🔔 Push notifications on (%s)", router.Describe())
 	}
+}
+
+// pushRouter sends phone notifications (nil when push is off).
+var pushRouter *push.Router
+
+// GET /api/v1/push/config — how this deployment sends push notifications,
+// so the app registers with the right service (and gives a UnifiedPush
+// server the VAPID key when there is one).
+func handlePushConfig(w http.ResponseWriter, r *http.Request) {
+	respondJSON(w, http.StatusOK, pushRouter.Config())
 }
 
 // PUT /api/v1/me/language {"language":"fr"} — language of the caller's messages.

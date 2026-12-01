@@ -40,6 +40,7 @@ import (
 	"national_security_platform/backend/core-api/internal/demodata"
 	"national_security_platform/backend/core-api/internal/exchange"
 	"national_security_platform/backend/core-api/internal/geo"
+	"national_security_platform/backend/core-api/internal/push"
 )
 
 const minPasswordLength = 12
@@ -60,6 +61,31 @@ func main() {
 	cmd, args := os.Args[1], os.Args[2:]
 	if cmd == "tenant" {
 		runTenant(args)
+		return
+	}
+	if cmd == "country-bounds" {
+		// For tools/tiles/make-tiles.sh: the country's bounds (lon/lat), with
+		// a margin in degrees so streets just across the border are there.
+		fs := flag.NewFlagSet(cmd, flag.ExitOnError)
+		country := fs.String("country", "", "ISO 3166-1 alpha-2")
+		margin := fs.Float64("margin", 0.5, "degrees added on every side")
+		_ = fs.Parse(args)
+		c, ok := geo.Lookup(*country)
+		if !ok {
+			log.Fatalf("unknown country %q", *country)
+		}
+		b := c.Bounds
+		fmt.Printf("%.4f,%.4f,%.4f,%.4f\n", max(-180, b[0]-*margin), max(-90, b[1]-*margin), min(180, b[2]+*margin), min(90, b[3]+*margin))
+		return
+	}
+	if cmd == "vapid-key" {
+		// For push without Firebase (UnifiedPush): identifies the deployment
+		// to push servers that ask for it.
+		priv, pub, err := push.NewVAPIDKey()
+		if err != nil {
+			log.Fatal(err)
+		}
+		fmt.Printf("NSP_VAPID_KEY=%s\n# public key (sent to apps automatically): %s\n", priv, pub)
 		return
 	}
 	if cmd == "exchange-key" {

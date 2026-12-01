@@ -14,10 +14,13 @@ from geoBoundaries). Environment:
   ACROSS_COUNTRY  the country that point is in (TG)
   NEIGHBOURS      countries expected around the map (TG,BF,CI)
 """
+import http.server
 import json
 import os
+import queue
 import re
 import sys
+import threading
 import time
 import urllib.error
 import urllib.parse
@@ -189,10 +192,58 @@ if sms_id:
 CAP = "{urn:oasis:names:tc:emergency:cap:1.2}"
 ATOM = "{http://www.w3.org/2005/Atom}"
 centre = next(a for a in l2["areas"] if a["id"] == district["id"]).get("center")
+
+# Push without Firebase: a UnifiedPush server on the deployment's own
+# network (here a local stand-in, allowed by NSP_UNIFIEDPUSH_HOSTS) receives
+# the warning for a phone in the district, encrypted for that phone.
+pushes: "queue.Queue[tuple[str, dict, bytes]]" = queue.Queue()
+
+
+class PushServer(http.server.BaseHTTPRequestHandler):
+    def do_POST(self):
+        body = self.rfile.read(int(self.headers.get("Content-Length", "0")))
+        pushes.put((self.path, dict(self.headers), body))
+        self.send_response(201)
+        self.end_headers()
+
+    def log_message(self, *args):
+        pass
+
+
+push_srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), PushServer)
+threading.Thread(target=push_srv.serve_forever, daemon=True).start()
+endpoint = f"http://127.0.0.1:{push_srv.server_address[1]}/up/{stamp}"
+# A phone's Web Push keys (the example keys of RFC 8291).
+keys = {"p256dh": "BCVxsr7N_eNgVRqvHtD0zTZsEc6-VV-JvLexhqUzORcxaOzi6-AYWXvTBHm4bjyPjs7Vd8pZGH6SRpkNtoIAiw4", "auth": "BTBZMqHH6r4Tts7J_aSIgg"}
+status, pc = call("GET", "/api/v1/push/config")
+check(status == 200 and pc.get("unifiedpush") is True and pc.get("firebase") is False,
+      f"the deployment sends push through UnifiedPush, without Firebase ({pc})")
+status, _ = call("POST", "/api/v1/auth/device-token", {"token": "https://push.elsewhere.example/up/1", "platform": "android", "keys": keys})
+check(status == 400, f"a push server the deployment does not list is refused (HTTP {status})")
+status, _ = call("POST", "/api/v1/auth/device-token", {"token": endpoint, "platform": "android", "keys": {"p256dh": keys["p256dh"], "auth": "c2hvcnQ"}})
+check(status == 400, f"malformed push keys are refused (HTTP {status})")
+status, _ = call("POST", "/api/v1/auth/device-token", {"token": endpoint, "platform": "android", "keys": keys})
+check(status == 200, f"a phone registers its UnifiedPush endpoint (HTTP {status})")
+status, _ = call("POST", "/api/v1/auth/location", {"latitude": centre[1], "longitude": centre[0]})
+check(status == 200, f"the phone is in the district (HTTP {status})")
+
 status, wn = call("POST", "/api/v1/warnings", {"event": "Flooding", "category": "Met", "severity": "Severe", "urgency": "Immediate",
                                                "certainty": "Observed", "response_type": "Avoid", "headline": "Flooding: keep away from the river",
                                                "instruction": "Do not cross flooded roads.", "areas": [district["id"]], "expires_in_hours": 6})
 check(status == 201 and wn.get("area_desc") == district["name"], f"a warning is issued for a district ({status}: {str(wn)[:200]})")
+try:
+    path, headers, body = pushes.get(timeout=15)
+    hdr = {k.lower(): v for k, v in headers.items()}
+    # aes128gcm: 16-byte salt, record size, key id length 65, sender's key, ciphertext.
+    check(path == f"/up/{stamp}" and hdr.get("content-encoding") == "aes128gcm" and hdr.get("urgency") == "high"
+          and len(body) > 86 and body[20] == 65 and body[21] == 4 and b"Flooding" not in body,
+          f"the warning reaches the phone's push server, encrypted ({path}, {hdr.get('content-encoding')}, {len(body)} bytes)")
+except queue.Empty:
+    check(False, "the warning reaches the phone's push server")
+status, _ = call("DELETE", "/api/v1/auth/device-token", {"token": endpoint})
+check(status == 200, f"the phone leaves push (HTTP {status})")
+push_srv.shutdown()
+
 status, act = call("GET", f"/api/v1/warnings/active?lat={centre[1]}&lon={centre[0]}", auth=False)
 mine = next((x for x in act.get("warnings", []) if x["id"] == wn["id"]), None)
 check(mine is not None and mine.get("here") is True and act.get("topic") == "nsp/v1/gh/warnings",

@@ -18,7 +18,6 @@ import (
 	"national_security_platform/backend/core-api/internal/db"
 	"national_security_platform/backend/core-api/internal/geo"
 	"national_security_platform/backend/core-api/internal/mq"
-	"national_security_platform/backend/core-api/internal/push"
 	"national_security_platform/backend/core-api/internal/warnings"
 )
 
@@ -55,8 +54,8 @@ func startWarnings(ctx context.Context) {
 	if n, err := strconv.Atoi(os.Getenv("NSP_WARNING_PUSH_MAX")); err == nil {
 		warningOut.MaxPush = n
 	}
-	if sender, err := push.FromEnv(); err == nil && sender != nil {
-		warningOut.Push = sender
+	if pushRouter != nil {
+		warningOut.Push = pushRouter
 	}
 	feeds := warnings.ParseFeeds(os.Getenv("NSP_CAP_FEEDS"))
 	if len(feeds) > 0 {

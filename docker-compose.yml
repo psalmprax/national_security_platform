@@ -39,6 +39,14 @@ services:
       - MQTT_PUBLIC_TLS=${MQTT_PUBLIC_TLS:-false}
       # Push notifications (optional): a Firebase service account JSON.
       - FCM_SERVICE_ACCOUNT_FILE=${FCM_SERVICE_ACCOUNT_FILE:-}
+      # ... and/or push without Firebase: the UnifiedPush servers phones may
+      # use (e.g. a ntfy server on this network), and an optional VAPID key
+      # (nsp-admin vapid-key) for servers that ask for one.
+      - NSP_UNIFIEDPUSH_HOSTS=${NSP_UNIFIEDPUSH_HOSTS:-}
+      - NSP_VAPID_KEY=${NSP_VAPID_KEY:-}
+      # Self-hosted street map (offline): /tiles/style.json once
+      # tools/tiles/make-tiles.sh has filled ./data/tiles. Empty = Mapbox.
+      - NSP_MAP_STYLE_URL=${NSP_MAP_STYLE_URL:-}
       - INTELLIGENCE_SERVICE_URL=intelligence-service:50051
       - JWT_SECRET=${JWT_SECRET}
       - MASTER_ENCRYPTION_KEY=${MASTER_ENCRYPTION_KEY}
@@ -215,6 +223,9 @@ services:
     volumes:
       - ./gateway/nginx.conf:/etc/nginx/nginx.conf:ro
       - ./gateway/certs:/etc/nginx/certs:ro
+      # Street-map tiles for running offline (tools/tiles/make-tiles.sh);
+      # then set NSP_MAP_STYLE_URL=/tiles/style.json for core-api.
+      - ./data/tiles:/usr/share/nginx/tiles:ro
     ports:
       - "8086:80"
       - "8443:443"

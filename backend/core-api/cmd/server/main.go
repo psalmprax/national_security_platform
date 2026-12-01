@@ -415,6 +415,7 @@ func main() {
 		r.Post("/api/v1/auth/verify-id", verifyID)
 		r.Post("/api/v1/auth/verify-nin", verifyID) // older apps
 		r.Post("/api/v1/auth/device-token", handleUpdateDeviceToken)
+		r.Get("/api/v1/push/config", handlePushConfig)
 		r.Post("/api/v1/auth/location", handleUpdateLocation)
 
 		// Media & Evidence
@@ -1100,8 +1101,13 @@ func handleUpdateDeviceToken(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		Token    string `json:"token"`
 		Platform string `json:"platform"`
+		// Web Push keys, for a UnifiedPush endpoint (the token is its URL).
+		Keys struct {
+			P256DH string `json:"p256dh"`
+			Auth   string `json:"auth"`
+		} `json:"keys"`
 	}
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 8<<10)).Decode(&req); err != nil {
 		respondJSON(w, http.StatusBadRequest, Response{Success: false, Message: "Invalid request"})
 		return
 	}
@@ -1109,16 +1115,32 @@ func handleUpdateDeviceToken(w http.ResponseWriter, r *http.Request) {
 	userIDStr, _ := r.Context().Value(middleware.UserIDKey).(string)
 	userID, _ := uuid.Parse(userIDStr)
 
-	if err := push.Register(r.Context(), db.Pool, userID, req.Token, req.Platform); err != nil {
-		if errors.Is(err, push.ErrBadToken) {
-			respondJSON(w, http.StatusBadRequest, Response{Success: false, Message: "Invalid token"})
+	var err error
+	if push.IsEndpoint(strings.TrimSpace(req.Token)) {
+		if pushRouter == nil || pushRouter.Web == nil {
+			respondJSON(w, http.StatusBadRequest, Response{Success: false, Message: "This deployment does not send through UnifiedPush"})
 			return
 		}
+		sub := push.Subscription{Endpoint: req.Token, P256DH: req.Keys.P256DH, Auth: req.Keys.Auth}
+		err = push.RegisterWebPush(r.Context(), db.Pool, userID, sub, pushRouter.Web.Hosts, req.Platform)
+	} else {
+		err = push.Register(r.Context(), db.Pool, userID, req.Token, req.Platform)
+	}
+	switch {
+	case errors.Is(err, push.ErrHostNotAllowed):
+		respondJSON(w, http.StatusBadRequest, Response{Success: false, Message: "This deployment does not send to that push server"})
+		return
+	case errors.Is(err, push.ErrBadToken), errors.Is(err, push.ErrBadSubscription):
+		respondJSON(w, http.StatusBadRequest, Response{Success: false, Message: "Invalid token"})
+		return
+	case err != nil:
 		respondJSON(w, http.StatusInternalServerError, Response{Success: false, Message: "Failed to update token"})
 		return
 	}
-	// Kept for the device record of onboarded phones.
-	_ = db.UpdateDeviceFCMToken(r.Context(), userID, req.Token)
+	if !push.IsEndpoint(req.Token) {
+		// Kept for the device record of onboarded phones.
+		_ = db.UpdateDeviceFCMToken(r.Context(), userID, req.Token)
+	}
 
 	respondJSON(w, http.StatusOK, Response{Success: true, Message: "Device token updated"})
 }
