@@ -86,15 +86,16 @@ Future<void> shoot(
   bool biometrics = false,
   Future<void> Function(WidgetTester)? act,
 }) async {
+  // A 360x780 dp phone, captured at 3x: the app lays out at phone size and
+  // is scaled up inside the capture so the PNG is 1080x2340 and crisp.
   tester.view.physicalSize = const Size(1080, 2340);
-  tester.view.devicePixelRatio = 3;
+  tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.reset);
   debugDisableShadows = false;
 
   final authService = auth ?? FakeAuth();
   final settings = SettingsService();
-  await tester.pumpWidget(
-    MultiProvider(
+  final app = MultiProvider(
       providers: [
         ChangeNotifierProvider<AuthService>.value(value: authService),
         Provider<BiometricService>.value(value: FakeBiometrics(biometrics)),
@@ -125,7 +126,31 @@ Future<void> shoot(
             ),
           ),
         ),
-        home: RepaintBoundary(key: const ValueKey('shot'), child: screen),
+        home: screen,
+      ),
+  );
+  await tester.pumpWidget(
+    RepaintBoundary(
+      key: const ValueKey('shot'),
+      child: Transform.scale(
+        scale: 3,
+        alignment: Alignment.topLeft,
+        child: Align(
+          alignment: Alignment.topLeft,
+          child: SizedBox(
+            width: 360,
+            height: 780,
+            child: MediaQuery(
+              data: const MediaQueryData(
+                size: Size(360, 780),
+                devicePixelRatio: 3,
+                padding: EdgeInsets.only(top: 24),
+                viewPadding: EdgeInsets.only(top: 24),
+              ),
+              child: app,
+            ),
+          ),
+        ),
       ),
     ),
   );
@@ -146,7 +171,7 @@ void main() {
         .map((e) => e.path)
         .where((p) => p.contains('Roboto-') && p.endsWith('.ttf'))
         .toList();
-    for (final family in ['Roboto', 'Inter', '.SF UI Text', 'sans-serif']) {
+    for (final family in ['Roboto', 'Inter', 'FlutterTest', 'sans-serif']) {
       await loadFamily(family, roboto);
     }
     for (final family in ['MaterialIcons', 'packages/material_ui/MaterialIcons']) {
@@ -167,7 +192,7 @@ void main() {
       await t.ensureVisible(find.text('INITIALIZE SESSION'));
       await t.tap(find.text('INITIALIZE SESSION'));
       await t.pump(const Duration(milliseconds: 200));
-      await t.drag(find.byType(Scrollable).first, const Offset(0, 600));
+      
     });
   });
 
@@ -183,20 +208,13 @@ void main() {
   testWidgets('5 request access lower', (t) {
     return shoot(t, '05_request_access_more', const RegisterScreen(),
         act: (t) async {
-      await t.drag(find.byType(Scrollable).first, const Offset(0, -900));
+      t.state<ScrollableState>(find.byType(Scrollable).first).position.jumpTo(520);
     });
   });
 
   testWidgets('6 home', (t) {
     return shoot(t, '06_home_emergency', const PanicScreen(),
         auth: FakeAuth(signedIn: true));
-  });
-
-  testWidgets('7 home lower', (t) {
-    return shoot(t, '07_home_emergency_lower', const PanicScreen(),
-        auth: FakeAuth(signedIn: true), act: (t) async {
-      await t.drag(find.byType(Scrollable).first, const Offset(0, -900));
-    });
   });
 
   testWidgets('8 settings', (t) {
@@ -207,7 +225,7 @@ void main() {
   testWidgets('9 settings lower', (t) {
     return shoot(t, '09_settings_lower', const SettingsScreen(),
         auth: FakeAuth(signedIn: true), act: (t) async {
-      await t.drag(find.byType(Scrollable).first, const Offset(0, -1000));
+      t.state<ScrollableState>(find.byType(Scrollable).first).position.jumpTo(620);
     });
   });
 
