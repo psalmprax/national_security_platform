@@ -49,9 +49,10 @@ status, ng = call("GET", "/api/v1/geo/areas?level=1")
 check(not any(a["name"] in ("Lagos", "Kano", "Borno") for a in ng["areas"]), "no Nigerian states leak into another country")
 
 # Registration, before signing in: this country's areas, names only, and
-# the rules for this country (no national ID check, no traditional rulers).
-check(d.get("identity") is None and d.get("traditional_rulers") is False,
-      f"no NIN check or traditional-ruler role outside Nigeria ({d.get('identity')}, {d.get('traditional_rulers')})")
+# the rules for this country (its own national ID, no traditional rulers).
+ident = d.get("identity") or {}
+check(ident.get("code") == os.environ.get("ID_CODE", "Ghana Card PIN") and d.get("traditional_rulers") is False,
+      f"the country's own national ID and no traditional-ruler role outside Nigeria ({ident}, {d.get('traditional_rulers')})")
 status, reg1 = call("GET", "/api/v1/deployment/areas?level=1", auth=False)
 check(status == 200 and len(reg1["areas"]) == d["areas"]["level1"] and all(set(a) <= {"id", "name", "parent_id"} for a in reg1["areas"]),
       "the registration form can list the regions without signing in, names only")
@@ -62,14 +63,16 @@ other = next(a for a in reg1["areas"] if a["id"] != region["id"])
 stamp = int(time.time()) % 10**6
 
 
-def apply(n, state, lga, role="TACTICAL_COMMAND"):
+def apply(n, state, lga, role="TACTICAL_COMMAND", nin=""):
     body = {"phone_number": f"+2332{n}{stamp:06d}", "full_name": "E2E Applicant", "email": "", "password": "Str0ng!pass-e2e",
-            "role": role, "nin": "", "state_id": state, "lga_id": lga}
+            "role": role, "nin": nin, "state_id": state, "lga_id": lga}
     return call("POST", "/api/v1/auth/request-access", body, auth=False)[0]
 
 
-check(apply(1, region["id"], district["id"]) == 201, "an applicant registers with this country's areas")
+card = f"GHA {stamp:06d}123 1"  # written loosely; stored as GHA-<9 digits>-1
+check(apply(1, region["id"], district["id"], nin=card) == 201, "an applicant registers with this country's areas and its national ID")
 check(apply(2, region["id"], district["id"]) == 201, "a second applicant without a national ID registers too")
+check(apply(5, region["id"], district["id"], nin="12345678901") == 400, "a number in another country's format is refused")
 check(apply(3, other["id"], district["id"]) == 400, "a district under the wrong region is refused")
 check(apply(4, region["id"], district["id"], "TRADITIONAL_RULER") == 400, "no traditional-ruler applications where that hierarchy is not used")
 
@@ -80,6 +83,15 @@ check(status == 403, f"a seeded account with the public default password cannot 
 if os.environ.get("ADMIN_PHONE"):
     status, r = call("POST", "/api/v1/auth/login", {"phone_number": os.environ["ADMIN_PHONE"], "password": os.environ["ADMIN_PASSWORD"]}, auth=False)
     check(status == 200 and isinstance(r, dict) and r.get("token"), f"the administrator made with nsp-admin signs in (HTTP {status})")
+
+# Confirming a national ID with the register (outside production CI uses
+# the simulator: a number ending in 0 is not found).
+status, r = call("POST", "/api/v1/auth/verify-id", {"nin": f"GHA-{stamp:06d}456-1"})
+check(status == 200, f"a Ghana Card PIN is confirmed with the register (HTTP {status}: {str(r)[:200]})")
+status, r = call("POST", "/api/v1/auth/verify-id", {"nin": f"GHA-{stamp:06d}456-0"})
+check(status == 422, f"a number the register does not hold is not confirmed (HTTP {status})")
+status, r = call("POST", "/api/v1/auth/verify-id", {"nin": "12345678901"})
+check(status == 400, f"a number in the wrong format is refused before asking the register (HTTP {status})")
 
 uid = os.environ["E2E_USER_ID"]
 status, r = call("POST", "/api/v1/alerts", {"user_id": uid, "alert_type": "THEFT", "latitude": lat, "longitude": lon, "content": "Country e2e"})

@@ -22,6 +22,7 @@ import (
 	"national_security_platform/backend/core-api/internal/config"
 	"national_security_platform/backend/core-api/internal/db"
 	"national_security_platform/backend/core-api/internal/geo"
+	"national_security_platform/backend/core-api/internal/identity"
 	igrpc "national_security_platform/backend/core-api/internal/grpc"
 	"national_security_platform/backend/core-api/internal/middleware"
 	"national_security_platform/backend/core-api/internal/models"
@@ -392,9 +393,9 @@ func main() {
 
 		// Onboarding (authenticated/verified)
 		r.Post("/api/v1/auth/onboard", handleOnboard)
-		r.Post("/api/v1/auth/verify-nin", func(w http.ResponseWriter, r *http.Request) {
-			handleVerifyNIN(w, r, smsService)
-		})
+		verifyID := func(w http.ResponseWriter, r *http.Request) { handleVerifyID(w, r, smsService) }
+		r.Post("/api/v1/auth/verify-id", verifyID)
+		r.Post("/api/v1/auth/verify-nin", verifyID) // older apps
 		r.Post("/api/v1/auth/device-token", handleUpdateDeviceToken)
 		r.Post("/api/v1/auth/location", handleUpdateLocation)
 
@@ -665,9 +666,16 @@ func handleRequestAccess(w http.ResponseWriter, r *http.Request) {
 		respondJSON(w, http.StatusBadRequest, Response{Success: false, Message: "This deployment has no traditional-ruler role"})
 		return
 	}
-	nin := req.NIN
-	if geo.IdentityFor(deploymentCountry.ISO2) == nil {
-		nin = "" // no national ID check here: do not keep one
+	// The national ID number, if given, must be in the country's format; it
+	// is kept unconfirmed until the register confirms it (verify-id).
+	nin := ""
+	if scheme := identity.For(deploymentCountry.ISO2); scheme != nil && strings.TrimSpace(req.NIN) != "" {
+		n, err := scheme.Validate(req.NIN)
+		if err != nil {
+			respondJSON(w, http.StatusBadRequest, Response{Success: false, Message: err.Error()})
+			return
+		}
+		nin = n
 	}
 
 	user := &models.User{
@@ -980,61 +988,91 @@ func handleVerifyAlert(w http.ResponseWriter, r *http.Request) {
 	respondJSON(w, http.StatusOK, Response{Success: true, Message: "Alert integrity verified"})
 }
 
-func handleVerifyNIN(w http.ResponseWriter, r *http.Request, sms service.SMSService) {
+// handleVerifyID confirms the signed-in user's national ID number with the
+// register, through the deployment's verification service
+// (identity.VerifierFromEnv). The number must be in the country's format;
+// the name and phone sent for matching are the ones on the account, not
+// whatever the request says. Without a service (production with no
+// NSP_ID_VERIFY_URL) nobody is verified.
+func handleVerifyID(w http.ResponseWriter, r *http.Request, sms service.SMSService) {
 	var req VerifyNINRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		respondJSON(w, http.StatusBadRequest, Response{Success: false, Message: "Invalid request"})
 		return
 	}
+	scheme := identity.For(deploymentCountry.ISO2)
+	if scheme == nil {
+		respondJSON(w, http.StatusNotFound, Response{Success: false, Message: "This deployment has no national ID check"})
+		return
+	}
+	number, err := scheme.Validate(req.NIN)
+	if err != nil {
+		respondJSON(w, http.StatusBadRequest, Response{Success: false, Message: err.Error()})
+		return
+	}
+	verifier, err := identity.VerifierFromEnv(scheme)
+	if err != nil {
+		respondJSON(w, http.StatusServiceUnavailable, Response{Success: false, Message: "ID verification is not available on this deployment yet"})
+		return
+	}
 
 	tokenUserID, _ := r.Context().Value(middleware.UserIDKey).(string)
-	userID, _ := uuid.Parse(tokenUserID)
-
-	nimc := service.NewNIMCService()
-	data, err := nimc.VerifyNIN(r.Context(), req.NIN)
+	userID, err := uuid.Parse(tokenUserID)
 	if err != nil {
-		respondJSON(w, http.StatusInternalServerError, Response{Success: false, Message: "Identity provider error: " + err.Error()})
+		respondJSON(w, http.StatusUnauthorized, Response{Success: false, Message: "Unauthorized"})
+		return
+	}
+	user, err := db.GetUserByID(r.Context(), userID)
+	if err != nil {
+		respondJSON(w, http.StatusUnauthorized, Response{Success: false, Message: "Unauthorized"})
+		return
+	}
+	fullName := ""
+	if user.FullName != nil {
+		fullName = *user.FullName
+	}
+	result, err := verifier.Verify(r.Context(), identity.Request{
+		Country: scheme.Country, Scheme: scheme.Code, IDNumber: number,
+		FullName: fullName, PhoneNumber: user.PhoneNumber,
+	})
+	if err != nil {
+		log.Printf("identity verification failed for %s: %v", userID, err)
+		respondJSON(w, http.StatusBadGateway, Response{Success: false, Message: "The ID register could not be reached; try again later"})
 		return
 	}
 
 	status := "REJECTED"
-	if data.Verified {
+	if result.Matched {
 		status = "VERIFIED"
 	}
-
-	// Create Log
-	logRef, _ := nimc.LogIdentityVerification(r.Context(), userID.String(), status)
-	vLog := &models.IdentityVerificationLog{
+	db.CreateIdentityVerificationLog(r.Context(), &models.IdentityVerificationLog{
 		ID:                 uuid.New(),
 		UserID:             userID,
-		ProviderReference:  logRef,
+		ProviderReference:  result.Reference,
 		VerificationStatus: status,
-	}
-	db.CreateIdentityVerificationLog(r.Context(), vLog)
-
-	if !data.Verified {
-		respondJSON(w, http.StatusUnprocessableEntity, Response{Success: false, Message: "NIN verification failed: identity not found or data mismatch"})
+	})
+	if !result.Matched {
+		respondJSON(w, http.StatusUnprocessableEntity, Response{Success: false,
+			Message: fmt.Sprintf("%s not confirmed: the register has no matching record for your name", scheme.Code)})
 		return
 	}
-
-	// Update User
-	if err := db.UpdateUserIdentityStatus(r.Context(), userID, true, "NIMC", logRef); err != nil {
+	if err := db.SetVerifiedIdentity(r.Context(), userID, number, verifier.Name(), result.Reference); err != nil {
+		if errors.Is(err, db.ErrIdentityTaken) {
+			respondJSON(w, http.StatusConflict, Response{Success: false, Message: err.Error()})
+			return
+		}
 		respondJSON(w, http.StatusInternalServerError, Response{Success: false, Message: "Failed to update identity status"})
 		return
 	}
-
-	// Fetch user for phone number to send confirmation SMS
-	user, err := db.GetUserByID(r.Context(), userID)
-	if err == nil && sms != nil {
+	if sms != nil {
 		go func() {
-			smsMsg := "Trust Level Elevated: Your National Identity (NIN) has been successfully verified. You now have access to classified situational intelligence."
-			if err := sms.SendSMS(context.Background(), user.PhoneNumber, smsMsg); err != nil {
+			msg := fmt.Sprintf("Your %s has been verified. Your account's trust level has been raised.", scheme.Code)
+			if err := sms.SendSMS(context.Background(), user.PhoneNumber, msg); err != nil {
 				log.Printf("⚠️ Failed to send verification confirmation SMS: %v", err)
 			}
 		}()
 	}
-
-	respondJSON(w, http.StatusOK, Response{Success: true, Message: "Identity successfully verified via NIMC"})
+	respondJSON(w, http.StatusOK, Response{Success: true, Message: "Identity verified with " + verifier.Name()})
 }
 
 func handleUpdateDeviceToken(w http.ResponseWriter, r *http.Request) {

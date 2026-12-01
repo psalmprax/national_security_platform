@@ -201,9 +201,11 @@ class _RegisterScreenState extends State<RegisterScreen> {
           _buildInputField(
             controller: _ninController,
             label: '${_info!.idCode} (IDENTIFICATION)',
-            hint: _info!.idLength > 0 ? '${_info!.idLength} digits' : '',
+            hint: _info!.idHint,
             icon: Icons.badge_outlined,
-            keyboardType: TextInputType.number,
+            keyboardType: _info!.idNumeric
+                ? TextInputType.number
+                : TextInputType.visiblePassword,
           ),
           const SizedBox(height: 24),
         ],

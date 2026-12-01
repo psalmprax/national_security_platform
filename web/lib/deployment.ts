@@ -35,7 +35,17 @@ export interface Deployment {
     /** Whether the traditional-ruler role and its hierarchy are used here. */
     traditional_rulers: boolean;
     /** The national ID check offered at registration, if any (e.g. Nigeria's NIN). */
-    identity?: { code: string; label: string; length: number };
+    identity?: {
+        code: string;
+        label: string;
+        length: number;
+        authority?: string;
+        example?: string;
+        pattern?: string;
+        numeric?: boolean;
+        max_length?: number;
+        verifiable?: boolean;
+    };
     privacy: { law?: string; authority?: string; contact?: string };
 }
 

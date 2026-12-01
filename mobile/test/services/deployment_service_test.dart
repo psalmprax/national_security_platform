@@ -47,6 +47,25 @@ void main() {
     expect(ng.idLength, 11);
     expect(ng.traditionalRulers, isTrue);
 
+    expect(ng.idHint, '11 digits');
+    expect(ng.idNumeric, isTrue);
+
+    final ghCard = DeploymentInfo.fromJson({
+      ...ghana,
+      'identity': {
+        'code': 'Ghana Card PIN',
+        'label': 'Ghana Card Personal Identification Number',
+        'example': 'GHA-123456789-1',
+        'numeric': false,
+        'pattern': r'^[A-Z]{3}-\d{8,9}-\d$',
+        'max_length': 15,
+        'length': 0,
+      },
+    })!;
+    expect(ghCard.hasIdCheck, isTrue);
+    expect(ghCard.idHint, 'GHA-123456789-1');
+    expect(ghCard.idNumeric, isFalse);
+
     expect(DeploymentInfo.fromJson(null), isNull);
     expect(DeploymentInfo.fromJson({'country': 'x'}), isNull);
     final bare = DeploymentInfo.fromJson({

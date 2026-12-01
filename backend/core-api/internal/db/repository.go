@@ -1024,6 +1024,30 @@ func UpdateUserIdentityStatus(ctx context.Context, userID uuid.UUID, verified bo
 	return err
 }
 
+// ErrIdentityTaken means the national ID number is already on another
+// account.
+var ErrIdentityTaken = errors.New("this ID number is already registered to another account")
+
+// SetVerifiedIdentity records a national ID number confirmed by the
+// register as this user's: the number, who confirmed it and their
+// reference, and the trust it earns.
+func SetVerifiedIdentity(ctx context.Context, userID uuid.UUID, number, provider, providerRef string) error {
+	var other int
+	if err := Pool.QueryRow(ctx, `SELECT count(*) FROM users WHERE nin = $1 AND id <> $2`, number, userID).Scan(&other); err != nil {
+		return err
+	}
+	if other > 0 {
+		return ErrIdentityTaken
+	}
+	_, err := Pool.Exec(ctx, `
+		UPDATE users
+		SET nin = $1, nin_verified = TRUE, nin_verification_date = current_timestamp(),
+		    identity_provider = $2, identity_notes = $3,
+		    trust_score = LEAST(1.0, trust_score + 0.3), updated_at = current_timestamp()
+		WHERE id = $4`, number, provider, fmt.Sprintf("Verified via %s (Ref: %s)", provider, providerRef), userID)
+	return err
+}
+
 // CreateIdentityVerificationLog records a verification attempt in the audit trail
 func CreateIdentityVerificationLog(ctx context.Context, log *models.IdentityVerificationLog) error {
 	query := `

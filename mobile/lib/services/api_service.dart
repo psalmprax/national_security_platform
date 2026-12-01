@@ -208,7 +208,7 @@ class ApiService {
 
   Future<Map<String, dynamic>?> verifyNIN(String nin, String token) async {
     try {
-      final url = Uri.parse('$_baseUrl/api/v1/auth/verify-nin');
+      final url = Uri.parse('$_baseUrl/api/v1/auth/verify-id');
       final response = await http.post(
         url,
         headers: {

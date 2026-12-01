@@ -23,6 +23,12 @@ class DeploymentInfo {
   final String? idCode;
   final String? idLabel;
   final int idLength;
+
+  /// What a number looks like (e.g. "GHA-123456789-1"), whether it is
+  /// digits only, and the regular expression it matches once normalised.
+  final String? idExample;
+  final bool idNumeric;
+  final String? idPattern;
   final bool traditionalRulers;
 
   const DeploymentInfo({
@@ -37,6 +43,9 @@ class DeploymentInfo {
     this.idCode,
     this.idLabel,
     this.idLength = 0,
+    this.idExample,
+    this.idNumeric = true,
+    this.idPattern,
     this.traditionalRulers = false,
   });
 
@@ -62,11 +71,18 @@ class DeploymentInfo {
       idCode: text(id?['code']),
       idLabel: text(id?['label']),
       idLength: id?['length'] is int ? id!['length'] as int : 0,
+      idExample: text(id?['example']),
+      idNumeric: id?['numeric'] is bool ? id!['numeric'] as bool : true,
+      idPattern: text(id?['pattern']),
       traditionalRulers: d['traditional_rulers'] == true,
     );
   }
 
   bool get hasIdCheck => idCode != null;
+
+  /// The hint under the ID field.
+  String get idHint =>
+      idExample ?? (idLength > 0 ? '$idLength digits' : 'as on your card');
 
   /// e.g. "+233 …" for a phone field.
   String get phoneHint => callingCode != null ? '+$callingCode …' : '+…';

@@ -1,7 +1,11 @@
 package geo
 
 import (
+	"regexp"
+	"strconv"
+
 	"encoding/json"
+	"national_security_platform/backend/core-api/internal/identity"
 	"os"
 	"strings"
 )
@@ -56,11 +60,19 @@ type Privacy struct {
 	Contact   string `json:"contact,omitempty"`
 }
 
-// Identity describes a national ID check.
+// Identity describes a national ID check (internal/identity).
 type Identity struct {
-	Code   string `json:"code"`   // short name, e.g. NIN
-	Label  string `json:"label"`  // e.g. National Identification Number
-	Length int    `json:"length"` // digits, 0 if variable
+	Code      string `json:"code"`      // short name, e.g. NIN
+	Label     string `json:"label"`     // e.g. National Identification Number
+	Authority string `json:"authority"` // who issues and verifies it
+	Example   string `json:"example"`   // what a number looks like
+	Pattern   string `json:"pattern"`   // the normalised number matches this
+	Numeric   bool   `json:"numeric"`   // digits only
+	MaxLength int    `json:"max_length"`
+	Length    int    `json:"length"` // exact digits, 0 if not fixed (older apps)
+	// Verifiable says a verification service is configured, so a number
+	// can be confirmed against the register, not only checked for format.
+	Verifiable bool `json:"verifiable"`
 }
 
 // AreaSummary says how many areas of each level the deployment has loaded.
@@ -161,14 +173,25 @@ func PrivacyFor(iso2 string) Privacy {
 	return p
 }
 
-// IdentityFor is the national ID check this deployment can run. Only
-// Nigeria's NIN (through NIMC) is built; NSP_ID_CHECK=off turns it off.
+// IdentityFor is the national ID check this deployment offers, from the
+// country's scheme (internal/identity; NSP_ID_* settings describe one that
+// is not built in, NSP_ID_CHECK=off turns it off).
 func IdentityFor(iso2 string) *Identity {
-	if strings.EqualFold(os.Getenv("NSP_ID_CHECK"), "off") || strings.ToUpper(iso2) != "NG" {
+	s := identity.For(iso2)
+	if s == nil {
 		return nil
 	}
-	return &Identity{Code: "NIN", Label: "National Identification Number", Length: 11}
+	id := &Identity{Code: s.Code, Label: s.Label, Authority: s.Authority, Example: s.Example,
+		Pattern: s.Pattern(), Numeric: s.Numeric, MaxLength: s.MaxLength}
+	if m := fixedDigits.FindStringSubmatch(id.Pattern); m != nil {
+		id.Length, _ = strconv.Atoi(m[1])
+	}
+	_, err := identity.VerifierFromEnv(s)
+	id.Verifiable = err == nil
+	return id
 }
+
+var fixedDigits = regexp.MustCompile(`^\^\\d\{(\d+)\}\$$`)
 
 // TraditionalRulers reports whether the traditional-ruler role and its
 // hierarchy are used: NSP_TRADITIONAL_RULERS=on|off, on by default in

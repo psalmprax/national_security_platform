@@ -7,6 +7,7 @@ func TestCountryRulesForPrivacyIdentityAndRulers(t *testing.T) {
 	t.Setenv("NSP_PRIVACY_AUTHORITY", "")
 	t.Setenv("NSP_PRIVACY_CONTACT", "")
 	t.Setenv("NSP_ID_CHECK", "")
+	t.Setenv("NSP_ID_PATTERN", "")
 	t.Setenv("NSP_TRADITIONAL_RULERS", "")
 
 	if p := PrivacyFor("NG"); p.Law != "Nigeria Data Protection Act 2023" || p.Authority == "" {
@@ -24,8 +25,11 @@ func TestCountryRulesForPrivacyIdentityAndRulers(t *testing.T) {
 	if id := IdentityFor("NG"); id == nil || id.Code != "NIN" || id.Length != 11 {
 		t.Fatalf("Nigeria identity %+v", id)
 	}
-	if IdentityFor("GH") != nil {
-		t.Fatal("Ghana offered a NIN check")
+	if id := IdentityFor("GH"); id == nil || id.Code != "Ghana Card PIN" || id.Numeric || id.Length != 0 {
+		t.Fatalf("Ghana identity %+v", id)
+	}
+	if IdentityFor("FR") != nil {
+		t.Fatal("France offered an ID check nobody configured")
 	}
 	t.Setenv("NSP_ID_CHECK", "off")
 	if IdentityFor("NG") != nil {
