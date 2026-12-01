@@ -100,3 +100,18 @@ func TestGrantableAllowsOperationalButNotAdministrative(t *testing.T) {
 		}
 	}
 }
+
+func TestHasAnyWorkspaceFollowsGrantsNotRoleNames(t *testing.T) {
+	ctx := context.Background()
+	// Built-in reporting roles have no workspace (cache falls back to defaults without a DB).
+	for _, role := range []string{"CITIZEN", "TRADITIONAL_RULER", "GOVT_OFFICIAL", "NO_SUCH_ROLE"} {
+		if HasAnyWorkspace(ctx, role) {
+			t.Errorf("%s should not open the dashboard", role)
+		}
+	}
+	for _, role := range []string{"ADMIN", "TACTICAL_COMMAND", "AGENCY_OFFICER", "SECURITY_OFFICER"} {
+		if !HasAnyWorkspace(ctx, role) {
+			t.Errorf("%s should open the dashboard", role)
+		}
+	}
+}

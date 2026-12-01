@@ -15,6 +15,7 @@ import (
 	"log"
 	"regexp"
 	"sort"
+	"strings"
 	"sync"
 	"time"
 
@@ -140,6 +141,20 @@ func ValidatePermissions(perms []string) ([]string, error) {
 	}
 	sort.Strings(out)
 	return out, nil
+}
+
+// HasAnyWorkspace reports whether role can open at least one dashboard
+// workspace (any view.* permission). ADMIN always can.
+func HasAnyWorkspace(ctx context.Context, role string) bool {
+	if role == AdminRole {
+		return true
+	}
+	for p := range PermissionSet(ctx, role) {
+		if strings.HasPrefix(p, "view.") {
+			return true
+		}
+	}
+	return false
 }
 
 // AdministrativeGroup is the catalogue group whose permissions control access

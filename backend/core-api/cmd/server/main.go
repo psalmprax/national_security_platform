@@ -587,18 +587,11 @@ func handleDashboardLogin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	allowedRoles := map[string]bool{
-		"ADMIN":             true,
-		"SYSTEM_ADMIN":      true,
-		"SECURITY_OFFICER":  true,
-		"CYBER_ANALYST":     true,
-		"STRATEGIC_PLANNER": true,
-		"TACTICAL_COMMAND":  true,
-		"AGENCY_OFFICER":    true,
-	}
-
-	if !allowedRoles[user.Role] {
-		respondJSON(w, http.StatusForbidden, Response{Success: false, Message: "Access Denied: Insufficient permissions"})
+	// Any role that can open at least one workspace may use the dashboard,
+	// including custom roles created in Access control. Reporting-only roles
+	// (citizens, traditional rulers, officials) use the mobile app.
+	if !rbac.HasAnyWorkspace(r.Context(), user.Role) {
+		respondJSON(w, http.StatusForbidden, Response{Success: false, Message: "This account has no dashboard access. Use the mobile app to report incidents."})
 		return
 	}
 
