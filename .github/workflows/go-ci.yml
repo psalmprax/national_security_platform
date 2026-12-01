@@ -205,7 +205,8 @@ jobs:
                  NSP_EXCHANGE_KEY="$GH_EXCHANGE_KEY" NSP_UNIFIEDPUSH_HOSTS=http://127.0.0.1 PORT=8081 GRPC_PORT=50062
           unset NATS_AUTH_URL NATS_SYS_URL NATS_CALLOUT_SEED
           /tmp/core-api > core-api-gh.log 2>&1 &
-          for i in $(seq 1 60); do curl -sf http://localhost:8081/health >/dev/null && break; sleep 1; done
+          for i in $(seq 1 90); do curl -sf http://localhost:8081/health >/dev/null && break; sleep 1; done
+          curl -sf http://localhost:8081/health >/dev/null || { echo "::error::Ghana's core-api is not healthy"; tail -40 core-api-gh.log; exit 1; }
           grep -m1 'Serving Ghana' core-api-gh.log || true
           API=http://localhost:8081 E2E_USER_ID="$GH_USER_ID" COUNTRY=GH INSIDE=5.56,-0.20 CAPITAL_REGION=Accra \
             PARTNER_API=http://localhost:8080 PARTNER_USER_ID="$NG_USER_ID" \

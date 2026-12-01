@@ -53,3 +53,13 @@ flutter {
 dependencies {
     coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.4")
 }
+
+// UnifiedPush's connector brings Tink built for servers; secure storage
+// brings Tink built for Android. Both carry the same classes, so the app
+// keeps one: the Android build, at the connector's version.
+configurations.all {
+    resolutionStrategy.dependencySubstitution {
+        substitute(module("com.google.crypto.tink:tink"))
+            .using(module("com.google.crypto.tink:tink-android:1.18.0"))
+    }
+}

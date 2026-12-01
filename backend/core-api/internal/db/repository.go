@@ -340,7 +340,9 @@ func GetRecentAlerts(ctx context.Context, limit int, clearanceLevel string) ([]m
 				),
 				'Unknown'
 			) as state_name
-		FROM alerts a
+		-- The newest first, then their place names: looked up for these rows
+		-- only, not for every incident ever stored.
+		FROM (SELECT * FROM alerts ORDER BY created_at DESC LIMIT $1) a
 		LEFT JOIN LATERAL (
 			SELECT l.name, l.state_id FROM lgas l
 			WHERE l.country = $2 AND NOT l.retired AND ST_Contains(l.area_geom, a.location)
