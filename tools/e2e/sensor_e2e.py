@@ -72,7 +72,8 @@ check(status == 200 and abs(t["unix"] - time.time()) < 60, "server time is avail
 
 sensor_id = f"e2e-pb-{int(time.time()) % 100000}"
 status, reg = call("POST", "/api/v1/sensors", {"id": sensor_id, "device_class": "panic_button", "name": "E2E panic button", "latitude": 6.6018, "longitude": 3.3515})
-check(status == 201 and len(reg.get("secret", "")) == 64 and reg["sensor"]["tenant"] == "ng", f"sensor {sensor_id} registered with a one-time secret")
+check(status == 201 and isinstance(reg, dict) and len(reg.get("secret", "")) == 64 and reg["sensor"]["tenant"] == "ng",
+      f"sensor {sensor_id} registered with a one-time secret (HTTP {status}: {str(reg)[:300]})")
 status, _ = call("POST", "/api/v1/sensors", {"id": sensor_id + "x", "tenant": "gh", "device_class": "panic_button", "name": "Wrong tenant"})
 check(status == 400, "a sensor for another tenant is refused")
 

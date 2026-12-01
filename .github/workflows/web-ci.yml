@@ -59,7 +59,8 @@ jobs:
 
   e2e-tests:
     timeout-minutes: 60
-    runs-on: ubuntu-latest
+    # Playwright's browsers are not built for the newest runner image yet.
+    runs-on: ubuntu-24.04
     needs: build-and-test
     steps:
     - uses: actions/checkout@v4
