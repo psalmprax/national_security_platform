@@ -89,3 +89,26 @@ func TestDescribeUsesTheImportedOutlineWhenThereIsOne(t *testing.T) {
 		t.Fatalf("imported: %+v", d)
 	}
 }
+
+func TestMergePolygons(t *testing.T) {
+	got, err := MergePolygons([]Feature{
+		{Geometry: json.RawMessage(`{"type":"Polygon","coordinates":[[[0,0],[1,0],[1,1],[0,0]]]}`)},
+		{Geometry: json.RawMessage(`{"type":"MultiPolygon","coordinates":[[[[2,0],[3,0],[3,1],[2,0]]],[[[4,0],[5,0],[5,1],[4,0]]]]}`)},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var g struct {
+		Type        string          `json:"type"`
+		Coordinates [][][][]float64 `json:"coordinates"`
+	}
+	if err := json.Unmarshal(got, &g); err != nil || g.Type != "MultiPolygon" || len(g.Coordinates) != 3 {
+		t.Fatalf("merged %s (%v)", got, err)
+	}
+	if b, _ := BoundsOf(got); b != [4]float64{0, 0, 5, 1} {
+		t.Fatalf("bounds %v", b)
+	}
+	if _, err := MergePolygons([]Feature{{Geometry: json.RawMessage(`{"type":"Point","coordinates":[0,0]}`)}}); err == nil {
+		t.Fatal("merged a point")
+	}
+}

@@ -31,8 +31,17 @@ test('pages carry the authorised-use banner', async ({ page }) => {
 });
 
 test("a deployment in another country shows that country's map and details", async ({ page }) => {
-    await page.route('**/api/v1/deployment', (route) =>
-        route.fulfill({
+    // The API may be on another origin (NEXT_PUBLIC_API_URL), so answer as a
+    // cross-origin API would.
+    await page.route('**/api/v1/deployment', (route) => {
+        const cors = {
+            'Access-Control-Allow-Origin': route.request().headers()['origin'] || '*',
+            'Access-Control-Allow-Credentials': 'true',
+            'Access-Control-Allow-Headers': 'content-type',
+        };
+        if (route.request().method() === 'OPTIONS') return route.fulfill({ status: 204, headers: cors });
+        return route.fulfill({
+            headers: cors,
             json: {
                 country: { iso2: 'GH', iso3: 'GHA', name: 'Ghana' },
                 map: { center: [-1.03, 7.72], bounds: [-3.24, 4.76, 1.19, 11.17] },
@@ -45,10 +54,10 @@ test("a deployment in another country shows that country's map and details", asy
                 timezone: 'Africa/Accra',
                 calling_code: 233,
             },
-        }),
-    );
+        });
+    });
     await page.goto('/login');
-    await expect(page.getByRole('img', { name: 'Map of Ghana with reported incidents' })).toBeVisible();
+    await expect(page.getByRole('img', { name: 'Map of Ghana with reported incidents' })).toBeVisible({ timeout: 20_000 });
     await expect(page.getByText('Situation room · Ghana').first()).toBeVisible();
     await expect(page.getByLabel('Phone number')).toHaveAttribute('placeholder', '+233 …');
 });

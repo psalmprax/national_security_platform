@@ -108,25 +108,44 @@ type ImportResult struct {
 	Added, Updated, Retired, Unplaced int
 }
 
-// SetOutline stores the country's own outline (the union of the features).
+// SetOutline stores the country's own outline: all the features' polygons
+// together as one multipolygon.
 func (s Store) SetOutline(ctx context.Context, country, source string, features []Feature) error {
-	return pgx.BeginTxFunc(ctx, s.Pool, pgx.TxOptions{}, func(tx pgx.Tx) error {
-		if _, err := tx.Exec(ctx, `DELETE FROM geo_outlines WHERE country = $1`, country); err != nil {
-			return err
+	outline, err := MergePolygons(features)
+	if err != nil {
+		return err
+	}
+	_, err = s.Pool.Exec(ctx, `UPSERT INTO geo_outlines (country, outline, source, updated_at) VALUES ($1, `+fmt.Sprintf(asArea, "$2")+`, $3, now())`,
+		country, string(outline), source)
+	return err
+}
+
+// MergePolygons joins the features' polygons into one MultiPolygon.
+func MergePolygons(features []Feature) (json.RawMessage, error) {
+	var all []json.RawMessage
+	for i, f := range features {
+		var g struct {
+			Type        string          `json:"type"`
+			Coordinates json.RawMessage `json:"coordinates"`
 		}
-		for i, f := range features {
-			var err error
-			if i == 0 {
-				_, err = tx.Exec(ctx, `INSERT INTO geo_outlines (country, outline, source) VALUES ($1, `+fmt.Sprintf(asArea, "$2")+`, $3)`, country, string(f.Geometry), source)
-			} else {
-				_, err = tx.Exec(ctx, `UPDATE geo_outlines SET outline = ST_Union(outline, `+fmt.Sprintf(asArea, "$2")+`) WHERE country = $1`, country, string(f.Geometry))
-			}
-			if err != nil {
-				return fmt.Errorf("outline part %d: %w", i+1, err)
-			}
+		if err := json.Unmarshal(f.Geometry, &g); err != nil {
+			return nil, fmt.Errorf("feature %d: %w", i+1, err)
 		}
-		return nil
-	})
+		switch g.Type {
+		case "Polygon":
+			all = append(all, g.Coordinates)
+		case "MultiPolygon":
+			var polys []json.RawMessage
+			if err := json.Unmarshal(g.Coordinates, &polys); err != nil {
+				return nil, fmt.Errorf("feature %d: %w", i+1, err)
+			}
+			all = append(all, polys...)
+		}
+	}
+	if len(all) == 0 {
+		return nil, fmt.Errorf("no polygons in the outline")
+	}
+	return json.Marshal(map[string]any{"type": "MultiPolygon", "coordinates": all})
 }
 
 // codesFor gives each feature a code unique within the import: the file's
