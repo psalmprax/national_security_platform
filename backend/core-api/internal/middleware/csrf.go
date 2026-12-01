@@ -4,6 +4,7 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"net/http"
+	"strings"
 )
 
 // CSRFMiddleware implements a simple double-submit cookie pattern
@@ -30,7 +31,16 @@ func CSRFMiddleware(next http.Handler) http.Handler {
 			return
 		}
 
-		// 2. Extract tokens
+		// 2b. Requests that carry their session in an Authorization header
+		// (the mobile app, devices, scripts) cannot be forged by another site:
+		// a browser only attaches cookies on its own, never this header. The
+		// double-submit check is for cookie sessions (the dashboard).
+		if strings.HasPrefix(r.Header.Get("Authorization"), "Bearer ") {
+			next.ServeHTTP(w, r)
+			return
+		}
+
+		// 3. Extract tokens
 		cookie, err := r.Cookie("csrf_token")
 		if err != nil {
 			http.Error(w, "CSRF token missing in cookie", http.StatusForbidden)

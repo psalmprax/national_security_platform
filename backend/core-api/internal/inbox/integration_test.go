@@ -176,9 +176,10 @@ func TestInboxMessagesForMissionsAndReports(t *testing.T) {
 	}
 
 	// Sensor problems go to sensor managers (system administrators).
-	mustExec(t, `INSERT INTO rbac_roles (name, description, is_system) VALUES ('SYSTEM_ADMIN', '', true) ON CONFLICT DO NOTHING`)
-	mustExec(t, `INSERT INTO rbac_role_permissions (role_name, permission) VALUES ('SYSTEM_ADMIN', 'sensors.manage') ON CONFLICT DO NOTHING`)
-	admin := newUser(t, "SYSTEM_ADMIN")
+	// A role of its own, so the built-in roles core-api seeds stay untouched.
+	mustExec(t, `INSERT INTO rbac_roles (name, description) VALUES ('IT_SENSOR_KEEPER', 'test') ON CONFLICT DO NOTHING`)
+	mustExec(t, `INSERT INTO rbac_role_permissions (role_name, permission) VALUES ('IT_SENSOR_KEEPER', 'sensors.manage') ON CONFLICT DO NOTHING`)
+	admin := newUser(t, "IT_SENSOR_KEEPER")
 	mustExec(t, `UPDATE users SET status = 'ACTIVE' WHERE id = $1`, admin)
 	n.SensorProblems(ctx, []SensorProblem{{SensorID: "kogi-wl-001", Name: "Niger at Lokoja", Reason: "battery", Battery: 12}})
 	adminMsgs, _ := n.List(ctx, admin, 5, false)

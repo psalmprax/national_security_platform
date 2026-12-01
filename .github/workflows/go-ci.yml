@@ -8,7 +8,6 @@ on:
       - 'infra/nats/**'
       - 'tools/sensor-sim/**'
       - 'tools/e2e/**'
-      - 'tools/e2e/**'
       - '.github/workflows/go-ci.yml'
   pull_request:
     branches: [ main ]
