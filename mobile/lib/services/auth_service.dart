@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'api_service.dart';
@@ -158,8 +158,9 @@ class AuthService extends ChangeNotifier {
 
   /// Send silent duress alert to backend
   Future<void> _sendDuressAlert() async {
-    if (kIsWeb)
+    if (kIsWeb) {
       return; // Silent alerts might not work or are less relevant on web mock
+    }
     try {
       // TODO: Implement actual backend call
       // await _apiService.sendDuressAlert(_userId!);
@@ -205,9 +206,9 @@ class AuthService extends ChangeNotifier {
     if (_userId == null || _token == null) return false;
 
     // Simulate Hardware Identity Generation (PKI)
-    final hwid = 'HWID-' + Random().nextInt(1000000).toString();
-    final publicKey = 'PUB-' + Random().nextInt(1000000).toString();
-    final signature = 'SIG-' + Random().nextInt(1000000).toString();
+    final hwid = 'HWID-${Random().nextInt(1000000)}';
+    final publicKey = 'PUB-${Random().nextInt(1000000)}';
+    final signature = 'SIG-${Random().nextInt(1000000)}';
 
     final success = await _apiService.onboard(
         _userId!, hwid, publicKey, signature, _token!);

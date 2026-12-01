@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 /// NDPR Compliance Consent Screen
@@ -201,7 +201,7 @@ class _ConsentScreenState extends State<ConsentScreen> {
               ExpansionTile(
                 leading:
                     Icon(Icons.storage_outlined, color: Colors.grey.shade600),
-                title: Text('Data Retention Policy'),
+                title: const Text('Data Retention Policy'),
                 children: [
                   Padding(
                     padding: const EdgeInsets.all(16),
@@ -287,7 +287,7 @@ class _ConsentScreenState extends State<ConsentScreen> {
           Switch(
             value: value,
             onChanged: onChanged,
-            activeColor: Colors.green.shade700,
+            activeThumbColor: Colors.green.shade700,
           ),
           const SizedBox(width: 12),
           Expanded(

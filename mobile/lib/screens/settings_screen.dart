@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 import '../services/settings_service.dart';
 import '../services/auth_service.dart';
@@ -67,7 +67,8 @@ class SettingsScreen extends StatelessWidget {
       padding: const EdgeInsets.only(bottom: 16.0),
       child: Row(
         children: [
-          Icon(icon, size: 16, color: const Color(0xFF00FF95).withOpacity(0.5)),
+          Icon(icon,
+              size: 16, color: const Color(0xFF00FF95).withValues(alpha: 0.5)),
           const SizedBox(width: 12),
           Text(
             title,
@@ -93,7 +94,7 @@ class SettingsScreen extends StatelessWidget {
           Switch(
             value: settings.acousticDetectionEnabled,
             onChanged: (val) => settings.setAcousticDetection(val),
-            activeColor: const Color(0xFF00FF95),
+            activeThumbColor: const Color(0xFF00FF95),
           ),
         ),
         if (settings.acousticDetectionEnabled) ...[
@@ -105,7 +106,7 @@ class SettingsScreen extends StatelessWidget {
               value: settings.acousticSensitivity,
               onChanged: (val) => settings.setAcousticSensitivity(val),
               activeColor: const Color(0xFF00FF95),
-              inactiveColor: Colors.white.withOpacity(0.1),
+              inactiveColor: Colors.white.withValues(alpha: 0.1),
             ),
           ),
         ],
@@ -113,14 +114,15 @@ class SettingsScreen extends StatelessWidget {
         Container(
           padding: const EdgeInsets.all(12),
           decoration: BoxDecoration(
-            color: const Color(0xFF00FF95).withOpacity(0.05),
+            color: const Color(0xFF00FF95).withValues(alpha: 0.05),
             borderRadius: BorderRadius.circular(12),
-            border: Border.all(color: const Color(0xFF00FF95).withOpacity(0.1)),
+            border: Border.all(
+                color: const Color(0xFF00FF95).withValues(alpha: 0.1)),
           ),
           child: const Row(
             children: [
               Icon(Icons.info_outline, size: 14, color: Color(0xFF00FF95)),
-              const SizedBox(width: 12),
+              SizedBox(width: 12),
               Expanded(
                 child: Text(
                   'Privacy: Audio is processed entirely on-device and never transmitted raw.',
@@ -164,13 +166,13 @@ class SettingsScreen extends StatelessWidget {
           padding: const EdgeInsets.all(16),
           decoration: BoxDecoration(
             color: auth.ninVerified
-                ? const Color(0xFF00FF95).withOpacity(0.05)
-                : Colors.redAccent.withOpacity(0.05),
+                ? const Color(0xFF00FF95).withValues(alpha: 0.05)
+                : Colors.redAccent.withValues(alpha: 0.05),
             borderRadius: BorderRadius.circular(16),
             border: Border.all(
               color: auth.ninVerified
-                  ? const Color(0xFF00FF95).withOpacity(0.1)
-                  : Colors.redAccent.withOpacity(0.1),
+                  ? const Color(0xFF00FF95).withValues(alpha: 0.1)
+                  : Colors.redAccent.withValues(alpha: 0.1),
             ),
           ),
           child: Row(
@@ -207,7 +209,8 @@ class SettingsScreen extends StatelessWidget {
                           ? 'Your NIMC trust level is elevated. Reports carry higher weight.'
                           : 'Verify your NIN to increase report trust and system permissions.',
                       style: TextStyle(
-                          color: Colors.white.withOpacity(0.4), fontSize: 10),
+                          color: Colors.white.withValues(alpha: 0.4),
+                          fontSize: 10),
                     ),
                   ],
                 ),
@@ -326,7 +329,7 @@ class SettingsScreen extends StatelessWidget {
           Switch(
             value: settings.personalizedAlerts,
             onChanged: (val) => settings.setPersonalizedAlerts(val),
-            activeColor: const Color(0xFF00FF95),
+            activeThumbColor: const Color(0xFF00FF95),
           ),
         ),
         _buildSettingTile(
@@ -336,7 +339,7 @@ class SettingsScreen extends StatelessWidget {
           Switch(
             value: settings.shareUsageData,
             onChanged: (val) => settings.setShareUsageData(val),
-            activeColor: const Color(0xFF00FF95),
+            activeThumbColor: const Color(0xFF00FF95),
           ),
         ),
       ],
@@ -394,7 +397,7 @@ class SettingsScreen extends StatelessWidget {
                 Text(
                   subtitle,
                   style: TextStyle(
-                      color: Colors.white.withOpacity(0.3), fontSize: 10),
+                      color: Colors.white.withValues(alpha: 0.3), fontSize: 10),
                 ),
               ],
             ),
@@ -411,7 +414,8 @@ class SettingsScreen extends StatelessWidget {
       children: [
         Text(
           label,
-          style: TextStyle(color: Colors.white.withOpacity(0.5), fontSize: 11),
+          style: TextStyle(
+              color: Colors.white.withValues(alpha: 0.5), fontSize: 11),
         ),
         control,
       ],
@@ -434,9 +438,7 @@ class SettingsScreen extends StatelessWidget {
           Text(
             'SECURE COMMAND LINK ACTIVE',
             style: TextStyle(
-                color: const Color(0x3300FF95),
-                fontSize: 8,
-                fontFamily: 'monospace'),
+                color: Color(0x3300FF95), fontSize: 8, fontFamily: 'monospace'),
           ),
         ],
       ),

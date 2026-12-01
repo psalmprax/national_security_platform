@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 import '../services/auth_service.dart';
 
@@ -127,7 +127,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
         Text(
           'IDENTITY VERIFICATION REQUIRED FOR COMMAND ACCESS',
           style: TextStyle(
-            color: Colors.white.withOpacity(0.3),
+            color: Colors.white.withValues(alpha: 0.3),
             fontSize: 10,
             fontWeight: FontWeight.bold,
             letterSpacing: 1.0,
@@ -250,7 +250,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
         Text(
           label,
           style: TextStyle(
-            color: Colors.white.withOpacity(0.4),
+            color: Colors.white.withValues(alpha: 0.4),
             fontSize: 10,
             fontWeight: FontWeight.bold,
             letterSpacing: 1.5,
@@ -266,12 +266,13 @@ class _RegisterScreenState extends State<RegisterScreen> {
           decoration: InputDecoration(
             prefixIcon: Icon(icon, color: const Color(0xFF00FF95), size: 20),
             hintText: hint,
-            hintStyle: TextStyle(color: Colors.white.withOpacity(0.1)),
+            hintStyle: TextStyle(color: Colors.white.withValues(alpha: 0.1)),
             filled: true,
-            fillColor: Colors.white.withOpacity(0.03),
+            fillColor: Colors.white.withValues(alpha: 0.03),
             enabledBorder: OutlineInputBorder(
               borderRadius: BorderRadius.circular(12),
-              borderSide: BorderSide(color: Colors.white.withOpacity(0.1)),
+              borderSide:
+                  BorderSide(color: Colors.white.withValues(alpha: 0.1)),
             ),
             focusedBorder: OutlineInputBorder(
               borderRadius: BorderRadius.circular(12),
@@ -359,7 +360,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
         Text(
           label,
           style: TextStyle(
-            color: Colors.white.withOpacity(0.4),
+            color: Colors.white.withValues(alpha: 0.4),
             fontSize: 10,
             fontWeight: FontWeight.bold,
             letterSpacing: 1.5,
@@ -369,9 +370,9 @@ class _RegisterScreenState extends State<RegisterScreen> {
         Container(
           padding: const EdgeInsets.symmetric(horizontal: 12),
           decoration: BoxDecoration(
-            color: Colors.white.withOpacity(0.03),
+            color: Colors.white.withValues(alpha: 0.03),
             borderRadius: BorderRadius.circular(12),
-            border: Border.all(color: Colors.white.withOpacity(0.1)),
+            border: Border.all(color: Colors.white.withValues(alpha: 0.1)),
           ),
           child: DropdownButtonHideUnderline(
             child: DropdownButton<String>(
@@ -379,7 +380,8 @@ class _RegisterScreenState extends State<RegisterScreen> {
               hint: hint != null
                   ? Text(hint,
                       style: TextStyle(
-                          color: Colors.white.withOpacity(0.1), fontSize: 13))
+                          color: Colors.white.withValues(alpha: 0.1),
+                          fontSize: 13))
                   : null,
               isExpanded: true,
               dropdownColor: const Color(0xFF0A0A0A),
@@ -465,7 +467,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
             'YOUR IDENTITY IS BEING VERIFIED.\nACCESS WILL BE GRANTED UPON APPROVAL.',
             textAlign: TextAlign.center,
             style: TextStyle(
-                color: Colors.white.withOpacity(0.5),
+                color: Colors.white.withValues(alpha: 0.5),
                 fontSize: 12,
                 height: 1.5),
           ),

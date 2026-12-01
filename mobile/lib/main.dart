@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 import 'screens/panic_screen.dart';
 import 'screens/login_screen.dart';
@@ -76,7 +76,6 @@ class CommunityAlertApp extends StatelessWidget {
       scaffoldBackgroundColor: const Color(0xFF050505),
       colorScheme: const ColorScheme.dark(
         primary: Color(0xFF00FF95),
-        background: Color(0xFF050505),
         surface: Color(0xFF0A0A0A),
         error: Color(0xFFFF003C),
       ),

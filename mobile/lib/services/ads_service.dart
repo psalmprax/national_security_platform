@@ -1,5 +1,5 @@
 import 'dart:io';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:google_mobile_ads/google_mobile_ads.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'subscription_service.dart';
@@ -239,22 +239,24 @@ class AdService {
 class AdBannerWidget extends StatelessWidget {
   final AdService _adService = AdService();
 
+  AdBannerWidget({super.key});
+
   @override
   Widget build(BuildContext context) {
     if (!_adService.isAdsEnabled) {
-      return SizedBox.shrink(); // No ad for premium users
+      return const SizedBox.shrink(); // No ad for premium users
     }
 
     final bannerAd = _adService.getBannerAd();
     if (bannerAd == null) {
-      return SizedBox.shrink();
+      return const SizedBox.shrink();
     }
 
     return Container(
       alignment: Alignment.center,
-      child: AdWidget(ad: bannerAd),
       width: bannerAd.size.width.toDouble(),
       height: bannerAd.size.height.toDouble(),
+      child: AdWidget(ad: bannerAd),
     );
   }
 }

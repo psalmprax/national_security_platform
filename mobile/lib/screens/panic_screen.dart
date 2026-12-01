@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 import 'package:location/location.dart';
 import 'package:uuid/uuid.dart';
@@ -169,7 +169,7 @@ class _PanicScreenState extends State<PanicScreen> {
           Text(
             'SELECT INCIDENT TYPE FOR IMMEDIATE DISPATCH',
             style: TextStyle(
-              color: Colors.white.withOpacity(0.3),
+              color: Colors.white.withValues(alpha: 0.3),
               fontSize: 10,
               fontWeight: FontWeight.bold,
               letterSpacing: 1.0,
@@ -234,7 +234,7 @@ class _PanicScreenState extends State<PanicScreen> {
           borderRadius: BorderRadius.circular(16),
           boxShadow: [
             BoxShadow(
-              color: const Color(0xFFFF003C).withOpacity(0.5),
+              color: const Color(0xFFFF003C).withValues(alpha: 0.5),
               blurRadius: 20,
               spreadRadius: 2,
             ),
@@ -337,10 +337,10 @@ class _PanicScreenState extends State<PanicScreen> {
       child: AnimatedContainer(
         duration: const Duration(milliseconds: 200),
         decoration: BoxDecoration(
-          color: isActive ? color : color.withOpacity(0.1),
+          color: isActive ? color : color.withValues(alpha: 0.1),
           borderRadius: BorderRadius.circular(24),
           border: Border.all(
-            color: isActive ? Colors.white : color.withOpacity(0.5),
+            color: isActive ? Colors.white : color.withValues(alpha: 0.5),
             width: isActive ? 4 : 2,
           ),
           boxShadow: isActive
@@ -372,13 +372,13 @@ class _PanicScreenState extends State<PanicScreen> {
     return Container(
       width: double.infinity,
       padding: const EdgeInsets.all(24.0),
-      color: Colors.white.withOpacity(0.02),
+      color: Colors.white.withValues(alpha: 0.02),
       child: Column(
         children: [
           Text(
             'LOGGED IN AS: ${auth.role ?? 'TACTICAL_OPERATOR'}',
             style: TextStyle(
-              color: Colors.white.withOpacity(0.4),
+              color: Colors.white.withValues(alpha: 0.4),
               fontSize: 9,
               fontWeight: FontWeight.bold,
               letterSpacing: 1.5,
