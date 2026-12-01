@@ -115,7 +115,7 @@ Version 1 has rules for panic buttons, wearables, gunshot detectors, gas and rad
 
 ### Connection
 
-- Production: MQTT 3.1.1 over TLS on port 8883 to the deployment's NATS server, which has MQTT built in. Port 1883 without TLS is for local development only.
+- Production: MQTT 3.1.1 over TLS on port 8883 to the deployment's NATS server, which has MQTT built in (`infra/nats/mqtt-tls.conf`; Kubernetes exposes it through the `nats-mqtt` load balancer with a cert-manager certificate). Port 1883 without TLS (`mqtt-dev.conf`) is for local development only.
 - Every client has its own login. NATS asks core-api about each connection (auth callout), and core-api answers with permissions for that client's own topics only, valid for a limited time:
 
 | Client | Username | Password | May publish | May subscribe | Login lasts |
@@ -123,7 +123,8 @@ Version 1 has rules for panic buttons, wearables, gunshot detectors, gas and rad
 | Sensor | its sensor ID | `v1:<unix seconds>:<hex HMAC-SHA256 of "mqtt-connect:{tenant}:{sensorId}:<unix seconds>" under the secret>`, made fresh for each connect and valid for 5 minutes | its own `events`, `telemetry`, `status` | its own `config` | 24 hours |
 | App user | `user:<user ID>` | their session token | their own `presence` | their own `inbox` | until the token expires |
 
-- The secret never leaves the device. A disabled sensor, a suspended user or an expired token is refused at the next connect.
+- The secret never leaves the device. A disabled sensor, a suspended user or an expired token is refused at the next connect, and an open connection is dropped at once when a sensor is disabled or given a new secret, or a user's access is withdrawn (core-api asks NATS to disconnect it through the system account).
+- Devices without a reliable clock get the time from `GET /api/v1/time` (no sign-in) before connecting, and from the topic `nsp/v1/{tenant}/time` (every 30 s) once connected.
 - Platform services sign in as `core` and the login service as `auth` (`infra/nats/nats.conf`); neither goes through the callout.
 - The callout's signing key comes from `go run ./cmd/nats-callout-key` (public half in `NATS_CALLOUT_ISSUER` for NATS, seed in `NATS_CALLOUT_SEED` for core-api). The development key in `docker-compose.yml` is public, so core-api refuses it when `ENV=production`.
 
@@ -175,7 +176,7 @@ The platform rejects a message, and removes it from the queue, when any of these
 - the sensor is not registered, is not `ACTIVE`, or belongs to another tenant
 - the signature does not verify
 - `sid` or `ten` differ from the topic
-- `ts` is more than 5 minutes from server time (`events` and `telemetry`)
+- `ts` is more than 5 minutes ahead of server time, or older than 24 hours (`events`) or 5 minutes (`telemetry`). Sensors out of coverage may store events and send them later; such incidents say how late they arrived
 - `eid` was already received (replay)
 - the envelope is over 16 KB
 
@@ -205,7 +206,13 @@ Sensor incidents have no reporting user, carry location source `SENSOR`, and are
 ## How it runs
 
 - NATS turns each MQTT publish into a NATS message. The `SENSORS` JetStream stream keeps `events`, `telemetry` and `status` messages (work queue, 24 h) until core-api has handled them, so nothing is lost while core-api restarts.
-- All core-api replicas share one durable consumer, so each message is handled once. A message is acknowledged once stored, removed if it can never be accepted, and retried after 2 s if the database is unavailable.
+- Events have their own durable consumer (16 messages at once), apart from telemetry and status (4 at once), so routine traffic never queues in front of a panic press. CI floods 3,000 telemetry messages and checks panic presses stay within the 2-second budget (p95 under 1 s so far).
+- All core-api replicas share each consumer, so a message is handled once. A message is acknowledged once stored, removed if it can never be accepted, and retried after 2 s if the database is unavailable.
+- Each stored event keeps the signed message exactly as received and which secret signed it. Old secrets are kept when a new one is issued, so `GET /api/v1/sensors/{id}/events/{eventId}/proof` can re-verify any detection later.
+- Sensor incidents go to the intelligence service for analysis, like reports from people, and to the agencies that respond to their type.
+- Counts from every replica are added up in the database (the dashboard shows the last 24 hours); Prometheus metrics are on `/metrics` (`nsp_sensor_*`, `nsp_broker_*`, `nsp_inbox_*`, `nsp_push_*`).
+- Sensors that go offline, fall silent for 30 minutes or drop below 20% battery are reported once to everyone who manages sensors, until they recover.
+- Retention: events that opened or joined an incident 10 years, other events 90 days, inbox messages 180 days, counts 30 days.
 - Each event is stored and judged in one serializable transaction. When two nearby detections arrive at the same moment on different replicas, the database makes one wait for the other, so they open one incident, not two.
 - Events are keyed by sensor and `eid` in the database, which stops replays across replicas. Telemetry and status replays are stopped in memory for 10 minutes and by the timestamp checks.
 - Registry changes (disable, new secret) reach a running replica within 30 seconds, and the replica that made the change at once.
@@ -219,6 +226,7 @@ Sensor incidents have no reporting user, carry location source `SENSOR`, and are
 | `PATCH /api/v1/sensors/{id}` | `sensors.manage` | Name, status, position, threshold; pushes the new settings to the device |
 | `POST /api/v1/sensors/{id}/rotate-secret` | `sensors.manage` | Issue a new secret; the old one stops working |
 | `GET /api/v1/sensors/{id}/events` | `sensors.read` | Recent detections and the incident each opened or joined |
+| `GET /api/v1/sensors/{id}/events/{eventId}/proof` | `sensors.read` | Re-verify a stored detection's signed message |
 
 Device classes: acoustic, panic_button, wearable, water_level, rain_gauge, seismic, smoke, heat, gas, radiation, air_quality, perimeter, vehicle_tracker, crash_detector, infrastructure, camera_analytics.
 
@@ -234,10 +242,12 @@ The inbox is how the app hears about things without polling:
 | Mission state changes | The same, except whoever changed it | Mission is now EN_ROUTE, ON_SITE, COMPLETED or ABORTED |
 | Mission created, on site, completed | The person who reported the incident | Help dispatched; responders on site; incident closed |
 | Report verified | The person who reported it | Your report has been confirmed |
+| New CRITICAL or URGENT incident (report, SOS, sensor) | Members of every agency that responds to its type | Type, priority and reference |
+| Sensor offline, silent or low on battery | Everyone who manages sensors | Which sensor and what is wrong |
 
 Messages carry references and statuses, never report text. People who reported duress, kidnapping, SOS or panic are never sent anything: the phone may be in someone else's hands. An app signed in under duress opens no inbox at all.
 
-Each message is stored (`inbox_messages`) and pushed on the user's MQTT topic. The app loads `GET /api/v1/inbox` when it starts, then receives new ones live; `GET /api/v1/inbox/live` tells it where the broker is (`MQTT_PUBLIC_HOST`, `MQTT_PUBLIC_PORT`, `MQTT_PUBLIC_TLS`). Web builds, which cannot open sockets, refresh every minute instead.
+Messages are written in the user's language (English or French so far; `PUT /api/v1/me/language`, deployment default `NSP_DEFAULT_LANGUAGE`). Each one is stored (`inbox_messages`), pushed on the user's MQTT topic, and announced to their phones by push notification (Firebase) when the app is closed. The notification only says a message is waiting; nothing about the incident goes through Google or Apple. The app loads `GET /api/v1/inbox` when it starts, again whenever the live link reconnects or the app returns to the foreground, and receives new ones live in between; `GET /api/v1/inbox/live` tells it where the broker is (`MQTT_PUBLIC_HOST`, `MQTT_PUBLIC_PORT`, `MQTT_PUBLIC_TLS`). Web builds, which cannot open sockets, refresh every minute instead.
 
 ## Build order
 

@@ -42,7 +42,7 @@ Everything country-specific moves into a pack chosen per deployment: languages, 
 
 | Element | Status | Notes |
 | --- | --- | --- |
-| Country packs | Designed only | Nigeria is built in: states and LGAs tables, NIN/NIMC checks, the traditional-ruler hierarchy, +234 numbers, Africa's Talking SMS. |
+| Country packs | Designed only | Nigeria is built in: states and LGAs tables, NIN/NIMC checks, the traditional-ruler hierarchy, +234 numbers, Africa's Talking SMS. A first piece exists: app messages come in English and French, with a deployment default language. |
 | Second pilot (francophone West Africa), Arabic test build for right-to-left | Designed only | |
 
 ## 4. Geography and public alerts
@@ -65,8 +65,9 @@ Budgets (95th percentile): SOS to responders 3 s; new report on the dashboard 2 
 | Sensor ingestion over MQTT, kept in a JetStream queue until handled | Built | `internal/sensors`, rules for 8 sensor kinds. |
 | Per-client broker logins (sensors and app users) | Built | `internal/brokerauth` (NATS auth callout). |
 | App inbox pushed live over MQTT | Built | `internal/inbox`; Flutter live link in `mobile/lib/services/live`. |
-| Measured latency against the budgets; load tests | Designed only | Nothing measures the budgets yet. |
-| Separate fast lane for SOS under surge | Designed only | SOS shares the normal path today. |
+| Measured latency against the budgets; load tests | Partly built | CI measures sensor events under a telemetry flood (p95 under 1 s against a 2 s budget). The other budgets are not measured yet. |
+| Separate fast lane under surge | Partly built | Sensor events have their own consumer apart from routine telemetry. App SOS reports still share the normal API path. |
+| Push notifications when the app is closed | Built | Firebase, generic notice only; needs a Firebase project. |
 | Public warnings by cell to phones | Designed only | Depends on 4. |
 
 ## 6. Working without coverage, and without internet
@@ -75,7 +76,7 @@ Budgets (95th percentile): SOS to responders 3 s; new report on the dashboard 2 
 | --- | --- | --- |
 | Reports queued on the phone and sent on reconnect | Partly built | `sync_service.dart` queues reports in SQLite. |
 | SMS and USSD reporting | Partly built | Outbound SMS to responders exists; inbound SMS/USSD reporting does not. |
-| Fully disconnected (air-gapped) deployment | Partly built | Services are self-hosted. Still depends on the internet: Mapbox maps in the dashboard, Google ads in the app. Offline map tiles and an ad-free official build are needed. |
+| Fully disconnected (air-gapped) deployment | Partly built | Services are self-hosted. Still depends on the internet: Mapbox maps in the dashboard, Google ads in the app, and Firebase for push notifications. Offline map tiles and an ad-free official build are needed; without Firebase, apps receive messages while open. |
 | One-way (data-diode) links | Designed only | Planned for v2. |
 
 ## 7. Apps
@@ -97,4 +98,6 @@ Two apps on one codebase: a **public app** (report, SOS, public warnings, report
 | Registry, secrets, rules, correlation, incidents | Built | See `docs/use-cases-and-realtime.md`. |
 | Dashboard Sensors workspace | Built | List, health, register with one-time secret, edit, new secret, recent detections. |
 | Rules for trackers, air quality, camera analytics | Designed only | Their messages are verified and stored but open nothing. |
-| Offline-sensor alerts to operators | Designed only | The dashboard shows offline and silent sensors; nobody is notified. |
+| Offline-sensor alerts to operators | Built | Offline, silent and low-battery sensors go to sensor managers' inbox and phones, once each. |
+| Evidence: re-verifiable detections | Built | Signed messages and secret history kept; proof endpoint and "Check signature" in the dashboard. |
+| Delayed (stored-and-forwarded) detections | Built | Accepted up to 24 hours late, marked as late. |
