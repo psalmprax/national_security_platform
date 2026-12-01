@@ -23,6 +23,12 @@ func CSRFMiddleware(next http.Handler) http.Handler {
 
 		// 2. Skip check for specific public/auth endpoints (Mobile/Public API)
 		path := r.URL.Path
+		// SMS and USSD gateways and partner deployments prove who they are
+		// with a token or a signature, never a browser cookie.
+		if strings.HasPrefix(path, "/api/v1/inbound/") || strings.HasPrefix(path, "/api/v1/exchange/") {
+			next.ServeHTTP(w, r)
+			return
+		}
 		if path == "/api/v1/tips/submit" ||
 			(len(path) >= 13 && path[:13] == "/api/v1/auth/") ||
 			path == "/api/v1/events/stream" ||

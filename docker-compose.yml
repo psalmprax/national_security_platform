@@ -22,6 +22,10 @@ services:
       # The gateway on the Docker network is the only proxy whose forwarded
       # client addresses are believed (rate limits, audit).
       - NSP_TRUSTED_PROXIES=${NSP_TRUSTED_PROXIES:-private}
+      # Reports by SMS and USSD (gateway callback token; empty = off).
+      - NSP_INBOUND_TOKEN=${NSP_INBOUND_TOKEN:-}
+      - NSP_EMERGENCY_NUMBER=${NSP_EMERGENCY_NUMBER:-}
+      - NSP_PUBLIC_URL=${NSP_PUBLIC_URL:-}
       - NATS_SYS_URL=nats://sys:${NATS_SYS_PASSWORD:-nats_sys_change_immediately}@nats:4222
       # Where the app opens its live link. 10.0.2.2 is the host machine as
       # seen from the Android emulator; plain 1883 is for development only.

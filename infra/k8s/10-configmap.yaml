@@ -21,6 +21,13 @@ data:
   # NSP_RATE_USER: "20/60"
   # NSP_RATE_ANON: "10/30"
   # NSP_RATE_AUTH: "5/10"
+  # The public address of this API as gateways call it (Twilio signs the
+  # exact URL), and the emergency number put in SMS and USSD replies.
+  # NSP_PUBLIC_URL: "https://api.example.gov"
+  # NSP_EMERGENCY_NUMBER: "112"
+  # National ID verification service (the register or a licensed partner);
+  # without it no ID number is confirmed in production.
+  # NSP_ID_VERIFY_URL: "https://id-verify.example.gov/v1/verify"
   # How the street map draws disputed borders (Mapbox: CN, IN, JP or US).
   # Defaults to the country's own where Mapbox has one, else Mapbox's.
   # NSP_MAP_WORLDVIEW: "IN"

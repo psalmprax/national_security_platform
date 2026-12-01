@@ -149,6 +149,7 @@ jobs:
           grep -q "would remove: .*alerts" geo-import.log
           export DATABASE_URL="$NSP_TEST_DATABASE_URL" NATS_URL="$NSP_TEST_NATS_URL" NATS_AUTH_URL="$NSP_TEST_AUTH_URL" \
                  NATS_SYS_URL="$NSP_TEST_SYS_URL" NATS_CALLOUT_SEED="$NSP_TEST_CALLOUT_SEED" NSP_TENANT=gh NSP_COUNTRY=GH \
+                 NSP_INBOUND_TOKEN="ci-inbound-$(openssl rand -hex 8)" NSP_EMERGENCY_NUMBER=112 \
                  PORT=8081 GRPC_PORT=50062
           /tmp/core-api > core-api-gh.log 2>&1 &
           for i in $(seq 1 60); do curl -sf http://localhost:8081/health >/dev/null && break; sleep 1; done

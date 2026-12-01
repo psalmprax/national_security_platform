@@ -14,9 +14,14 @@ from geoBoundaries). Environment:
   ACROSS_COUNTRY  the country that point is in (TG)
   NEIGHBOURS      countries expected around the map (TG,BF,CI)
 """
+import json
 import os
+import re
 import sys
 import time
+import urllib.error
+import urllib.parse
+import urllib.request
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 os.environ.setdefault("API", "http://localhost:8081")
@@ -107,6 +112,58 @@ across_id = r["tracking_id"]
 status, r = call("POST", "/api/v1/sos", {})
 check(status == 201, f"an SOS without a position fix is accepted (HTTP {status}: {str(r)[:200]})")
 
+# Reports by SMS and USSD, through the gateway's webhooks.
+token = os.environ.get("NSP_INBOUND_TOKEN", "")
+
+
+def post_form(path, fields):
+    req = urllib.request.Request(os.environ["API"] + path, method="POST", data=urllib.parse.urlencode(fields).encode(),
+                                 headers={"Content-Type": "application/x-www-form-urlencoded"})
+    try:
+        with urllib.request.urlopen(req, timeout=10) as r:
+            return r.status, r.read().decode()
+    except urllib.error.HTTPError as e:
+        return e.code, e.read().decode()
+
+
+sms_id = None
+if token:
+    status, r = call("POST", f"/api/v1/inbound/sms/generic/{token}",
+                     {"from": f"+23324{stamp:07d}", "text": f"FIRE smoke from the market in {district['name']}"}, auth=False)
+    check(status == 200 and "ref " in r.get("reply", "") and district["name"] in r["reply"] and "112" in r["reply"],
+          f"an SMS report is accepted and the reply names the place ({r})")
+    sms_id = re.search(r"ref ([0-9A-F]{8})", r["reply"]).group(1).lower()
+    status, _ = call("POST", "/api/v1/inbound/sms/generic/wrong-token", {"from": "+233240000000", "text": "FIRE"}, auth=False)
+    check(status == 404, f"a gateway without the token is refused (HTTP {status})")
+
+    # USSD: medical emergency, in the same region and district, chosen from
+    # the menus as a person would (paging with 0 until the name shows).
+    phone = f"+23325{stamp:07d}"
+
+    def ussd(text):
+        return post_form(f"/api/v1/inbound/ussd/africastalking/{token}", {"sessionId": f"s{stamp}", "serviceCode": "*384#", "phoneNumber": phone, "text": text})
+
+    def pick(path, name):
+        for _ in range(12):
+            status, screen = ussd(path)
+            check(status == 200 and screen.startswith("CON "), f"USSD screen for {path!r} ({screen[:80]!r})")
+            for line in screen.splitlines()[1:]:
+                n, _, label = line.partition(" ")
+                if name.startswith(label.rstrip("…")):
+                    return path + "*" + n
+            path += "*0"
+        check(False, f"{name} not offered on the USSD menu")
+
+    status, screen = ussd("")
+    check(status == 200 and screen.startswith("CON ") and "2 Medical emergency" in screen, f"the USSD menu opens ({screen[:60]!r})")
+    path = pick("2", region["name"])
+    path = pick(path, district["name"])
+    status, screen = ussd(path)
+    check(screen.startswith("CON Send this report?") and district["name"][:20] in screen, f"USSD asks to confirm ({screen!r})")
+    status, screen = ussd(path + "*1")
+    check(status == 200 and screen.startswith("END Report received"), f"the USSD report is sent ({screen!r})")
+    ussd_id = re.search(r"ref ([0-9A-F]{8})", screen).group(1).lower()
+
 status, alerts = call("GET", "/api/v1/alerts")
 by_id = {a["id"]: a for a in alerts}
 placed = by_id.get(placed_id, {})
@@ -118,4 +175,12 @@ across = by_id.get(across_id, {})
 check(across.get("country_code") == os.environ.get("ACROSS_COUNTRY", "TG") and across.get("state_name") == "Unknown" and across.get("lga_name") == "Unknown",
       f"a report 10 km across the border is named after that country, not a home district ({across.get('country_name')}, {across.get('lga_name')}, {across.get('state_name')})")
 check(not placed.get("country_code"), "a report at home is not marked as across the border")
+if sms_id:
+    by_prefix = {a["id"][:8]: a for a in alerts}
+    sms = by_prefix.get(sms_id, {})
+    check(sms.get("alert_type") == "FIRE" and sms.get("location_source") == "AREA" and sms.get("lga_name") == district["name"],
+          f"the SMS report is placed in the district it names ({sms.get('alert_type')}, {sms.get('location_source')}, {sms.get('lga_name')})")
+    us = by_prefix.get(ussd_id, {})
+    check(us.get("alert_type") == "MEDICAL" and us.get("lga_name") == district["name"],
+          f"the USSD report is placed in the chosen district ({us.get('alert_type')}, {us.get('lga_name')})")
 print("country end to end: all checks passed")

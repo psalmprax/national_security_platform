@@ -63,14 +63,15 @@ func (s *AlertService) SubmitAlert(ctx context.Context, userID uuid.UUID, alertT
 }
 
 // LocationSource normalises how a report's position was obtained: GPS (a
-// current fix), LAST_KNOWN (the device's most recent fix) or UNKNOWN (no
-// fix at all; the incident is stored without a location rather than at a
-// made-up place).
+// current fix), LAST_KNOWN (the device's most recent fix), AREA (a point
+// inside the area the reporter named, for SMS and USSD reports) or UNKNOWN
+// (no fix at all; the incident is stored without a location rather than at
+// a made-up place).
 func LocationSource(source string, lat, lon float64) string {
 	switch source {
 	case "UNKNOWN":
 		return "UNKNOWN"
-	case "LAST_KNOWN":
+	case "LAST_KNOWN", "AREA":
 	default:
 		source = "GPS"
 	}

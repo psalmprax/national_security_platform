@@ -238,6 +238,7 @@ func main() {
 	// Messages for app users, then field sensors over MQTT (NATS).
 	startInbox()
 	startSensorIngest(context.Background(), alertService, intelClient)
+	startInbound(alertService, smsService, intelClient)
 	handlers.OnIncidentCreated = func(id uuid.UUID) { notify(func(ctx context.Context) { notifier.NewIncident(ctx, id) }) }
 
 	h := handlers.NewHandler(db.Pool, log.Default(), storageProvider)
@@ -331,6 +332,8 @@ func main() {
 
 	// Phase 1 Features: Public Endpoints
 	handlers.RegisterAnonymousTipRoutes(r, h) // Anonymous tip submission is public
+	// Reports by SMS and USSD, from the SMS gateway (token or signature).
+	registerInboundRoutes(r)
 
 	// Logging & telemetry
 	r.Post("/api/v1/logs", handlers.HandleLog)

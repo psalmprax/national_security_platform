@@ -400,6 +400,7 @@ export function locationSourceLabel(source: string | null | undefined): string {
     if (s === 'SENSOR') return 'Field sensor';
     if (s === 'UNKNOWN') return 'No position fix';
     if (s === 'LASTKNOWN') return 'Last known position';
+    if (s === 'AREA') return 'Area named in an SMS or USSD report (approximate)';
     return 'Device GPS';
 }
 
