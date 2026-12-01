@@ -5,22 +5,21 @@ import (
 	"net/http"
 
 	"national_security_platform/backend/core-api/internal/db"
+	"national_security_platform/backend/core-api/internal/middleware"
 	"national_security_platform/backend/core-api/internal/models"
+	"national_security_platform/backend/core-api/internal/security"
 
 	"github.com/google/uuid"
 )
 
 // ExportUserData handles NDPR data portability requests
 func (h *Handler) ExportUserData(w http.ResponseWriter, r *http.Request) {
-	userIDStr := r.Header.Get("X-User-ID")
-	if userIDStr == "" {
+	// The subject is always the signed-in caller. (This used to come from a
+	// client-supplied X-User-ID header, which let any user export or delete
+	// any other user's account.)
+	userID, ok := sessionUserID(r)
+	if !ok {
 		http.Error(w, "Unauthorized", http.StatusUnauthorized)
-		return
-	}
-
-	userID, err := uuid.Parse(userIDStr)
-	if err != nil {
-		http.Error(w, "Invalid User ID", http.StatusBadRequest)
 		return
 	}
 
@@ -31,10 +30,18 @@ func (h *Handler) ExportUserData(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// 2. Get User Alerts
+	// 2. Get User Alerts. These are the caller's own reports, so they get the
+	// text back in plain form whatever its classification.
 	alerts, err := db.GetUserAlerts(r.Context(), userID)
 	if err != nil {
 		alerts = []models.Alert{} // Fallback to empty
+	}
+	for i := range alerts {
+		if alerts[i].ContentText != nil {
+			if plain, err := security.Decrypt(*alerts[i].ContentText); err == nil {
+				alerts[i].ContentText = &plain
+			}
+		}
 	}
 
 	// 3. Compile Data Package
@@ -55,24 +62,30 @@ func (h *Handler) ExportUserData(w http.ResponseWriter, r *http.Request) {
 
 // DeleteUserAccount handles NDPR "Right to be Forgotten" requests
 func (h *Handler) DeleteUserAccount(w http.ResponseWriter, r *http.Request) {
-	userIDStr := r.Header.Get("X-User-ID")
-	if userIDStr == "" {
+	// The subject is always the signed-in caller. (This used to come from a
+	// client-supplied X-User-ID header, which let any user export or delete
+	// any other user's account.)
+	userID, ok := sessionUserID(r)
+	if !ok {
 		http.Error(w, "Unauthorized", http.StatusUnauthorized)
 		return
 	}
 
-	userID, err := uuid.Parse(userIDStr)
-	if err != nil {
-		http.Error(w, "Invalid User ID", http.StatusBadRequest)
-		return
-	}
-
-	err = db.DeleteUserData(r.Context(), userID)
-	if err != nil {
+	if err := db.DeleteUserData(r.Context(), userID); err != nil {
 		h.logger.Printf("Failed to delete user data: %v", err)
 		http.Error(w, "Internal Server Error", http.StatusInternalServerError)
 		return
 	}
 
 	w.WriteHeader(http.StatusNoContent)
+}
+
+// sessionUserID returns the authenticated caller's ID, as set by AuthMiddleware.
+func sessionUserID(r *http.Request) (uuid.UUID, bool) {
+	s, _ := r.Context().Value(middleware.UserIDKey).(string)
+	id, err := uuid.Parse(s)
+	if err != nil || id == uuid.Nil {
+		return uuid.Nil, false
+	}
+	return id, true
 }
