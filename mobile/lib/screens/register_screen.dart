@@ -380,12 +380,14 @@ class _RegisterScreenState extends State<RegisterScreen> {
               hint: hint != null
                   ? Text(hint,
                       style: TextStyle(
+                          fontFamily: 'Inter',
                           color: Colors.white.withValues(alpha: 0.1),
                           fontSize: 13))
                   : null,
               isExpanded: true,
               dropdownColor: const Color(0xFF0A0A0A),
               style: const TextStyle(
+                  fontFamily: 'Inter',
                   color: Colors.white,
                   fontWeight: FontWeight.bold,
                   fontSize: 13),

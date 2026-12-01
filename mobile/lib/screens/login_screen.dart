@@ -471,6 +471,7 @@ class _LoginScreenState extends State<LoginScreen> {
           text: TextSpan(
             text: 'NO AUTHORIZATION? ',
             style: TextStyle(
+                fontFamily: 'Inter',
                 color: Colors.white.withValues(alpha: 0.4),
                 fontSize: 10,
                 fontWeight: FontWeight.bold),
