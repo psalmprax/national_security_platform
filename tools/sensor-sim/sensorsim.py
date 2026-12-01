@@ -30,6 +30,7 @@ import hashlib
 import hmac
 import json
 import sys
+import threading
 import time
 import uuid
 from datetime import datetime, timedelta, timezone
@@ -53,6 +54,14 @@ def payload(sensor_id: str, tenant: str, kind: str, ts: str | None = None, **fie
     return json.dumps(p, separators=(",", ":")).encode()
 
 
+def connect_password(secret_hex: str, tenant: str, sensor_id: str, at: float | None = None) -> str:
+    """The MQTT password: a timestamp and its HMAC under the secret. The
+    secret itself is never sent; compute a fresh password for each connect."""
+    ts = str(int(at if at is not None else time.time()))
+    mac = hmac.new(bytes.fromhex(secret_hex), f"mqtt-connect:{tenant}:{sensor_id}:{ts}".encode(), hashlib.sha256).hexdigest()
+    return f"v1:{ts}:{mac}"
+
+
 def sign(payload_bytes: bytes, secret_hex: str) -> bytes:
     """Wrap payload bytes in the signed envelope {"p": base64, "s": hex HMAC-SHA256}."""
     key = bytes.fromhex(secret_hex)
@@ -71,7 +80,8 @@ class Device:
         self.client = mqtt.Client(
             mqtt.CallbackAPIVersion.VERSION2, client_id=f"sim-{sensor_id}", clean_session=False
         )
-        self.client.username_pw_set(args.username, args.password)
+        # Each sensor has its own broker login: its ID and a fresh password.
+        self.client.username_pw_set(sensor_id, connect_password(secret, self.tenant, sensor_id))
         if args.tls:
             self.client.tls_set()
         # Last will: signed now with a timestamp just after "online", so the
@@ -79,8 +89,20 @@ class Device:
         will_ts = (datetime.now(timezone.utc) + timedelta(milliseconds=1)).strftime("%Y-%m-%dT%H:%M:%S.%f")[:-3] + "Z"
         will = sign(payload(sensor_id, self.tenant, "status.offline", ts=will_ts), secret)
         self.client.will_set(topic(self.tenant, sensor_id, "status"), will, qos=1, retain=True)
+        connected = threading.Event()
+        self.refused = None
+
+        def on_connect(client, userdata, flags, reason_code, properties):
+            if reason_code.is_failure:
+                self.refused = reason_code
+            connected.set()
+
+        self.client.on_connect = on_connect
         self.client.connect(args.host, args.port, keepalive=30)
         self.client.loop_start()
+        if not connected.wait(10) or self.refused is not None:
+            self.client.loop_stop()
+            raise SystemExit(f"broker refused sensor {sensor_id}: {self.refused or 'no answer'}")
         self.publish("status", "status.online", ts=connected_at, retain=True)
 
     def publish(self, channel: str, kind: str, retain: bool = False, **fields):
@@ -102,8 +124,6 @@ def main(argv=None) -> int:
     ap.add_argument("--host", default="localhost")
     ap.add_argument("--port", type=int, default=1883)
     ap.add_argument("--tls", action="store_true", help="connect with TLS (production port 8883)")
-    ap.add_argument("--username", default="devices")
-    ap.add_argument("--password", default="device_password_change_immediately")
     ap.add_argument("--tenant", default="ng")
     ap.add_argument("--sensor", required=True)
     ap.add_argument("--secret", required=True, help="the sensor's secret (hex), shown once at registration")

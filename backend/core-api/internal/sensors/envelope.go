@@ -4,8 +4,8 @@
 // nsp.v1.{tenant}.sensors.{sensorId}.events, where a JetStream stream keeps
 // it until core-api has processed it.
 //
-// Every message is signed with the sensor's own secret, so a device holding
-// the shared broker login still cannot speak for another sensor. Accepted
+// Every message is signed with the sensor's own secret, on top of the
+// per-sensor broker login (internal/brokerauth). Accepted
 // events are stored; the rules in rules.go decide when they open an incident.
 // The contract is in docs/use-cases-and-realtime.md.
 package sensors

@@ -28,11 +28,16 @@ spec:
             secretKeyRef:
               name: core-api-secrets
               key: NATS_TOKEN
-        - name: NATS_DEVICE_PASSWORD
+        - name: NATS_AUTH_PASSWORD
           valueFrom:
             secretKeyRef:
               name: core-api-secrets
-              key: NATS_DEVICE_PASSWORD
+              key: NATS_AUTH_PASSWORD
+        - name: NATS_CALLOUT_ISSUER
+          valueFrom:
+            secretKeyRef:
+              name: core-api-secrets
+              key: NATS_CALLOUT_ISSUER
         ports:
         - containerPort: 4222
           name: client

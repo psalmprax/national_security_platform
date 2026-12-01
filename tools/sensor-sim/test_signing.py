@@ -32,3 +32,9 @@ def test_payload_has_contract_fields():
 
 def test_topic():
     assert sensorsim.topic("ng", "lagos-ac-014", "events") == "nsp/v1/ng/sensors/lagos-ac-014/events"
+
+
+def test_connect_password_matches_platform_vector():
+    # Shared with backend/core-api/internal/brokerauth/authorizer_test.go.
+    got = sensorsim.connect_password(SECRET, "ng", "lagos-pb-001", at=1796116364)
+    assert got == "v1:1796116364:49b7e9f64d2248b8dcfadd56857be7aa4076f4ce0d2b2c631b8cf0e0322be3bc"

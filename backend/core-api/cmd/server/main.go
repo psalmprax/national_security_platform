@@ -242,6 +242,7 @@ func main() {
 
 	// Field sensors over MQTT (NATS): store detections and open incidents.
 	startSensorIngest(context.Background(), alertService)
+	startInbox()
 
 	h := handlers.NewHandler(db.Pool, log.Default(), storageProvider)
 
@@ -348,6 +349,11 @@ func main() {
 			handleSubmitAlert(w, r, alertService, intelClient)
 		})
 		r.Post("/api/v1/devices/heartbeat", handleDeviceHeartbeat)
+		// The caller's own messages (assignments, report status) and how to
+		// receive them live.
+		r.Get("/api/v1/inbox", handleListInbox)
+		r.Get("/api/v1/inbox/live", handleInboxLive)
+		r.Post("/api/v1/inbox/{id}/read", handleReadInbox)
 
 		// Alerts: listing and live feed expose reporter locations.
 		r.Group(func(r chi.Router) {
@@ -935,6 +941,7 @@ func handleVerifyAlert(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	notify(func(ctx context.Context) { notifier.AlertVerified(ctx, alertID) })
 	respondJSON(w, http.StatusOK, Response{Success: true, Message: "Alert integrity verified"})
 }
 

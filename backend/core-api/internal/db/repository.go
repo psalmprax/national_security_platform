@@ -314,6 +314,7 @@ func GetRecentAlerts(ctx context.Context, limit int, clearanceLevel string) ([]m
 			a.impact_radius_meters, a.alert_type,
 			a.content_text, a.content_media_url, a.severity_score, a.risk_keywords, a.verification_count,
 			a.created_at, a.updated_at, a.classification_level,
+			COALESCE(a.location_source, 'GPS') as location_source,
 			-- Hybrid LGA resolution: boundary match OR nearest centroid
 			COALESCE(
 				l_boundary.name,  -- Try boundary containment first
@@ -375,6 +376,7 @@ func GetRecentAlerts(ctx context.Context, limit int, clearanceLevel string) ([]m
 			&alert.CreatedAt,
 			&alert.UpdatedAt,
 			&alert.ClassificationLevel,
+			&alert.LocationSource,
 			&lgaName,
 			&stateName,
 		)

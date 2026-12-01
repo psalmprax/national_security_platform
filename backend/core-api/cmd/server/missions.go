@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -113,6 +114,7 @@ func handleCreateMission(w http.ResponseWriter, r *http.Request) {
 		respondJSON(w, http.StatusInternalServerError, Response{Success: false, Message: "Failed to create mission"})
 		return
 	}
+	notify(func(ctx context.Context) { notifier.MissionCreated(ctx, mission.ID, mission.CommanderID) })
 	respondJSON(w, http.StatusCreated, mission)
 }
 
@@ -197,5 +199,7 @@ func handleUpdateMissionStatus(w http.ResponseWriter, r *http.Request) {
 		respondJSON(w, http.StatusInternalServerError, Response{Success: false, Message: "Failed to update mission"})
 		return
 	}
+	actor, status := callerID(r), req.Status
+	notify(func(ctx context.Context) { notifier.MissionStatus(ctx, missionID, actor, status) })
 	respondJSON(w, http.StatusOK, Response{Success: true, Message: "Mission status updated"})
 }

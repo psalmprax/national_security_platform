@@ -10,6 +10,10 @@ services:
       - GRPC_PORT=50051
       - DATABASE_URL=postgresql://root@cockroachdb:26257/defaultdb?sslmode=verify-ca&sslrootcert=/etc/ssl/certs/ca.crt&sslcert=/etc/ssl/certs/client.root.crt&sslkey=/etc/ssl/certs/client.root.key
       - NATS_URL=nats://core:${NATS_TOKEN:-nats_token_change_immediately}@nats:4222
+      - NATS_AUTH_URL=nats://auth:${NATS_AUTH_PASSWORD:-nats_auth_change_immediately}@nats:4222
+      # Development key only; core-api refuses it when ENV=production.
+      - NATS_CALLOUT_SEED=${NATS_CALLOUT_SEED:-SAAANITFRWLKVHQBYWTUB6H22ZSFMMVWAKLFTNA3UEBDTDDUIWWZV5VAV4}
+      - NSP_TENANT=${NSP_TENANT:-ng}
       - INTELLIGENCE_SERVICE_URL=intelligence-service:50051
       - JWT_SECRET=${JWT_SECRET}
       - MASTER_ENCRYPTION_KEY=${MASTER_ENCRYPTION_KEY}
@@ -129,7 +133,9 @@ services:
     command: "-c /etc/nats/nats.conf"
     environment:
       - NATS_TOKEN=${NATS_TOKEN:-nats_token_change_immediately}
-      - NATS_DEVICE_PASSWORD=${NATS_DEVICE_PASSWORD:-device_password_change_immediately}
+      - NATS_AUTH_PASSWORD=${NATS_AUTH_PASSWORD:-nats_auth_change_immediately}
+      # Development key only; core-api refuses it when ENV=production.
+      - NATS_CALLOUT_ISSUER=${NATS_CALLOUT_ISSUER:-ABNRODBD5AWQ542WVHZFTWFJMGOOZXCDHOK3R3FSMEEUUGDK2XF2GP36}
     ports:
       - "4222:4222" # Client
       - "8222:8222" # Monitoring

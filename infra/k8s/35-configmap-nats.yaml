@@ -6,17 +6,21 @@ metadata:
   namespace: national-security
 data:
   nats.conf: |
-    # NATS for the platform: message bus (JetStream) plus MQTT for field sensors.
+    # NATS for the platform: message bus (JetStream) plus MQTT for field sensors
+    # and the official app.
     #
     # Environment:
     #   NATS_TOKEN            password of the "core" user (platform services)
-    #   NATS_DEVICE_PASSWORD  password of the "devices" user (sensors over MQTT)
+    #   NATS_AUTH_PASSWORD    password of the "auth" user (core-api's login service)
+    #   NATS_CALLOUT_ISSUER   public key that signs broker logins
+    #                         (go run ./cmd/nats-callout-key in backend/core-api)
     #
     # Services connect as nats://core:${NATS_TOKEN}@nats:4222.
-    # Sensors connect over MQTT 3.1.1 as user "devices". Each message is also
-    # signed with the sensor's own secret, which core-api checks, so the shared
-    # broker login only lets a device reach the sensor topics, not speak for
-    # another sensor. See docs/use-cases-and-realtime.md.
+    #
+    # Every other client (sensors, app users) has its own login: NATS asks
+    # core-api (auth callout), which checks the sensor's connect password or the
+    # user's session token and answers with permissions for that client's own
+    # topics only. See docs/use-cases-and-realtime.md.
 
     server_name: nsp-nats-1
     listen: 0.0.0.0:4222
@@ -33,30 +37,31 @@ data:
       #   port: 8883
       #   tls { cert_file: "/etc/nats/tls/server.crt", key_file: "/etc/nats/tls/server.key" }
       port: 1883
-      # A device that stops acknowledging QoS 1 messages gets them again after this.
+      # A client that stops acknowledging QoS 1 messages gets them again after this.
       ack_wait: "30s"
       max_ack_pending: 100
     }
 
+    accounts {
+      # Platform services, sensors and app users. Logins from the callout are
+      # placed here (NATS_APP_ACCOUNT in core-api).
+      APP {
+        jetstream: enabled
+        users: [ { user: core, password: $NATS_TOKEN } ]
+      }
+      # Only the login service lives here.
+      AUTH {
+        users: [ { user: auth, password: $NATS_AUTH_PASSWORD } ]
+      }
+      SYS {}
+    }
+    system_account: SYS
+
     authorization {
-      users: [
-        { user: core, password: $NATS_TOKEN }
-        {
-          user: devices
-          password: $NATS_DEVICE_PASSWORD
-          allowed_connection_types: ["MQTT"]
-          permissions: {
-            publish: {
-              allow: [
-                "nsp.v1.*.sensors.*.events",
-                "nsp.v1.*.sensors.*.telemetry",
-                "nsp.v1.*.sensors.*.status"
-              ]
-            }
-            subscribe: {
-              allow: ["nsp.v1.*.sensors.*.config"]
-            }
-          }
-        }
-      ]
+      timeout: 3
+      auth_callout {
+        issuer: $NATS_CALLOUT_ISSUER
+        account: AUTH
+        auth_users: [ core, auth ]
+      }
     }

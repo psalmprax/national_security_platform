@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"time"
 
+	"national_security_platform/backend/core-api/internal/brokerauth"
 	"national_security_platform/backend/core-api/internal/db"
 	"national_security_platform/backend/core-api/internal/models"
 	"national_security_platform/backend/core-api/internal/mq"
@@ -22,6 +23,7 @@ import (
 var (
 	sensorStore  *sensors.PGStore
 	sensorIngest *sensors.Ingestor
+	brokerAuth   *brokerauth.Service
 )
 
 // startSensorIngest wires the SENSORS stream to the ingestor. New incidents go
@@ -34,6 +36,14 @@ func startSensorIngest(ctx context.Context, alerts *service.AlertService) {
 			alerts.NotifyResponders(a, "")
 		}
 	})
+	// Each sensor and app user signs in to the broker with its own login.
+	if svc, err := brokerauth.StartFromEnv(ctx, sensorStore.Sensor); err != nil {
+		log.Printf("⚠️ Broker auth callout not started (sensors and apps cannot connect): %v", err)
+	} else if svc == nil {
+		log.Printf("⚠️ Broker auth callout not configured (NATS_AUTH_URL, NATS_CALLOUT_SEED): sensors and apps cannot connect over MQTT")
+	} else {
+		brokerAuth = svc
+	}
 	if mq.JS == nil {
 		log.Printf("⚠️ Sensor ingest not started: NATS is unavailable")
 		return
@@ -84,6 +94,9 @@ func handleListSensors(w http.ResponseWriter, r *http.Request) {
 	if sensorIngest != nil {
 		resp["ingest"] = sensorIngest.Stats()
 	}
+	if brokerAuth != nil {
+		resp["broker_logins"] = brokerAuth.Stats()
+	}
 	respondJSON(w, http.StatusOK, resp)
 }
 
@@ -107,6 +120,10 @@ func handleRegisterSensor(w http.ResponseWriter, r *http.Request) {
 			"telemetry": "nsp/v1/" + s.Tenant + "/sensors/" + s.ID + "/telemetry",
 			"status":    "nsp/v1/" + s.Tenant + "/sensors/" + s.ID + "/status",
 			"config":    "nsp/v1/" + s.Tenant + "/sensors/" + s.ID + "/config",
+		},
+		"login": map[string]string{
+			"username": s.ID,
+			"password": "v1:<unix seconds>:<hex HMAC-SHA256 of \"mqtt-connect:" + s.Tenant + ":" + s.ID + ":<unix seconds>\" under the secret>, computed fresh on each connect",
 		},
 		"note": "Store the secret on the device now. It is not shown again; rotate it if it is lost.",
 	})
