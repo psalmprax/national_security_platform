@@ -21,6 +21,7 @@ import { AlertList } from '@/components/incidents/AlertList';
 import { AlertDrawer, useSelectedAlert } from '@/components/incidents/AlertDrawer';
 import { TipsBoard } from '@/components/registers/TipsBoard';
 import { EvidenceLedger } from '@/components/registers/EvidenceLedger';
+import { useAdminLabels } from '@/lib/deployment';
 
 const TABS = ['triage', 'map', 'tips', 'ledger'] as const;
 type Tab = (typeof TABS)[number];
@@ -133,6 +134,7 @@ function IntelligenceView() {
 }
 
 function FilterBar({ f }: { f: ReturnType<typeof useFilteredAlerts> }) {
+    const labels = useAdminLabels();
     return (
         <div className="flex flex-none flex-wrap items-center gap-2 border-b border-line bg-canvas px-6 py-2.5">
             <Segmented<PFilter>
@@ -160,7 +162,7 @@ function FilterBar({ f }: { f: ReturnType<typeof useFilteredAlerts> }) {
                     </option>
                 ))}
             </Select>
-            <SearchInput value={f.q} onChange={f.setQ} placeholder="Search LGA, state, type or ID" className="ml-auto w-[280px]" />
+            <SearchInput value={f.q} onChange={f.setQ} placeholder={`Search ${labels.level2}, ${labels.level1.toLowerCase()}, type or ID`} className="ml-auto w-[280px]" />
         </div>
     );
 }

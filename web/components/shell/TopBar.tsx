@@ -6,7 +6,8 @@ import { LogOut, Moon, Search, Sun } from 'lucide-react';
 import { cn } from '@/lib/cn';
 import { useAuth } from '@/lib/AuthContext';
 import { roleLabel } from '@/lib/roles';
-import { formatClock, timeAgo } from '@/lib/format';
+import { formatClock, getDisplayTimeZone, timeAgo, zoneLabel } from '@/lib/format';
+import { useDeployment } from '@/lib/deployment';
 import { ClassificationBadge } from '@/components/ui/badge';
 import { Kbd, LiveDot } from '@/components/ui/feedback';
 import { Segmented } from '@/components/ui/tabs';
@@ -63,6 +64,7 @@ function FeedStatus() {
 
 function Clocks() {
     const [now, setNow] = useState<Date | null>(null);
+    const deployment = useDeployment().data;
     useEffect(() => {
         setNow(new Date());
         const t = window.setInterval(() => setNow(new Date()), 1000);
@@ -71,9 +73,9 @@ function Clocks() {
     if (!now) return <div className="hidden w-[188px] xl:block" />;
     return (
         <div className="hidden items-center gap-3 font-mono text-sm tabular xl:flex" aria-label="Clocks">
-            <span title="West Africa Time (Lagos)">
-                <span className="mr-1 text-xs text-fg-subtle">WAT</span>
-                <span className="text-fg">{formatClock(now, 'Africa/Lagos')}</span>
+            <span title={deployment?.timezone ? `${deployment.country.name} (${deployment.timezone})` : 'Local time'}>
+                <span className="mr-1 text-xs text-fg-subtle">{zoneLabel(getDisplayTimeZone(), now)}</span>
+                <span className="text-fg">{formatClock(now)}</span>
             </span>
             <span title="Coordinated Universal Time">
                 <span className="mr-1 text-xs text-fg-subtle">UTC</span>

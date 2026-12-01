@@ -76,8 +76,9 @@ describe('helpers', () => {
         expect(isOpen({ status: 'VERIFIED' })).toBe(true);
         expect(isOpen({ status: 'dismissed' })).toBe(false);
     });
-    it('stateOf falls back to the nearest state capital', () => {
-        expect(stateOf(alert({ state_name: undefined, latitude: 12.0, longitude: 8.5 }))).toBe('Kano');
+    it('stateOf uses the area the server placed the alert in, and never guesses', () => {
+        expect(stateOf(alert({ state_name: 'Greater Accra', latitude: 5.6, longitude: -0.19 }))).toBe('Greater Accra');
+        expect(stateOf(alert({ state_name: undefined, latitude: 12.0, longitude: 8.5 }))).toBe('Unknown');
         expect(stateOf(alert({ state_name: 'Unknown', latitude: 0, longitude: 0 }))).toBe('Unknown');
     });
 });

@@ -29,3 +29,26 @@ test('pages carry the authorised-use banner', async ({ page }) => {
     // The notice appears in the page banner and beside the form.
     await expect(page.getByText(/Authorised use only/i).first()).toBeVisible();
 });
+
+test("a deployment in another country shows that country's map and details", async ({ page }) => {
+    await page.route('**/api/v1/deployment', (route) =>
+        route.fulfill({
+            json: {
+                country: { iso2: 'GH', iso3: 'GHA', name: 'Ghana' },
+                map: { center: [-1.03, 7.72], bounds: [-3.24, 4.76, 1.19, 11.17] },
+                outline: { type: 'Polygon', coordinates: [[[-3.24, 5.1], [1.19, 6.1], [0.6, 11.1], [-2.8, 11.0], [-3.24, 5.1]]] },
+                outline_source: 'test',
+                labels: { level1: 'Region', level1_plural: 'Regions', level2: 'District', level2_plural: 'Districts' },
+                areas: { level1: 16, level2: 260, sources: ['geoboundaries'] },
+                language: 'en',
+                tenant: 'gh',
+                timezone: 'Africa/Accra',
+                calling_code: 233,
+            },
+        }),
+    );
+    await page.goto('/login');
+    await expect(page.getByRole('img', { name: 'Map of Ghana with reported incidents' })).toBeVisible();
+    await expect(page.getByText('Situation room · Ghana').first()).toBeVisible();
+    await expect(page.getByLabel('Phone number')).toHaveAttribute('placeholder', '+233 …');
+});

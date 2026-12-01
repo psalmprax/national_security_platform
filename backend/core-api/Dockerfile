@@ -13,6 +13,8 @@ COPY . .
 
 # Build the binary
 RUN CGO_ENABLED=0 GOOS=linux go build -o core-api ./cmd/server
+# Loads a country's areas: docker exec <container> ./geo-import -country GH -all
+RUN CGO_ENABLED=0 GOOS=linux go build -o geo-import ./cmd/geo-import
 
 # Run Stage
 FROM alpine:latest
@@ -20,6 +22,7 @@ FROM alpine:latest
 WORKDIR /root/
 
 COPY --from=builder /app/core-api .
+COPY --from=builder /app/geo-import .
 
 EXPOSE 8084
 

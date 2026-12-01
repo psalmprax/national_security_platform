@@ -22,6 +22,7 @@ import { AlertDrawer, useSelectedAlert } from '@/components/incidents/AlertDrawe
 import { SafetyIndex } from '@/components/registers/SafetyIndex';
 import { TipsBoard } from '@/components/registers/TipsBoard';
 import { MissingPersonsRegister } from '@/components/registers/MissingPersons';
+import { GENERIC_LABELS, useDeployment } from '@/lib/deployment';
 
 const TABS = ['overview', 'safety', 'tips', 'missing'] as const;
 type Tab = (typeof TABS)[number];
@@ -30,6 +31,7 @@ function StrategicView() {
     const [tab, setTab] = useTabParam<Tab>(TABS, 'overview');
     const alerts = useAlerts();
     const { selectedId, select } = useSelectedAlert();
+    const country = useDeployment().data?.country.name;
 
     return (
         <Workspace
@@ -38,7 +40,7 @@ function StrategicView() {
                 <PageHeader
                     eyebrow="Strategic"
                     title="National situation"
-                    description="Incident picture across all states, derived from verified and unverified reports."
+                    description={`Incident picture across ${country ?? 'the country'}, derived from verified and unverified reports.`}
                     actions={
                         tab === 'overview' && (
                             <Button variant="outline" icon={<Printer className="h-4 w-4" />} onClick={() => window.print()}>
@@ -77,6 +79,10 @@ function Overview({ onSelect, selectedId }: { onSelect: (id: string) => void; se
     const missions = useMissions({ enabled: canSeeMissions });
     const data = useMemo(() => alerts.data ?? [], [alerts.data]);
     const s = useMemo(() => computeAlertStats(data), [data]);
+    const deployment = useDeployment().data;
+    const labels = deployment?.labels ?? GENERIC_LABELS;
+    const l1 = labels.level1_plural.toLowerCase();
+    const l2 = labels.level2_plural.toLowerCase();
 
     const queue = useMemo(
         () =>
@@ -126,7 +132,12 @@ function Overview({ onSelect, selectedId }: { onSelect: (id: string) => void; se
                 <Stat label="Critical · 24 h" value={formatNumber(s.critical24h)} tone={s.critical24h > 0 ? 'critical' : 'default'} loading={loading} sub="Highest priority class" />
                 <Stat label="Open critical" value={formatNumber(s.openCritical)} tone={s.openCritical > 0 ? 'critical' : 'default'} loading={loading} sub="Not yet resolved" icon={<Siren className="h-4 w-4" />} />
                 <Stat label="Corroborated" value={formatPercent(s.verifiedPct)} loading={loading} sub="Reports with ≥1 verification" />
-                <Stat label="States affected · 24 h" value={`${s.statesAffected24h}`} loading={loading} sub="of 36 states + FCT" />
+                <Stat
+                    label={`${labels.level1_plural} affected · 24 h`}
+                    value={`${s.statesAffected24h}`}
+                    loading={loading}
+                    sub={deployment?.areas.level1 ? `of ${deployment.areas.level1} ${l1}` : undefined}
+                />
                 {canSeeMissions && (
                     <Stat
                         label="Active missions"
@@ -194,11 +205,11 @@ function Overview({ onSelect, selectedId }: { onSelect: (id: string) => void; se
             </div>
 
             <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-                <Panel title="Most affected states" description="Reports in view, by state">
-                    <BreakdownList items={s.byState} barClassName="bg-accent/70" empty="No state-level data yet" />
+                <Panel title={`Most affected ${l1}`} description={`Reports in view, by ${labels.level1.toLowerCase()}`}>
+                    <BreakdownList items={s.byState} barClassName="bg-accent/70" empty={`No ${labels.level1.toLowerCase()}-level data yet`} />
                 </Panel>
-                <Panel title="Most affected LGAs" description="Reports in view, by local government area">
-                    <BreakdownList items={s.byLga} barClassName="bg-accent/70" empty="No LGA-level data yet" />
+                <Panel title={`Most affected ${l2}`} description={`Reports in view, by ${labels.level2.toLowerCase()}`}>
+                    <BreakdownList items={s.byLga} barClassName="bg-accent/70" empty={`No ${labels.level2.toLowerCase()}-level data yet`} />
                 </Panel>
             </div>
         </div>

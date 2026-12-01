@@ -14,9 +14,25 @@ import (
 )
 
 // SOSRequest represents a request to trigger an emergency SOS
+// An SOS is never refused for want of a position: without one (no fix yet,
+// location switched off) it is stored with location_source UNKNOWN and the
+// responding agencies are still told.
 type SOSRequest struct {
-	Latitude  float64 `json:"latitude" validate:"required,min=-90,max=90"`
-	Longitude float64 `json:"longitude" validate:"required,min=-180,max=180"`
+	Latitude       *float64 `json:"latitude" validate:"omitempty,min=-90,max=90"`
+	Longitude      *float64 `json:"longitude" validate:"omitempty,min=-180,max=180"`
+	LocationSource string   `json:"location_source,omitempty"`
+}
+
+// position returns the reported position and how it was obtained.
+func (req SOSRequest) position() (lat, lon float64, source string) {
+	if req.Latitude == nil || req.Longitude == nil {
+		return 0, 0, "UNKNOWN"
+	}
+	source = service.LocationSource(req.LocationSource, *req.Latitude, *req.Longitude)
+	if source == "UNKNOWN" {
+		return 0, 0, source
+	}
+	return *req.Latitude, *req.Longitude, source
 }
 
 // SOSResponse represents the created SOS alert
@@ -55,6 +71,8 @@ func (h *Handler) CreateSOSAlert(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	lat, lon, locationSource := req.position()
+
 	// Create SOS alert in database
 	alertID := uuid.New().String()
 	// SOS alerts are always CRITICAL and type 'SOS'
@@ -66,22 +84,23 @@ func (h *Handler) CreateSOSAlert(w http.ResponseWriter, r *http.Request) {
 			id, user_id, status, priority_class,
 			location, impact_radius_meters, broadcast_radius_meters,
 			alert_type, content_text, severity_score, verification_count,
-			classification_level, created_at
+			classification_level, location_source, created_at
 		) VALUES (
 			$1, $2, 'ACTIVE', 'CRITICAL',
-			ST_SetSRID(ST_MakePoint($3, $4), 4326), $5, $6,
+			CASE WHEN $8 = 'UNKNOWN' THEN NULL ELSE ST_SetSRID(ST_MakePoint($3, $4), 4326) END, $5, $6,
 			'SOS', 'EMERGENCY SOS SIGNAL DETECTED', 1.0, 1,
-			$7, NOW()
+			$7, $8, NOW()
 		)
 		RETURNING created_at
 	`
 
 	var createdAt time.Time
 	err = h.db.QueryRow(context.Background(), query,
-		alertID, userID, req.Longitude, req.Latitude,
+		alertID, userID, lon, lat,
 		100, // Impact radius (immediate vicinity)
 		broadcastRadius,
 		service.ClassifyAlert("CRITICAL", "SOS"), // SECRET: carries the person's identity and live location
+		locationSource,
 	).Scan(&createdAt)
 
 	if err != nil {
@@ -92,10 +111,14 @@ func (h *Handler) CreateSOSAlert(w http.ResponseWriter, r *http.Request) {
 
 	// Find affected users and send notifications
 	// TODO: Refactor this to a shared service with public_alerts.go
-	affectedCount, err := h.broadcastSOSToNearbyUsers(alertID, req.Latitude, req.Longitude, broadcastRadius)
-	if err != nil {
-		h.logger.Printf("Error broadcasting SOS: %v", err)
-		// Don't fail the request
+	// Without a position there is no one "nearby" to warn.
+	affectedCount := 0
+	if locationSource != "UNKNOWN" {
+		affectedCount, err = h.broadcastSOSToNearbyUsers(alertID, lat, lon, broadcastRadius)
+		if err != nil {
+			h.logger.Printf("Error broadcasting SOS: %v", err)
+			// Don't fail the request
+		}
 	}
 
 	// Tell the agencies that respond to SOS.
@@ -107,7 +130,7 @@ func (h *Handler) CreateSOSAlert(w http.ResponseWriter, r *http.Request) {
 
 	// Notify Emergency Contacts
 	// TODO: Implement SMS notification to user's contacts
-	h.notifyEmergencyContacts(userID, req.Latitude, req.Longitude)
+	h.notifyEmergencyContacts(userID, lat, lon)
 
 	// Publish to NATS for real-time dashboard updates
 	h.publishEvent("alert.created", map[string]interface{}{
@@ -115,8 +138,9 @@ func (h *Handler) CreateSOSAlert(w http.ResponseWriter, r *http.Request) {
 		"alert_type":           "SOS",
 		"priority":             "CRITICAL",
 		"classification_level": service.ClassifyAlert("CRITICAL", "SOS"),
-		"latitude":             req.Latitude,
-		"longitude":            req.Longitude,
+		"latitude":             lat,
+		"longitude":            lon,
+		"location_source":      locationSource,
 		"affected_count":       affectedCount,
 	})
 

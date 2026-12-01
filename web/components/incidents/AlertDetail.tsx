@@ -26,6 +26,7 @@ import { Button } from '@/components/ui/button';
 import { Field } from '@/components/ui/panel';
 import { Notice, Spinner } from '@/components/ui/feedback';
 import { Select } from '@/components/ui/form';
+import { useAdminLabels } from '@/lib/deployment';
 
 const REDACTED = '[REDACTED';
 
@@ -73,6 +74,8 @@ export function AlertDetail({ alert, compact }: { alert: Alert; compact?: boolea
     const related = useRelatedAlerts(compact ? null : alert.id);
     const [showCipher, setShowCipher] = useState(false);
     const pKey = priorityKey(alert.priority_class);
+    const labels = useAdminLabels();
+    const noFix = hasNoPosition(alert.location_source);
 
     const invalidate = () => {
         qc.invalidateQueries({ queryKey: qk.alerts });
@@ -176,16 +179,21 @@ export function AlertDetail({ alert, compact }: { alert: Alert; compact?: boolea
                 }
             >
                 <dl className="grid grid-cols-2 gap-x-4 gap-y-3">
-                    <Field label="LGA">{alert.lga_name || 'Unresolved'}</Field>
-                    <Field label="State">{alert.state_name || 'Unresolved'}</Field>
+                    <Field label={labels.level2}>{alert.lga_name || 'Unresolved'}</Field>
+                    <Field label={labels.level1}>{alert.state_name || 'Unresolved'}</Field>
                     <Field label="Coordinates" mono className="col-span-2">
-                        {formatCoord(alert.latitude, alert.longitude)}
+                        {noFix ? 'Not available' : formatCoord(alert.latitude, alert.longitude)}
                     </Field>
                     <Field label="Location source">
                         {locationSourceLabel(alert.location_source)}
                     </Field>
                     <Field label="Impact radius">{formatDistance(alert.impact_radius_meters)}</Field>
                 </dl>
+                {noFix && (
+                    <p className="mt-3 text-xs text-fg-subtle">
+                        The device had no position fix when this was sent. Contact the reporter to establish where they are.
+                    </p>
+                )}
                 {isSensor(alert.location_source) && (
                     <p className="mt-3 text-xs text-fg-subtle">
                         Opened automatically by field sensors, not reported by a person. Confirm it before acting on it alone.
@@ -375,5 +383,12 @@ export function locationSourceLabel(source: string | null | undefined): string {
     const s = String(source || '').replace(/[_ ]/g, '').toUpperCase();
     if (s.startsWith('GOVERNANCE')) return 'Ruler’s domain';
     if (s === 'SENSOR') return 'Field sensor';
+    if (s === 'UNKNOWN') return 'No position fix';
+    if (s === 'LASTKNOWN') return 'Last known position';
     return 'Device GPS';
+}
+
+/** The reporter's device had no position at all (stored without a location). */
+export function hasNoPosition(source: string | null | undefined): boolean {
+    return String(source || '').toUpperCase() === 'UNKNOWN';
 }

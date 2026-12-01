@@ -148,6 +148,7 @@ class ApiService {
         'alert_type': alert.alertType,
         'latitude': alert.latitude,
         'longitude': alert.longitude,
+        'location_source': alert.locationSource,
         'content': alert.content,
       };
 
@@ -197,8 +198,11 @@ class ApiService {
     }
   }
 
-  Future<bool> triggerSOS(
-      double latitude, double longitude, String token) async {
+  /// Sends an SOS. Without a position (no fix at all) it still goes out,
+  /// marked UNKNOWN, so responders are told and can call the person.
+  Future<bool> triggerSOS(double? latitude, double? longitude, String token,
+      {String locationSource = 'GPS'}) async {
+    final known = latitude != null && longitude != null;
     try {
       final url = Uri.parse('$_baseUrl/api/v1/sos');
       final response = await http.post(
@@ -208,8 +212,8 @@ class ApiService {
           'Authorization': 'Bearer $token',
         },
         body: jsonEncode({
-          'latitude': latitude,
-          'longitude': longitude,
+          if (known) ...{'latitude': latitude, 'longitude': longitude},
+          'location_source': known ? locationSource : 'UNKNOWN',
         }),
       );
 

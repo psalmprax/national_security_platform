@@ -1,28 +1,90 @@
-import { STATE_CAPITALS, dotGrid, isInNigeria, makeProjection, nearestCapital } from '../geo';
+import { Bounds, Geometry, dotGrid, geometryPath, inView, makeProjection, placeLabels, pointInGeometry, ringsOf, roughSize, shortAreaName, wrapLon } from '../geo';
 
-describe('national outline', () => {
-    it('contains every state capital', () => {
-        const outside = STATE_CAPITALS.filter((c) => !isInNigeria(c.lon, c.lat)).map((c) => c.capital);
-        expect(outside).toEqual([]);
+// A square country with a lake (hole) and an island.
+const country: Geometry = {
+    type: 'MultiPolygon',
+    coordinates: [
+        [
+            [[0, 0], [10, 0], [10, 10], [0, 10], [0, 0]],
+            [[4, 4], [6, 4], [6, 6], [4, 6], [4, 4]],
+        ],
+        [[[12, 2], [13, 2], [13, 3], [12, 3], [12, 2]]],
+    ],
+};
+const bounds: Bounds = [0, 0, 13, 10];
+
+// Fiji: islands either side of 180°, outline in plain longitudes.
+const fiji: Geometry = {
+    type: 'MultiPolygon',
+    coordinates: [
+        [[[177, -18.5], [179.9, -18.5], [179.9, -16], [177, -16], [177, -18.5]]],
+        [[[-180, -17.2], [-179.7, -17.2], [-179.7, -16.8], [-180, -16.8], [-180, -17.2]]],
+    ],
+};
+const fijiBounds: Bounds = [177, -18.5, 180.3, -16];
+
+describe('point in a country', () => {
+    it('handles holes and islands', () => {
+        expect(pointInGeometry(2, 2, country)).toBe(true);
+        expect(pointInGeometry(5, 5, country)).toBe(false); // in the lake
+        expect(pointInGeometry(12.5, 2.5, country)).toBe(true); // on the island
+        expect(pointInGeometry(11, 5, country)).toBe(false);
+        expect(pointInGeometry(1, 1, null)).toBe(false);
+        expect(ringsOf({ type: 'Polygon', coordinates: [[[0, 0], [1, 0], [0, 1], [0, 0]]] })).toHaveLength(1);
     });
-    it('excludes neighbouring capitals', () => {
-        expect(isInNigeria(2.42, 6.37)).toBe(false); // Cotonou
-        expect(isInNigeria(2.11, 13.51)).toBe(false); // Niamey
-        expect(isInNigeria(11.52, 3.87)).toBe(false); // Yaoundé
-    });
-    it('produces a dot grid only inside the outline', () => {
-        const dots = dotGrid(0.5);
-        expect(dots.length).toBeGreaterThan(100);
-        expect(dots.every(([lon, lat]) => isInNigeria(lon, lat))).toBe(true);
+    it('handles a country across the antimeridian', () => {
+        expect(wrapLon(-179.8, fijiBounds)).toBeCloseTo(180.2);
+        expect(wrapLon(178, fijiBounds)).toBe(178);
+        expect(pointInGeometry(180.15, -17, fiji, fijiBounds)).toBe(true);
+        expect(inView(-179.8, -17, fijiBounds)).toBe(true);
+        expect(inView(0, 0, fijiBounds)).toBe(false);
     });
 });
 
-describe('projection and lookup', () => {
-    it('projects north to the top of the map', () => {
-        const { project } = makeProjection(1000);
-        expect(project(8, 13)[1]).toBeLessThan(project(8, 5)[1]);
+describe('drawing', () => {
+    it('projects north up and keeps shapes away from the equator', () => {
+        const { project, height } = makeProjection(bounds, 1000);
+        expect(project(5, 9)[1]).toBeLessThan(project(5, 1)[1]);
+        expect(project(0, 10)).toEqual([0, 0]);
+        expect(height).toBeGreaterThan(700);
+        // Norway-like latitudes: a degree of longitude is about half a degree of latitude.
+        const north = makeProjection([5, 58, 15, 71], 1000);
+        expect(north.height).toBeGreaterThan(2000);
     });
-    it('finds the nearest capital', () => {
-        expect(nearestCapital(7.5, 9.1)?.capital).toBe('Abuja');
+    it('draws every ring and a dot grid only inside the country', () => {
+        const { project } = makeProjection(bounds, 1000);
+        expect(geometryPath(country, project).match(/Z/g)).toHaveLength(3);
+        const dots = dotGrid(country, bounds, 30);
+        expect(dots.length).toBeGreaterThan(300);
+        expect(dots.every(([lon, lat]) => pointInGeometry(lon, lat, country))).toBe(true);
+        expect(dotGrid(country, [0, 0, 0, 0])).toEqual([]);
+    });
+    it('rejects positions that are missing or far outside', () => {
+        expect(inView(5, 5, bounds)).toBe(true);
+        expect(inView(13.5, 10.5, bounds)).toBe(true);
+        expect(inView(40, 5, bounds)).toBe(false);
+        expect(inView(NaN, 5, bounds)).toBe(false);
+    });
+});
+
+describe('labels', () => {
+    it('keeps the heaviest labels that do not overlap', () => {
+        const kept = placeLabels(
+            [
+                { x: 100, y: 100, text: 'Small', weight: 1 },
+                { x: 105, y: 102, text: 'Big region', weight: 10 },
+                { x: 400, y: 100, text: 'Far', weight: 0.5 },
+            ],
+            12,
+        );
+        expect(kept.map((k) => k.text)).toEqual(['Big region', 'Far']);
+        expect(placeLabels([{ x: 0, y: 0, text: 'a', weight: 1 }, { x: 500, y: 0, text: 'b', weight: 1 }], 12, 1)).toHaveLength(1);
+    });
+    it('sizes areas and shortens names', () => {
+        expect(roughSize(country)).toBeCloseTo(100 - 4 + 1);
+        expect(roughSize(undefined)).toBe(0);
+        expect(shortAreaName('Western North Region', 'Region')).toBe('Western North');
+        expect(shortAreaName('Lagos', 'State')).toBe('Lagos');
+        expect(shortAreaName('Region', 'Region')).toBe('Region');
     });
 });

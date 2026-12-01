@@ -1,6 +1,5 @@
 import { Alert } from './api';
-import { PriorityKey, humanize, priorityKey, toDate } from './format';
-import { nearestCapital } from './geo';
+import { PriorityKey, getDisplayTimeZone, humanize, priorityKey, toDate } from './format';
 
 const HOUR = 3_600_000;
 
@@ -26,10 +25,9 @@ export function isOpen(a: Pick<Alert, 'status'>): boolean {
     return !CLOSED.has(String(a.status || '').toUpperCase());
 }
 
+/** The first-level area (state, region, county) the server placed the alert in. */
 export function stateOf(a: Alert): string {
-    if (a.state_name && a.state_name !== 'Unknown') return a.state_name;
-    if (a.latitude || a.longitude) return nearestCapital(a.longitude, a.latitude)?.state ?? 'Unknown';
-    return 'Unknown';
+    return a.state_name && a.state_name !== 'Unknown' ? a.state_name : 'Unknown';
 }
 
 /** Every number on the strategic overview is derived here, from the alerts the API returned. */
@@ -44,7 +42,7 @@ export function computeAlertStats(alerts: Alert[], now: number = Date.now()): Al
     const hourly = Array.from({ length: 24 }, (_, i) => {
         const start = hourStart - (23 - i) * HOUR;
         const d = new Date(start);
-        const label = d.toLocaleTimeString('en-GB', { timeZone: 'Africa/Lagos', hour: '2-digit', hour12: false });
+        const label = d.toLocaleTimeString('en-GB', { timeZone: getDisplayTimeZone(), hour: '2-digit', hour12: false });
         return { label, start, CRITICAL: 0, URGENT: 0, ROUTINE: 0, UNKNOWN: 0 };
     });
     last24h.forEach((a) => {

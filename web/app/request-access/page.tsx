@@ -8,6 +8,7 @@ import { cn } from '@/lib/cn';
 import { AuthLayout } from '@/components/auth/AuthLayout';
 import { Button } from '@/components/ui/button';
 import { FormField, Input } from '@/components/ui/form';
+import { phonePlaceholder, useDeployment } from '@/lib/deployment';
 
 const ROLES = [
     { value: 'AGENCY_OFFICER', label: 'Agency officer', description: 'Police, DSS, NSCDC, military or emergency services' },
@@ -19,6 +20,7 @@ const ROLES = [
 
 export default function RequestAccessPage() {
     const [form, setForm] = useState({ firstName: '', lastName: '', phone: '', email: '', password: '', role: 'AGENCY_OFFICER', rank: '', badge: '' });
+    const deployment = useDeployment().data;
     const [loading, setLoading] = useState(false);
     const [error, setError] = useState<string | null>(null);
     const [done, setDone] = useState(false);
@@ -121,7 +123,7 @@ export default function RequestAccessPage() {
                     </FormField>
                 </div>
                 <FormField label="Phone number" htmlFor="ph" required>
-                    <Input id="ph" type="tel" autoComplete="tel" placeholder="+234 800 000 0000" className="font-mono" value={form.phone} onChange={set('phone')} />
+                    <Input id="ph" type="tel" autoComplete="tel" placeholder={phonePlaceholder(deployment)} className="font-mono" value={form.phone} onChange={set('phone')} />
                 </FormField>
                 <FormField label="Official email" htmlFor="em" hint="Use your agency address where you have one.">
                     <Input id="em" type="email" autoComplete="email" value={form.email} onChange={set('email')} />

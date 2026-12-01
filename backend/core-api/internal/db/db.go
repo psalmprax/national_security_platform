@@ -11,6 +11,10 @@ import (
 	"github.com/redis/go-redis/v9"
 )
 
+// AreaCountry is the deployment's country (ISO 3166-1 alpha-2): place names
+// come from its own administrative areas.
+var AreaCountry = "NG"
+
 var (
 	Pool          *pgxpool.Pool
 	RedisClient   *redis.Client

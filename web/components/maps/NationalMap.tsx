@@ -2,7 +2,8 @@
 
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { cn } from '@/lib/cn';
-import { BOUNDS, NIGERIA_OUTLINE, STATE_CAPITALS, dotGrid, makeProjection } from '@/lib/geo';
+import { Bounds, Geometry, dotGrid, geometryPath, inView, makeProjection, placeLabels, roughSize, shortAreaName } from '@/lib/geo';
+import { Area, Deployment, useAreas, useDeployment } from '@/lib/deployment';
 import { PRIORITY_META, priorityKey } from '@/lib/format';
 
 export interface MapPoint {
@@ -15,37 +16,18 @@ export interface MapPoint {
 }
 
 const W = 1000;
-const proj = makeProjection(W);
-const DOTS = dotGrid(0.2);
-const OUTLINE_PATH =
-    NIGERIA_OUTLINE.map(([lon, lat], i) => {
-        const [x, y] = proj.project(lon, lat);
-        return `${i === 0 ? 'M' : 'L'}${x.toFixed(1)},${y.toFixed(1)}`;
-    }).join(' ') + ' Z';
-
-const LABELLED = new Set(['Abuja', 'Ikeja', 'Kano', 'Port Harcourt', 'Maiduguri', 'Sokoto', 'Ibadan', 'Enugu', 'Jos', 'Yola', 'Kaduna', 'Calabar']);
-
-function inBounds(p: MapPoint) {
-    return (
-        Number.isFinite(p.lat) &&
-        Number.isFinite(p.lon) &&
-        !(p.lat === 0 && p.lon === 0) &&
-        p.lon >= BOUNDS.minLon - 1 &&
-        p.lon <= BOUNDS.maxLon + 1 &&
-        p.lat >= BOUNDS.minLat - 1 &&
-        p.lat <= BOUNDS.maxLat + 1
-    );
-}
 
 /**
  * National overview map drawn entirely in SVG: works offline, prints cleanly
- * and needs no map token. Incidents are plotted at their reported coordinates.
+ * and needs no map token. It draws whichever country this deployment serves
+ * (its outline and, for signed-in users, its first-level areas), and plots
+ * incidents at their reported coordinates.
  */
 export function NationalMap({
     points,
     selectedId,
     onSelect,
-    showCapitals = true,
+    showAreas = true,
     className,
     legend = true,
     labelPx = 12,
@@ -53,12 +35,63 @@ export function NationalMap({
     points: MapPoint[];
     selectedId?: string | null;
     onSelect?: (id: string) => void;
-    showCapitals?: boolean;
+    /** Draw the country's first-level areas (needs a signed-in user). */
+    showAreas?: boolean;
     className?: string;
     legend?: boolean;
     /** On-screen label size in pixels, kept constant however large the map renders. */
     labelPx?: number;
 }) {
+    const { data: deployment, isError, isLoading } = useDeployment();
+    const { data: areas } = useAreas(1, { geometry: true, enabled: showAreas && !!deployment });
+
+    if (!deployment) {
+        return (
+            <div className={cn('relative flex items-center justify-center bg-grid', className)} role="img" aria-label="Map">
+                <span className="text-xs text-fg-subtle">{isLoading ? 'Loading map…' : isError ? 'Map unavailable: the server could not be reached' : 'Map unavailable'}</span>
+            </div>
+        );
+    }
+    return (
+        <CountryMap
+            deployment={deployment}
+            areas={showAreas ? areas ?? [] : []}
+            points={points}
+            selectedId={selectedId}
+            onSelect={onSelect}
+            className={className}
+            legend={legend}
+            labelPx={labelPx}
+        />
+    );
+}
+
+function CountryMap({
+    deployment,
+    areas,
+    points,
+    selectedId,
+    onSelect,
+    className,
+    legend,
+    labelPx,
+}: {
+    deployment: Deployment;
+    areas: Area[];
+    points: MapPoint[];
+    selectedId?: string | null;
+    onSelect?: (id: string) => void;
+    className?: string;
+    legend: boolean;
+    labelPx: number;
+}) {
+    const bounds = deployment.map.bounds as Bounds;
+    const proj = useMemo(() => makeProjection(bounds, W), [bounds]);
+    const outline = deployment.outline as Geometry;
+    const outlinePath = useMemo(() => geometryPath(outline, proj.project), [outline, proj]);
+    const dots = useMemo(() => dotGrid(outline, bounds, 60), [outline, bounds]);
+    const dotR = useMemo(() => Math.max(1.5, (W / 60) * 0.18), []);
+
     const svgRef = useRef<SVGSVGElement>(null);
     const [unitsPerPx, setUnitsPerPx] = useState(1.6);
     useEffect(() => {
@@ -72,56 +105,79 @@ export function NationalMap({
         });
         ro.observe(el);
         return () => ro.disconnect();
-    }, []);
+    }, [proj.height]);
     const labelSize = labelPx * unitsPerPx;
 
+    // Areas with real borders are outlined; seeded placeholders get a marker.
+    const drawn = useMemo(
+        () =>
+            areas.map((a) => {
+                const bordered = !!a.geometry && a.source !== 'seed';
+                const center = a.center ? proj.project(a.center[0], a.center[1]) : null;
+                return { area: a, bordered, path: bordered ? geometryPath(a.geometry, proj.project) : '', center, weight: bordered ? roughSize(a.geometry) : 1 };
+            }),
+        [areas, proj],
+    );
+    const labels = useMemo(
+        () =>
+            placeLabels(
+                drawn
+                    .filter((d) => d.center)
+                    .map((d) => ({ x: d.center![0], y: d.center![1], text: shortAreaName(d.area.name, deployment.labels.level1), weight: d.weight, id: d.area.id })),
+                labelSize,
+            ),
+        [drawn, labelSize, deployment.labels.level1],
+    );
+
     const { plotted, missing } = useMemo(() => {
-        const plotted = points.filter(inBounds);
+        const plotted = points.filter((p) => inView(p.lon, p.lat, bounds));
         // Draw lower priorities first so critical incidents sit on top.
         plotted.sort((a, b) => rank(b) - rank(a));
         return { plotted, missing: points.length - plotted.length };
-    }, [points]);
+    }, [points, bounds]);
 
     return (
         <div className={cn('relative', className)}>
-            <svg ref={svgRef} viewBox={`0 0 ${W} ${proj.height.toFixed(0)}`} className="h-full w-full" role="img" aria-label="Map of Nigeria with reported incidents">
+            <svg
+                ref={svgRef}
+                viewBox={`0 0 ${W} ${proj.height.toFixed(0)}`}
+                className="h-full w-full"
+                role="img"
+                aria-label={`Map of ${deployment.country.name} with reported incidents`}
+            >
                 <g aria-hidden>
-                    {DOTS.map(([lon, lat], i) => {
+                    {dots.map(([lon, lat], i) => {
                         const [x, y] = proj.project(lon, lat);
-                        return <circle key={i} cx={x} cy={y} r={3} fill="rgb(var(--map-land-strong))" opacity={0.7} />;
+                        return <circle key={i} cx={x} cy={y} r={dotR} fill="rgb(var(--map-land-strong))" opacity={0.7} />;
                     })}
-                    <path d={OUTLINE_PATH} fill="rgb(var(--map-land) / 0.25)" stroke="rgb(var(--map-land-strong))" strokeWidth={2} strokeLinejoin="round" />
+                    <path d={outlinePath} fill="rgb(var(--map-land) / 0.25)" stroke="rgb(var(--map-land-strong))" strokeWidth={2} strokeLinejoin="round" />
                 </g>
 
-                {showCapitals && (
-                    <g aria-hidden>
-                        {STATE_CAPITALS.map((c) => {
-                            const [x, y] = proj.project(c.lon, c.lat);
-                            const isAbuja = c.capital === 'Abuja';
-                            return (
-                                <g key={c.code}>
-                                    {isAbuja ? (
-                                        <rect x={x - 6} y={y - 6} width={12} height={12} transform={`rotate(45 ${x} ${y})`} fill="rgb(var(--fg-muted))" />
-                                    ) : (
-                                        <rect x={x - 3} y={y - 3} width={6} height={6} fill="rgb(var(--fg-subtle))" />
-                                    )}
-                                    {LABELLED.has(c.capital) && (
-                                        <text
-                                            x={x + labelSize * 0.55}
-                                            y={y + labelSize * 0.35}
-                                            fontSize={isAbuja ? labelSize * 1.1 : labelSize}
-                                            fontWeight={isAbuja ? 600 : 500}
-                                            fill={isAbuja ? 'rgb(var(--fg-muted))' : 'rgb(var(--fg-subtle))'}
-                                            style={{ fontFamily: 'var(--font-sans, Inter), sans-serif' }}
-                                        >
-                                            {c.capital === 'Ikeja' ? 'Lagos' : c.capital}
-                                        </text>
-                                    )}
-                                </g>
-                            );
-                        })}
-                    </g>
-                )}
+                <g aria-hidden>
+                    {drawn.map((d) =>
+                        d.bordered ? (
+                            <path key={d.area.id} d={d.path} fill="none" stroke="rgb(var(--map-land-strong))" strokeOpacity={0.9} strokeWidth={1.4} strokeLinejoin="round" />
+                        ) : d.center ? (
+                            <rect key={d.area.id} x={d.center[0] - 3} y={d.center[1] - 3} width={6} height={6} fill="rgb(var(--fg-subtle))" />
+                        ) : null,
+                    )}
+                    {labels.map((l) => (
+                        <text
+                            key={l.id}
+                            x={l.x}
+                            y={l.y + labelSize * 0.35}
+                            textAnchor="middle"
+                            fontSize={labelSize}
+                            fontWeight={500}
+                            fill="rgb(var(--fg-subtle))"
+                            style={{ fontFamily: 'var(--font-sans, Inter), sans-serif', paintOrder: 'stroke' }}
+                            stroke="rgb(var(--canvas) / 0.7)"
+                            strokeWidth={labelSize * 0.25}
+                        >
+                            {l.text}
+                        </text>
+                    ))}
+                </g>
 
                 <g>
                     {plotted.map((p) => {
@@ -169,7 +225,7 @@ export function NationalMap({
                             Asset
                         </span>
                     )}
-                    {missing > 0 && <span className="text-fg-subtle">· {missing} without coordinates</span>}
+                    {missing > 0 && <span className="text-fg-subtle">· {missing} without a position on this map</span>}
                 </div>
             )}
         </div>

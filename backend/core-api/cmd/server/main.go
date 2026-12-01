@@ -48,7 +48,9 @@ type SubmitAlertRequest struct {
 	AlertType string  `json:"alert_type"`
 	Latitude  float64 `json:"latitude"`
 	Longitude float64 `json:"longitude"`
-	Content   string  `json:"content"`
+	// GPS (default), LAST_KNOWN or UNKNOWN (no fix: stored without a location).
+	LocationSource string `json:"location_source,omitempty"`
+	Content        string `json:"content"`
 }
 
 type Response struct {
@@ -134,6 +136,7 @@ func main() {
 	if err := db.RunMigrations(); err != nil {
 		log.Fatalf("Failed to run database migrations: %v", err)
 	}
+	initCountry()
 
 	// Role definitions: seed built-in roles on first run, then serve grants from the database.
 	rbac.Init(db.Pool)
@@ -328,6 +331,8 @@ func main() {
 	r.Post("/api/v1/auth/login", handleLogin)
 	// Server time for sensors without a reliable clock (no sign-in needed).
 	r.Get("/api/v1/time", handleTime)
+	// The deployment's country, map and area names (no sign-in needed).
+	r.Get("/api/v1/deployment", handleDeployment)
 	r.Post("/api/v1/auth/dashboard-login", handleDashboardLogin)
 	r.Post("/api/v1/auth/request-access", handleRequestAccess)
 	r.Post("/api/v1/auth/logout", handleLogout)
@@ -347,6 +352,7 @@ func main() {
 		r.Use(middleware.AuthMiddleware)
 
 		r.Get("/api/v1/auth/me", handleMe)
+		r.Get("/api/v1/geo/areas", handleGeoAreas)
 
 		// Reporting (mobile app and dashboard)
 		r.Post("/api/v1/alerts", func(w http.ResponseWriter, r *http.Request) {
@@ -728,7 +734,7 @@ func handleSubmitAlert(w http.ResponseWriter, r *http.Request, alertService *ser
 		return
 	}
 
-	alert, err := alertService.SubmitAlert(r.Context(), userID, req.AlertType, req.Latitude, req.Longitude, req.Content)
+	alert, err := alertService.SubmitAlertFrom(r.Context(), userID, req.AlertType, req.Latitude, req.Longitude, req.LocationSource, req.Content)
 	if err != nil {
 		respondJSON(w, http.StatusInternalServerError, Response{Success: false, Message: "Failed to submit alert"})
 		return

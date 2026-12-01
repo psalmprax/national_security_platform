@@ -10,6 +10,7 @@ import { AuthLayout } from '@/components/auth/AuthLayout';
 import { Button } from '@/components/ui/button';
 import { FormField, Input } from '@/components/ui/form';
 import { Notice } from '@/components/ui/feedback';
+import { phonePlaceholder, useDeployment } from '@/lib/deployment';
 
 const REASONS: Record<string, string> = {
     session_expired: 'Your session ended after a period of inactivity. Sign in again to continue.',
@@ -21,6 +22,7 @@ function LoginForm() {
     const { login } = useAuth();
     const params = useSearchParams() ?? new URLSearchParams();
     const [phone, setPhone] = useState('');
+    const deployment = useDeployment().data;
     const [password, setPassword] = useState('');
     const [show, setShow] = useState(false);
     const [loading, setLoading] = useState(false);
@@ -71,7 +73,7 @@ function LoginForm() {
                         type="tel"
                         inputMode="tel"
                         autoComplete="username"
-                        placeholder="+234 800 000 0000"
+                        placeholder={phonePlaceholder(deployment)}
                         value={phone}
                         onChange={(e) => setPhone(e.target.value)}
                         required

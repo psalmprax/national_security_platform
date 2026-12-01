@@ -11,11 +11,14 @@ import {
     formatMs,
     formatNumber,
     formatPercent,
+    getDisplayTimeZone,
     humanize,
     priorityKey,
+    setDisplayTimeZone,
     shortId,
     statusTone,
     timeAgo,
+    zoneLabel,
 } from '../format';
 
 describe('priorityKey', () => {
@@ -95,8 +98,10 @@ describe('timeAgo', () => {
     });
 });
 
-describe('dates in West Africa Time', () => {
-    const t = '2026-12-01T05:12:44Z'; // 06:12:44 WAT
+describe("dates in the deployment's time zone", () => {
+    const t = '2026-12-01T05:12:44Z'; // 06:12:44 in Lagos, 08:12:44 in Nairobi
+    beforeEach(() => setDisplayTimeZone('Africa/Lagos'));
+    afterAll(() => setDisplayTimeZone(undefined));
     it('formats date and time, with seconds on request', () => {
         expect(formatDateTime(t)).toBe('01 Dec 2026, 06:12');
         expect(formatDateTime(t, { seconds: true })).toBe('01 Dec 2026, 06:12:44');
@@ -106,6 +111,19 @@ describe('dates in West Africa Time', () => {
     it('shows a dash for missing or invalid dates', () => {
         expect(formatDateTime(null)).toBe('—');
         expect(formatDate('not a date')).toBe('—');
+    });
+    it("follows another country's zone, and ignores zones the browser does not know", () => {
+        setDisplayTimeZone('Africa/Nairobi');
+        expect(getDisplayTimeZone()).toBe('Africa/Nairobi');
+        expect(formatDateTime(t)).toBe('01 Dec 2026, 08:12');
+        expect(formatClock(new Date(t))).toBe('08:12:44');
+        setDisplayTimeZone('Mars/Olympus_Mons');
+        expect(getDisplayTimeZone()).toBeUndefined();
+    });
+    it('names the zone', () => {
+        expect(zoneLabel('UTC', new Date(t))).toBe('UTC');
+        expect(zoneLabel('Africa/Lagos', new Date(t))).toMatch(/GMT\+1|WAT/);
+        expect(zoneLabel('Not/AZone')).toBe('Local');
     });
 });
 

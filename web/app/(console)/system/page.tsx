@@ -41,6 +41,7 @@ import {
     formatMs,
     formatNumber,
     formatPercent,
+    getDisplayTimeZone,
     humanize,
     statusTone,
     timeAgo,
@@ -367,7 +368,7 @@ function UplinkTab({ q }: { q: ReturnType<typeof useUplink> }) {
     if (q.isLoading || !q.data) return <div className="skeleton h-72" />;
     const u = q.data;
     const c = u.current;
-    const labels = u.samples.map((s) => new Date(s.at).toLocaleTimeString('en-GB', { timeZone: 'Africa/Lagos', hour: '2-digit', minute: '2-digit' }));
+    const labels = u.samples.map((s) => new Date(s.at).toLocaleTimeString('en-GB', { timeZone: getDisplayTimeZone(), hour: '2-digit', minute: '2-digit' }));
 
     return (
         <div className="space-y-4">

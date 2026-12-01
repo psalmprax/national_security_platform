@@ -42,7 +42,7 @@ Everything country-specific moves into a pack chosen per deployment: languages, 
 
 | Element | Status | Notes |
 | --- | --- | --- |
-| Country packs | Designed only | Nigeria is built in: states and LGAs tables, NIN/NIMC checks, the traditional-ruler hierarchy, +234 numbers, Africa's Talking SMS. A first piece exists: app messages come in English and French, with a deployment default language. |
+| Country packs | Partly built | The country's geography is per deployment (section 4a). App messages come in English and French, with a deployment default language. Still Nigerian: NIN/NIMC checks, the traditional-ruler hierarchy, Africa's Talking SMS. |
 | Second pilot (francophone West Africa), Arabic test build for right-to-left | Designed only | |
 
 ## 4. Geography and public alerts
@@ -52,8 +52,36 @@ Everything country-specific moves into a pack chosen per deployment: languages, 
 
 | Element | Status | Notes |
 | --- | --- | --- |
-| H3 cell index and cell topics | Designed only | Today alerts are placed by PostGIS point and LGA/state lookup. |
+| H3 cell index and cell topics | Designed only | Today alerts are placed by PostGIS point and the deployment's own areas (section 4a). |
 | CAP in and out | Designed only | Public alerts exist (`handlers/public_alerts.go`) but not in CAP format. |
+
+## 4a. Every country sees its own map
+
+A deployment names its country with `NSP_COUNTRY` (ISO 3166-1, for example `GH` or `KEN`; without it, a country-code `NSP_TENANT` is used, then Nigeria). From that alone:
+
+- **Outline and map view.** Every country's outline, map centre and bounds are built into core-api (`internal/geo/countries.json.gz`, 237 countries from Natural Earth, public domain). The dashboard's sign-in page, offline map and street map open on that country; countries across the antimeridian (Fiji, Russia) stay in one piece.
+- **Its own areas.** First- and second-level areas (states and LGAs in Nigeria, regions and districts in Ghana, counties and sub-counties in Kenya) are loaded once per deployment with `geo-import -country GH -all` (geoBoundaries gbOpen, open licences) or from the country's official GeoJSON with `-file`. The national outline can be replaced by the official one with `-level 0`. Areas with the same code or name are updated in place; the rest of that level is retired, not deleted.
+- **Its own words, time and numbers.** Labels for the two levels (State/LGA, Region/District, County/Sub-county; `NSP_ADMIN1_LABEL` and `NSP_ADMIN2_LABEL` override), the country's time zone (IANA; `NSP_TIMEZONE` overrides) and its dialling code reach the dashboard through `GET /api/v1/deployment`.
+- **Place names from its own areas.** An incident is named after the area that contains it, or the nearest within 25 km (coasts, borders); otherwise it is "Unknown". Safety scores, search and response-team matching use the same areas. Another country's areas are never used.
+- **No invented positions.** A report or SOS sent without a position fix uses the device's last known position (marked `LAST_KNOWN`), or goes out with no position (`UNKNOWN`) rather than at a made-up place; the SOS is still accepted and responders are told.
+
+| Element | Status | Notes |
+| --- | --- | --- |
+| Built-in outline, map view, time zone and dialling code for every country | Built | `internal/geo`, rebuilt with `tools/geo/build_countries.py`. |
+| `GET /api/v1/deployment` (public) and `GET /api/v1/geo/areas` | Built | Used by the sign-in page, maps, labels and clocks. |
+| Area import (geoBoundaries or official files), outline override | Built | `cmd/geo-import`; CI imports Ghana and checks the result end to end. |
+| Area names per country across the dashboard | Built | Tables, filters, search, strategic overview, agency jurisdiction. |
+| Reports and SOS without a position fix | Built | App: `PositionFix`; server: `location_source` `LAST_KNOWN` / `UNKNOWN`. |
+| Self-hosted map tiles for offline street maps | Partly built | `NSP_MAP_STYLE_URL` picks the street-map style; the offline SVG map needs no tiles. A MapLibre build with the country's own tiles is still to do. |
+| Nigerian demo incidents and users from early migrations | Designed only | Seeded in every database; a non-Nigerian deployment should remove them before go-live. |
+
+Setting up a new country:
+
+```sh
+NSP_COUNTRY=GH NSP_TENANT=gh                        # in the core-api environment
+DATABASE_URL=... geo-import -country GH -all        # outline, regions, districts
+DATABASE_URL=... geo-import -country GH -level 2 -file districts.geojson -source "Ghana Statistical Service"   # official file instead
+```
 
 ## 5. Near real time
 

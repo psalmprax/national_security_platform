@@ -42,6 +42,7 @@ import { EmptyState, ErrorState, Notice } from '@/components/ui/feedback';
 import { FormField, Input, SearchInput, Select, Textarea } from '@/components/ui/form';
 import { Dialog } from '@/components/ui/overlay';
 import { Column, DataTable } from '@/components/ui/table';
+import { useAdminLabels } from '@/lib/deployment';
 
 const TABS = ['users', 'roles', 'agencies', 'audit'] as const;
 type Tab = (typeof TABS)[number];
@@ -823,6 +824,9 @@ function AgenciesTab() {
     const qc = useQueryClient();
     const [open, setOpen] = useState(false);
     const [form, setForm] = useState({ name: '', acronym: '', type: 'POLICE', jurisdiction_scope: 'FEDERAL' });
+    const labels = useAdminLabels();
+    // Stored values stay FEDERAL / STATE / LGA; each country sees its own names.
+    const scopeLabel: Record<string, string> = { FEDERAL: 'National', STATE: labels.level1, LGA: labels.level2 };
 
     const create = useMutation({
         mutationFn: async () => {
@@ -852,7 +856,7 @@ function AgenciesTab() {
             ),
         },
         { key: 'type', header: 'Type', cell: (a) => <Badge>{humanize(a.type)}</Badge> },
-        { key: 'scope', header: 'Jurisdiction', cell: (a) => <span className="text-fg-muted">{humanize(a.jurisdiction_scope)}</span> },
+        { key: 'scope', header: 'Jurisdiction', cell: (a) => <span className="text-fg-muted">{scopeLabel[String(a.jurisdiction_scope).toUpperCase()] ?? humanize(a.jurisdiction_scope)}</span> },
         {
             key: 'types',
             header: 'Responds to',
@@ -926,7 +930,7 @@ function AgenciesTab() {
                         <Select id="ag-scope" value={form.jurisdiction_scope} onChange={(e) => setForm({ ...form, jurisdiction_scope: e.target.value })}>
                             {['FEDERAL', 'STATE', 'LGA'].map((t) => (
                                 <option key={t} value={t}>
-                                    {humanize(t)}
+                                    {scopeLabel[t]}
                                 </option>
                             ))}
                         </Select>

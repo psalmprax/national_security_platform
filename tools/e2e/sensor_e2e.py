@@ -10,61 +10,16 @@ this). Environment:
   E2E_USER_ID     an ACTIVE SYSTEM_ADMIN user with TOP_SECRET clearance
   MQTT_HOST, MQTT_PORT, MQTT_CA   the broker's TLS listener
 """
-import base64
-import hashlib
-import hmac
-import json
 import os
 import subprocess
 import sys
 import time
-import urllib.request
 
-API = os.environ.get("API", "http://localhost:8080")
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from sensor_e2e_lib import call, check, wait_for  # noqa: E402
+
 HERE = os.path.dirname(os.path.abspath(__file__))
 SIM = os.path.join(HERE, "..", "sensor-sim", "sensorsim.py")
-
-
-def session_token(user_id: str) -> str:
-    def b64(obj) -> str:
-        return base64.urlsafe_b64encode(json.dumps(obj, separators=(",", ":")).encode()).rstrip(b"=").decode()
-
-    head = b64({"alg": "HS256", "typ": "JWT"})
-    body = b64({"user_id": user_id, "role": "SYSTEM_ADMIN", "clearance_level": "TOP_SECRET", "exp": int(time.time()) + 3600})
-    sig = hmac.new(os.environ["JWT_SECRET"].encode(), f"{head}.{body}".encode(), hashlib.sha256).digest()
-    return f"{head}.{body}." + base64.urlsafe_b64encode(sig).rstrip(b"=").decode()
-
-
-TOKEN = session_token(os.environ["E2E_USER_ID"])
-
-
-def call(method: str, path: str, body=None, auth=True):
-    req = urllib.request.Request(API + path, method=method, data=json.dumps(body).encode() if body is not None else None)
-    req.add_header("Content-Type", "application/json")
-    if auth:
-        req.add_header("Authorization", "Bearer " + TOKEN)
-    try:
-        with urllib.request.urlopen(req, timeout=10) as r:
-            text = r.read().decode()
-            return r.status, (json.loads(text) if text and text[0] in "[{" else text)
-    except urllib.error.HTTPError as e:
-        return e.code, e.read().decode()
-
-
-def check(ok: bool, what: str):
-    print(("PASS " if ok else "FAIL ") + what, flush=True)
-    if not ok:
-        sys.exit(1)
-
-
-def wait_for(fn, what: str, timeout=20):
-    deadline = time.time() + timeout
-    while time.time() < deadline:
-        got = fn()
-        if got:
-            return got
-        time.sleep(0.5)
-    check(False, what)
 
 
 status, t = call("GET", "/api/v1/time", auth=False)

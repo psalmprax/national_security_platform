@@ -11,6 +11,7 @@ import { EmptyState, ErrorState } from '@/components/ui/feedback';
 import { SearchInput } from '@/components/ui/form';
 import { Segmented } from '@/components/ui/tabs';
 import { Column, DataTable } from '@/components/ui/table';
+import { useAdminLabels } from '@/lib/deployment';
 
 const RISK: Record<string, { label: string; tone: Tone; bar: string }> = {
     very_safe: { label: 'Very safe', tone: 'success', bar: 'bg-success' },
@@ -24,9 +25,10 @@ const riskKey = (r: string) => String(r || '').toLowerCase().replace(/\s+/g, '_'
 
 type Filter = 'all' | 'elevated';
 
-/** Per-LGA safety index computed server-side from incident history. */
+/** Safety index per second-level area (LGA, district, county…) computed server-side from incident history. */
 export function SafetyIndex() {
     const scores = useSafetyScores();
+    const labels = useAdminLabels();
     const [q, setQ] = useState('');
     const [filter, setFilter] = useState<Filter>('all');
 
@@ -41,7 +43,7 @@ export function SafetyIndex() {
     const columns: Column<SafetyScore>[] = [
         {
             key: 'lga',
-            header: 'LGA',
+            header: labels.level2,
             cell: (s) => (
                 <div>
                     <div className="font-medium text-fg">{s.lga_name}</div>
@@ -101,12 +103,12 @@ export function SafetyIndex() {
                     value={filter}
                     onChange={setFilter}
                     items={[
-                        { id: 'all', label: 'All LGAs' },
+                        { id: 'all', label: `All ${labels.level2_plural}` },
                         { id: 'elevated', label: 'Elevated risk' },
                     ]}
                 />
                 <span className="text-xs text-fg-subtle">Lowest scores first · incident counts include all recorded reports</span>
-                <SearchInput value={q} onChange={setQ} placeholder="Find LGA or state" className="ml-auto w-[240px]" />
+                <SearchInput value={q} onChange={setQ} placeholder={`Find ${labels.level2} or ${labels.level1.toLowerCase()}`} className="ml-auto w-[240px]" />
             </div>
             {scores.isError ? (
                 <ErrorState description={scores.error.message} />
@@ -120,7 +122,7 @@ export function SafetyIndex() {
                     empty={
                         <EmptyState
                             title="No safety scores yet"
-                            description="Scores are computed per LGA once incident history is available in the analytics service."
+                            description={`Scores are computed per ${labels.level2} once this country's ${labels.level2_plural.toLowerCase()} are loaded and incidents are recorded.`}
                         />
                     }
                 />

@@ -22,7 +22,7 @@ func CreateAlert(ctx context.Context, alert *models.Alert) error {
 			location_source, classification_level
 		) VALUES (
 			$1, $2, $3, $4,
-			ST_SetSRID(ST_MakePoint($5, $6), 4326), $7, $8,
+			CASE WHEN $12 = 'UNKNOWN' THEN NULL ELSE ST_SetSRID(ST_MakePoint($5, $6), 4326) END, $7, $8,
 			$9, $10, $11, $12, $13
 		)
 	`
@@ -302,53 +302,61 @@ func GetAssetsByAgency(ctx context.Context, agencyID uuid.UUID) ([]models.Asset,
 
 // GetRecentAlerts retrieves the most recent alerts with a limit, filtering based on clearance
 func GetRecentAlerts(ctx context.Context, limit int, clearanceLevel string) ([]models.Alert, error) {
-	// Hybrid spatial resolution strategy:
-	// 1. Try boundary-based LGA resolution (ST_Contains)
-	// 2. Fallback to nearest-neighbor using LGA centroids
-	// 3. Always resolve state via boundary or fallback
+	// Place names come from the deployment's own areas: the area containing
+	// the incident, or failing that the nearest one within 25 km (points on a
+	// coast or a border); otherwise 'Unknown'. An incident with no location
+	// has coordinates 0, 0 and location_source UNKNOWN.
 	query := `
 		SELECT 
 			a.id, a.user_id, a.status, a.priority_class,
-			ST_X(a.location::geometry) as longitude, 
-			ST_Y(a.location::geometry) as latitude,
+			COALESCE(ST_X(a.location::geometry), 0) as longitude, 
+			COALESCE(ST_Y(a.location::geometry), 0) as latitude,
 			a.impact_radius_meters, a.alert_type,
 			a.content_text, a.content_media_url, a.severity_score, a.risk_keywords, a.verification_count,
 			a.created_at, a.updated_at, a.classification_level,
 			COALESCE(a.location_source, 'GPS') as location_source,
-			-- Hybrid LGA resolution: boundary match OR nearest centroid
 			COALESCE(
-				l_boundary.name,  -- Try boundary containment first
+				l_in.name,
 				(
-					SELECT l_nearest.name 
-					FROM lgas l_nearest 
-					WHERE l_nearest.centroid IS NOT NULL
-					ORDER BY ST_Distance(l_nearest.centroid, a.location)
+					SELECT l_near.name
+					FROM lgas l_near
+					WHERE l_near.country = $2 AND NOT l_near.retired
+						AND ST_DWithin(COALESCE(l_near.area_geom, l_near.centroid)::geography, a.location::geography, 25000)
+					ORDER BY ST_Distance(COALESCE(l_near.area_geom, l_near.centroid), a.location)
 					LIMIT 1
 				),
 				'Unknown'
 			) as lga_name,
-			-- State resolution with fallback
 			COALESCE(
-				s.name,  -- From LGA boundary match
-				s2.name, -- From direct state containment
+				s.name,
+				s_in.name,
 				(
-					SELECT s_nearest.name 
-					FROM states s_nearest 
-					WHERE s_nearest.boundary_geom IS NOT NULL
-					ORDER BY ST_Distance(s_nearest.boundary_geom, a.location)
+					SELECT s_near.name
+					FROM states s_near
+					WHERE s_near.country = $2 AND NOT s_near.retired AND s_near.area_geom IS NOT NULL
+						AND ST_DWithin(s_near.area_geom::geography, a.location::geography, 25000)
+					ORDER BY ST_Distance(s_near.area_geom, a.location)
 					LIMIT 1
 				),
 				'Unknown'
 			) as state_name
 		FROM alerts a
-		LEFT JOIN lgas l_boundary ON ST_Contains(l_boundary.boundary_geom, a.location)
-		LEFT JOIN states s ON s.id = l_boundary.state_id
-		LEFT JOIN states s2 ON ST_Contains(s2.boundary_geom, a.location)
+		LEFT JOIN LATERAL (
+			SELECT l.name, l.state_id FROM lgas l
+			WHERE l.country = $2 AND NOT l.retired AND ST_Contains(l.area_geom, a.location)
+			LIMIT 1
+		) l_in ON true
+		LEFT JOIN states s ON s.id = l_in.state_id
+		LEFT JOIN LATERAL (
+			SELECT st.name FROM states st
+			WHERE st.country = $2 AND NOT st.retired AND ST_Contains(st.area_geom, a.location)
+			LIMIT 1
+		) s_in ON true
 		ORDER BY a.created_at DESC
 		LIMIT $1
 	`
 
-	rows, err := Pool.Query(ctx, query, limit)
+	rows, err := Pool.Query(ctx, query, limit, AreaCountry)
 	if err != nil {
 		return nil, fmt.Errorf("failed to query alerts: %w", err)
 	}
@@ -409,8 +417,8 @@ func GetRelatedAlerts(ctx context.Context, alertID uuid.UUID, radiusMeters int, 
 		)
 		SELECT 
 			a.id, a.user_id, a.status, a.priority_class,
-			ST_X(a.location::geometry) as longitude, 
-			ST_Y(a.location::geometry) as latitude,
+			COALESCE(ST_X(a.location::geometry), 0) as longitude, 
+			COALESCE(ST_Y(a.location::geometry), 0) as latitude,
 			a.impact_radius_meters, a.alert_type,
 			a.content_text, a.content_media_url, a.severity_score, a.risk_keywords, a.verification_count,
 			a.created_at, a.updated_at, a.classification_level
@@ -652,7 +660,7 @@ func GetTriangulatedAssets(ctx context.Context, alertID uuid.UUID) ([]models.Tri
 			SELECT location FROM alerts WHERE id = $1
 		),
 		target_state AS (
-			SELECT id FROM states, alert_loc WHERE ST_Contains(states.boundary_geom, alert_loc.location) LIMIT 1
+			SELECT id FROM states, alert_loc WHERE states.country = $2 AND NOT states.retired AND ST_Contains(states.area_geom, alert_loc.location) LIMIT 1
 		)
 		SELECT 
 			a.id, a.agency_id, a.name, a.type, st_x(a.location), st_y(a.location), a.status, a.description, a.call_sign, a.capacity_level, a.updated_at, a.created_at,
@@ -660,14 +668,15 @@ func GetTriangulatedAssets(ctx context.Context, alertID uuid.UUID) ([]models.Tri
 			((a.capacity_level::float8 * 0.5) + (GREATEST(0.0, (1.0 - ST_Distance(a.location::geography, al.location::geography) / 50000.0)) * 50.0))::float8 as suitability_score
 		FROM assets a
 		JOIN alert_loc al ON true
-		LEFT JOIN states s ON ST_Contains(s.boundary_geom, a.location)
 		WHERE a.status = 'ACTIVE'
-		AND (s.id = (SELECT id FROM target_state) OR ST_DWithin(a.location::geography, al.location::geography, 50000))
+		AND ((SELECT id FROM target_state) IS NOT NULL AND EXISTS (
+				SELECT 1 FROM states s WHERE s.id = (SELECT id FROM target_state) AND ST_Contains(s.area_geom, a.location)
+			) OR ST_DWithin(a.location::geography, al.location::geography, 50000))
 		ORDER BY suitability_score DESC
 		LIMIT 5
 	`
 
-	rows, err := Pool.Query(ctx, query, alertID)
+	rows, err := Pool.Query(ctx, query, alertID, AreaCountry)
 	if err != nil {
 		return nil, fmt.Errorf("failed to query triangulated assets: %w", err)
 	}
@@ -1073,7 +1082,7 @@ func GetMissingPersons(ctx context.Context, limit int, offset int) ([]models.Mis
 func GetUserAlerts(ctx context.Context, userID uuid.UUID) ([]models.Alert, error) {
 	query := `
 		SELECT id, user_id, status, priority_class, 
-		       ST_X(location::geometry) as longitude, ST_Y(location::geometry) as latitude,
+		       COALESCE(ST_X(location::geometry), 0) as longitude, COALESCE(ST_Y(location::geometry), 0) as latitude,
 		       impact_radius_meters, alert_type, content_text, content_media_url,
 		       verification_count, location_source, classification_level, created_at, updated_at
 		FROM alerts

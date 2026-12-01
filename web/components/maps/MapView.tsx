@@ -5,7 +5,8 @@ import type mapboxgl from 'mapbox-gl';
 import 'mapbox-gl/dist/mapbox-gl.css';
 import { Layers, WifiOff } from 'lucide-react';
 import { cn } from '@/lib/cn';
-import { NIGERIA_CENTER } from '@/lib/geo';
+import { Bounds, fitBoundsFor } from '@/lib/geo';
+import { useDeployment } from '@/lib/deployment';
 import { priorityKey } from '@/lib/format';
 import { useTheme } from '@/components/shell/ThemeProvider';
 import { MapPoint, NationalMap } from './NationalMap';
@@ -55,6 +56,10 @@ export function MapView({
     className?: string;
 }) {
     const { theme } = useTheme();
+    const { data: deployment } = useDeployment();
+    const deploymentRef = useRef(deployment);
+    deploymentRef.current = deployment;
+    const haveDeployment = !!deployment;
     const container = useRef<HTMLDivElement>(null);
     const map = useRef<mapboxgl.Map | null>(null);
     const [ready, setReady] = useState(false);
@@ -65,11 +70,14 @@ export function MapView({
     const pointsRef = useRef(points);
     pointsRef.current = points;
 
-    const style = satellite ? STYLES.satellite : theme === 'light' ? STYLES.light : STYLES.dark;
+    // A deployment may name its own style (local-language labels, its own tiles).
+    const style = satellite ? STYLES.satellite : deployment?.map.style_url || (theme === 'light' ? STYLES.light : STYLES.dark);
 
-    // Create the map once. Mapbox (≈450 KB) is only downloaded when a token is configured.
+    // Create the map once the deployment's country is known, opening on it.
+    // Mapbox (≈450 KB) is only downloaded when a token is configured.
     useEffect(() => {
-        if (!TOKEN || !container.current || map.current) return;
+        const dep = deploymentRef.current;
+        if (!TOKEN || !container.current || map.current || !dep) return;
         let cancelled = false;
         let loaded = false;
         let m: mapboxgl.Map | null = null;
@@ -84,8 +92,9 @@ export function MapView({
                 m = new mapbox.Map({
                     container: container.current,
                     style,
-                    center: NIGERIA_CENTER,
-                    zoom: 5.2,
+                    center: dep.map.center,
+                    bounds: fitBoundsFor(dep.map.bounds as Bounds),
+                    fitBoundsOptions: { padding: 24 },
                     attributionControl: true,
                 });
                 map.current = m;
@@ -118,7 +127,7 @@ export function MapView({
             map.current = null;
         };
         // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, []);
+    }, [haveDeployment]);
 
     // Switch style on theme / satellite change (layers are re-added on style.load).
     useEffect(() => {

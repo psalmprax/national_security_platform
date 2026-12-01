@@ -11,7 +11,7 @@ export const metadata: Metadata = {
         default: 'National Security Platform',
         template: '%s · National Security Platform',
     },
-    description: 'Situational awareness and incident coordination for Nigerian security agencies.',
+    description: 'Situational awareness and incident coordination for national security agencies.',
     icons: { icon: '/favicon.ico' },
     robots: { index: false, follow: false },
 };

@@ -9,6 +9,10 @@ data:
   ENV: "production"
   VAULT_ADDR: "http://vault:8200"
   NSP_TENANT: "ng"
+  # The country this deployment serves (ISO 3166-1, e.g. GH, KE). Its map,
+  # area names, time zone and dialling code follow; load its areas once with
+  # `geo-import -country <code> -all` (see docs/architecture-worldwide.md).
+  NSP_COUNTRY: "NG"
   # The app's live link: the public name of the MQTT load balancer (TLS).
   MQTT_PUBLIC_HOST: "mqtt.example.gov"
   MQTT_PUBLIC_PORT: "8883"

@@ -12,6 +12,7 @@ import { request, useAlerts } from '@/lib/queries';
 import { PRIORITY_META, humanize, priorityKey, shortId, timeAgo } from '@/lib/format';
 import { Kbd, Spinner } from '@/components/ui/feedback';
 import { NAV } from './nav';
+import { useAdminLabels } from '@/lib/deployment';
 
 interface Item {
     id: string;
@@ -27,6 +28,7 @@ export function CommandPalette({ open, onClose }: { open: boolean; onClose: () =
     const router = useRouter();
     const { permissions } = useAuth();
     const [q, setQ] = useState('');
+    const labels = useAdminLabels();
     const [active, setActive] = useState(0);
     const inputRef = useRef<HTMLInputElement>(null);
     const listRef = useRef<HTMLDivElement>(null);
@@ -142,7 +144,7 @@ export function CommandPalette({ open, onClose }: { open: boolean; onClose: () =
                         value={q}
                         onChange={(e) => setQ(e.target.value)}
                         onKeyDown={onKey}
-                        placeholder="Search alerts by type, LGA, state or ID — or jump to a section"
+                        placeholder={`Search alerts by type, ${labels.level2}, ${labels.level1.toLowerCase()} or ID — or jump to a section`}
                         className="h-12 flex-1 bg-transparent text-md text-fg placeholder:text-fg-subtle focus:outline-none"
                         aria-label="Search"
                     />

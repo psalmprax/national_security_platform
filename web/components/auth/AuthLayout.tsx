@@ -18,7 +18,7 @@ export function AuthLayout({ children }: { children: React.ReactNode }) {
                     </div>
 
                     <div className="relative mx-auto w-full max-w-[560px]">
-                        <NationalMap points={[]} legend={false} className="w-full opacity-90" />
+                        <NationalMap points={[]} legend={false} showAreas={false} className="h-[42vh] min-h-[240px] w-full opacity-90" />
                     </div>
 
                     <div className="relative max-w-lg">

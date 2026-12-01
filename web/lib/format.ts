@@ -129,13 +129,41 @@ export function timeAgo(v: string | number | Date | null | undefined, now: numbe
     return formatDate(d);
 }
 
-const WAT = 'Africa/Lagos';
+// Times are shown in the deployment's time zone (set from GET
+// /api/v1/deployment); until it is known, or if it is not set, in the
+// viewer's own.
+let displayTimeZone: string | undefined;
+
+export function setDisplayTimeZone(tz: string | undefined) {
+    if (tz) {
+        try {
+            new Intl.DateTimeFormat('en-GB', { timeZone: tz });
+        } catch {
+            tz = undefined; // not a zone this browser knows
+        }
+    }
+    displayTimeZone = tz || undefined;
+}
+
+export function getDisplayTimeZone(): string | undefined {
+    return displayTimeZone;
+}
+
+/** Short name of a time zone at a moment, e.g. "GMT+1" or "EAT". */
+export function zoneLabel(timeZone: string | undefined, at: Date = new Date()): string {
+    try {
+        const part = new Intl.DateTimeFormat('en-GB', { timeZone, timeZoneName: 'short' }).formatToParts(at).find((p) => p.type === 'timeZoneName');
+        return part?.value || 'Local';
+    } catch {
+        return 'Local';
+    }
+}
 
 export function formatDateTime(v: string | number | Date | null | undefined, opts: { seconds?: boolean } = {}): string {
     const d = toDate(v);
     if (!d) return '—';
     return d.toLocaleString('en-GB', {
-        timeZone: WAT,
+        timeZone: displayTimeZone,
         day: '2-digit',
         month: 'short',
         year: 'numeric',
@@ -149,10 +177,10 @@ export function formatDateTime(v: string | number | Date | null | undefined, opt
 export function formatDate(v: string | number | Date | null | undefined): string {
     const d = toDate(v);
     if (!d) return '—';
-    return d.toLocaleDateString('en-GB', { timeZone: WAT, day: '2-digit', month: 'short', year: 'numeric' });
+    return d.toLocaleDateString('en-GB', { timeZone: displayTimeZone, day: '2-digit', month: 'short', year: 'numeric' });
 }
 
-export function formatClock(d: Date, timeZone: string): string {
+export function formatClock(d: Date, timeZone: string | undefined = displayTimeZone): string {
     return d.toLocaleTimeString('en-GB', { timeZone, hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false });
 }
 

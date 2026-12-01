@@ -1,9 +1,11 @@
+'use client';
+
 import React from 'react';
 import { cn } from '@/lib/cn';
+import { useDeployment } from '@/lib/deployment';
 
 /**
- * Product mark: a shield carrying the national green-white-green, drawn as
- * three bars. Deliberately not the coat of arms — the platform is not an
+ * Product mark: a shield carrying three bars. Deliberately not the coat of arms — the platform is not an
  * official government mark.
  */
 export function BrandMark({ className }: { className?: string }) {
@@ -25,13 +27,14 @@ export function BrandMark({ className }: { className?: string }) {
 }
 
 export function BrandLockup({ compact, className }: { compact?: boolean; className?: string }) {
+    const country = useDeployment().data?.country.name;
     return (
         <div className={cn('flex items-center gap-2.5', className)}>
             <BrandMark />
             {!compact && (
                 <div className="leading-tight">
                     <div className="text-sm font-semibold tracking-tight text-fg">National Security Platform</div>
-                    <div className="text-xs text-fg-subtle">Situation room · Nigeria</div>
+                    <div className="text-xs text-fg-subtle">Situation room{country ? ` · ${country}` : ''}</div>
                 </div>
             )}
         </div>

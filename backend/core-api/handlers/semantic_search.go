@@ -53,7 +53,11 @@ func handleSearchAlerts(pool *pgxpool.Pool) http.HandlerFunc {
 				a.created_at::text,
 				CASE WHEN a.alert_type ILIKE $1 THEN 1.0 ELSE 0.5 END AS rank
 			FROM alerts a
-			LEFT JOIN lgas l ON l.boundary_geom IS NOT NULL AND ST_Contains(l.boundary_geom, a.location::geometry)
+			LEFT JOIN LATERAL (
+				SELECT name, state_id FROM lgas
+				WHERE country = $2 AND NOT retired AND ST_Contains(area_geom, a.location::geometry)
+				LIMIT 1
+			) l ON true
 			LEFT JOIN states s ON s.id = l.state_id
 			WHERE a.alert_type ILIKE '%' || $1 || '%'
 				OR replace(a.alert_type, '_', ' ') ILIKE '%' || $1 || '%'
@@ -64,7 +68,7 @@ func handleSearchAlerts(pool *pgxpool.Pool) http.HandlerFunc {
 			LIMIT 50
 		`
 
-		rows, err := pool.Query(r.Context(), sqlQuery, query)
+		rows, err := pool.Query(r.Context(), sqlQuery, query, db.AreaCountry)
 		if err != nil {
 			respondJSON(w, http.StatusInternalServerError, map[string]string{"error": "Search query failed"})
 			return

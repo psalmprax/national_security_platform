@@ -57,8 +57,31 @@ func criticalAlertSMSRecipients(responders []string, reporterPhone string) []str
 	return out
 }
 
-// SubmitAlert processes and stores a new alert
+// SubmitAlert processes and stores a new alert located by the device's GPS.
 func (s *AlertService) SubmitAlert(ctx context.Context, userID uuid.UUID, alertType string, lat, lon float64, content string) (*models.Alert, error) {
+	return s.SubmitAlertFrom(ctx, userID, alertType, lat, lon, "GPS", content)
+}
+
+// LocationSource normalises how a report's position was obtained: GPS (a
+// current fix), LAST_KNOWN (the device's most recent fix) or UNKNOWN (no
+// fix at all; the incident is stored without a location rather than at a
+// made-up place).
+func LocationSource(source string, lat, lon float64) string {
+	switch source {
+	case "UNKNOWN":
+		return "UNKNOWN"
+	case "LAST_KNOWN":
+	default:
+		source = "GPS"
+	}
+	if lat < -90 || lat > 90 || lon < -180 || lon > 180 {
+		return "UNKNOWN"
+	}
+	return source
+}
+
+// SubmitAlertFrom stores a new alert with how its position was obtained.
+func (s *AlertService) SubmitAlertFrom(ctx context.Context, userID uuid.UUID, alertType string, lat, lon float64, source, content string) (*models.Alert, error) {
 	alertType = NormalizeAlertType(alertType)
 	if alertType == "" {
 		return nil, fmt.Errorf("alert type is required")
@@ -79,10 +102,11 @@ func (s *AlertService) SubmitAlert(ctx context.Context, userID uuid.UUID, alertT
 		return nil, fmt.Errorf("failed to encrypt content: %w", err)
 	}
 
-	// Default to GPS
-	locationSource := "GPS"
-	finalLat := lat
-	finalLon := lon
+	locationSource := LocationSource(source, lat, lon)
+	finalLat, finalLon := lat, lon
+	if locationSource == "UNKNOWN" {
+		finalLat, finalLon = 0, 0
+	}
 
 	// Governance Override Logic:
 	// If a Traditional Ruler reports a Community Threat (not personal distress),

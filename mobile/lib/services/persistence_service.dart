@@ -19,7 +19,13 @@ class PersistenceService {
 
       _db = await openDatabase(
         path,
-        version: 1,
+        version: 2,
+        onUpgrade: (Database db, int oldVersion, int newVersion) async {
+          if (oldVersion < 2) {
+            await db.execute(
+                "ALTER TABLE alerts ADD COLUMN location_source TEXT DEFAULT 'GPS'");
+          }
+        },
         onCreate: (Database db, int version) async {
           await db.execute('''
             CREATE TABLE alerts (
@@ -33,7 +39,8 @@ class PersistenceService {
               timestamp TEXT,
               updated_at TEXT,
               is_synced INTEGER,
-              is_duress INTEGER
+              is_duress INTEGER,
+              location_source TEXT DEFAULT 'GPS'
             )
           ''');
         },
@@ -83,7 +90,8 @@ class PersistenceService {
             timestamp: old.timestamp,
             updatedAt: old.updatedAt,
             isSynced: true,
-            isDuress: old.isDuress);
+            isDuress: old.isDuress,
+            locationSource: old.locationSource);
       }
       return;
     }

@@ -14,6 +14,8 @@ services:
       # Development key only; core-api refuses it when ENV=production.
       - NATS_CALLOUT_SEED=${NATS_CALLOUT_SEED:-SAAANITFRWLKVHQBYWTUB6H22ZSFMMVWAKLFTNA3UEBDTDDUIWWZV5VAV4}
       - NSP_TENANT=${NSP_TENANT:-ng}
+      # The country served (ISO 3166-1): its map, area names and time zone.
+      - NSP_COUNTRY=${NSP_COUNTRY:-NG}
       - NATS_SYS_URL=nats://sys:${NATS_SYS_PASSWORD:-nats_sys_change_immediately}@nats:4222
       # Where the app opens its live link. 10.0.2.2 is the host machine as
       # seen from the Android emulator; plain 1883 is for development only.

@@ -1,125 +1,147 @@
 /**
- * Lightweight geography for Nigeria, used by the offline national map.
- * The outline is a simplified national boundary (~60 vertices) — accurate
- * enough for a situational overview, not for measurement. State capitals come
- * from platform/schema/014_national_coverage.sql.
+ * Geography for any country. The deployment tells the dashboard which
+ * country it serves (GET /api/v1/deployment): its outline, map view and the
+ * names of its areas. Everything here works from that, so a deployment in
+ * Ghana, Kenya or Brazil draws its own map with no code change.
  */
 
 export type LonLat = [number, number];
+/** west, south, east, north. east > 180 for a country across the antimeridian. */
+export type Bounds = [number, number, number, number];
 
-export const NIGERIA_OUTLINE: LonLat[] = [
-    // Benin border, south to north
-    [2.69, 6.37], [2.73, 6.8], [2.72, 7.6], [2.77, 8.4], [2.95, 8.9], [3.15, 9.3], [3.4, 9.85],
-    [3.65, 10.25], [3.85, 10.45], [3.75, 10.9], [3.65, 11.4], [3.6, 11.7],
-    // Niger border, west to east
-    [3.62, 12.55], [4.1, 13.45], [4.5, 13.68], [5.3, 13.75], [5.95, 13.68], [6.3, 13.65], [6.75, 13.3],
-    [7.2, 13.12], [7.8, 13.35], [8.3, 13.05], [9.0, 12.82], [9.6, 12.8], [10.1, 13.25], [10.7, 13.38],
-    [11.4, 13.37], [12.1, 13.1], [12.5, 13.1], [13.15, 13.55], [13.63, 13.71],
-    // Lake Chad, then Cameroon border north to south
-    [14.08, 13.08], [14.2, 12.75], [14.65, 12.2], [14.6, 11.6], [14.0, 11.25], [13.75, 10.95], [13.45, 10.5],
-    [13.25, 10.1], [13.15, 9.6], [12.9, 9.35], [12.8, 8.75], [12.25, 8.45], [12.0, 7.7], [11.8, 7.05],
-    [11.3, 6.5], [11.05, 6.45], [10.6, 6.95], [10.2, 7.0], [9.8, 6.8], [9.45, 6.4], [8.9, 5.95], [8.85, 5.4],
-    [8.6, 4.85], [8.55, 4.55],
-    // Atlantic coast, east to west
-    [8.25, 4.6], [7.6, 4.45], [7.15, 4.4], [6.7, 4.32], [6.1, 4.27], [5.8, 4.45], [5.45, 4.95], [5.2, 5.55],
-    [4.9, 6.05], [4.55, 6.3], [4.0, 6.38], [3.4, 6.42],
-];
+export type Geometry =
+    | { type: 'Polygon'; coordinates: number[][][] }
+    | { type: 'MultiPolygon'; coordinates: number[][][][] };
 
-export interface Capital {
-    state: string;
-    code: string;
-    capital: string;
-    lon: number;
-    lat: number;
+/** Every ring of a polygon or multipolygon (outer rings and holes). */
+export function ringsOf(geom: Geometry | null | undefined): number[][][] {
+    if (!geom) return [];
+    if (geom.type === 'Polygon') return geom.coordinates;
+    if (geom.type === 'MultiPolygon') return geom.coordinates.flat();
+    return [];
 }
 
-export const STATE_CAPITALS: Capital[] = [
-    { state: 'Abia', code: 'NG-AB', capital: 'Umuahia', lon: 7.5, lat: 5.5 },
-    { state: 'Adamawa', code: 'NG-AD', capital: 'Yola', lon: 12.5, lat: 9.2 },
-    { state: 'Akwa Ibom', code: 'NG-AK', capital: 'Uyo', lon: 7.9, lat: 5.0 },
-    { state: 'Anambra', code: 'NG-AN', capital: 'Awka', lon: 7.1, lat: 6.2 },
-    { state: 'Bauchi', code: 'NG-BA', capital: 'Bauchi', lon: 9.8, lat: 10.3 },
-    { state: 'Bayelsa', code: 'NG-BY', capital: 'Yenagoa', lon: 6.3, lat: 4.9 },
-    { state: 'Benue', code: 'NG-BE', capital: 'Makurdi', lon: 8.6, lat: 7.7 },
-    { state: 'Borno', code: 'NG-BO', capital: 'Maiduguri', lon: 13.2, lat: 11.9 },
-    { state: 'Cross River', code: 'NG-CR', capital: 'Calabar', lon: 8.4, lat: 5.0 },
-    { state: 'Delta', code: 'NG-DE', capital: 'Asaba', lon: 6.7, lat: 6.2 },
-    { state: 'Ebonyi', code: 'NG-EB', capital: 'Abakaliki', lon: 8.1, lat: 6.3 },
-    { state: 'Edo', code: 'NG-ED', capital: 'Benin City', lon: 5.6, lat: 6.3 },
-    { state: 'Ekiti', code: 'NG-EK', capital: 'Ado Ekiti', lon: 5.3, lat: 7.6 },
-    { state: 'Enugu', code: 'NG-EN', capital: 'Enugu', lon: 7.5, lat: 6.4 },
-    { state: 'Federal Capital Territory', code: 'NG-FC', capital: 'Abuja', lon: 7.45, lat: 9.05 },
-    { state: 'Gombe', code: 'NG-GO', capital: 'Gombe', lon: 11.2, lat: 10.3 },
-    { state: 'Imo', code: 'NG-IM', capital: 'Owerri', lon: 7.0, lat: 5.5 },
-    { state: 'Jigawa', code: 'NG-JI', capital: 'Dutse', lon: 9.3, lat: 11.7 },
-    { state: 'Kaduna', code: 'NG-KD', capital: 'Kaduna', lon: 7.4, lat: 10.5 },
-    { state: 'Kano', code: 'NG-KN', capital: 'Kano', lon: 8.5, lat: 12.0 },
-    { state: 'Katsina', code: 'NG-KT', capital: 'Katsina', lon: 7.6, lat: 13.0 },
-    { state: 'Kebbi', code: 'NG-KE', capital: 'Birnin Kebbi', lon: 4.2, lat: 12.4 },
-    { state: 'Kogi', code: 'NG-KO', capital: 'Lokoja', lon: 6.7, lat: 7.8 },
-    { state: 'Kwara', code: 'NG-KW', capital: 'Ilorin', lon: 4.5, lat: 8.5 },
-    { state: 'Lagos', code: 'NG-LA', capital: 'Ikeja', lon: 3.4, lat: 6.5 },
-    { state: 'Nasarawa', code: 'NG-NA', capital: 'Lafia', lon: 8.5, lat: 8.5 },
-    { state: 'Niger', code: 'NG-NI', capital: 'Minna', lon: 6.5, lat: 9.6 },
-    { state: 'Ogun', code: 'NG-OG', capital: 'Abeokuta', lon: 3.3, lat: 7.1 },
-    { state: 'Ondo', code: 'NG-ON', capital: 'Akure', lon: 5.2, lat: 7.2 },
-    { state: 'Osun', code: 'NG-OS', capital: 'Osogbo', lon: 4.5, lat: 7.8 },
-    { state: 'Oyo', code: 'NG-OY', capital: 'Ibadan', lon: 3.9, lat: 7.4 },
-    { state: 'Plateau', code: 'NG-PL', capital: 'Jos', lon: 8.9, lat: 9.9 },
-    { state: 'Rivers', code: 'NG-RI', capital: 'Port Harcourt', lon: 7.0, lat: 4.8 },
-    { state: 'Sokoto', code: 'NG-SO', capital: 'Sokoto', lon: 5.2, lat: 13.0 },
-    { state: 'Taraba', code: 'NG-TA', capital: 'Jalingo', lon: 11.4, lat: 8.9 },
-    { state: 'Yobe', code: 'NG-YO', capital: 'Damaturu', lon: 12.0, lat: 11.8 },
-    { state: 'Zamfara', code: 'NG-ZA', capital: 'Gusau', lon: 6.7, lat: 12.2 },
-];
+/** Moves a longitude east of the antimeridian when the map view crosses it (Fiji, Russia). */
+export function wrapLon(lon: number, bounds: Bounds): number {
+    return bounds[2] > 180 && lon < bounds[0] ? lon + 360 : lon;
+}
 
-/** Bounding box used by the national map projection. */
-export const BOUNDS = { minLon: 2.45, maxLon: 14.9, minLat: 4.0, maxLat: 14.05 };
-export const NIGERIA_CENTER: LonLat = [8.6753, 9.082];
-
-export function pointInPolygon([x, y]: LonLat, poly: LonLat[]): boolean {
+/** Even-odd test over every ring, so holes and islands are both handled. */
+export function pointInGeometry(lon: number, lat: number, geom: Geometry | null | undefined, bounds?: Bounds): boolean {
     let inside = false;
-    for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
-        const [xi, yi] = poly[i];
-        const [xj, yj] = poly[j];
-        if (yi > y !== yj > y && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi) inside = !inside;
+    for (const ring of ringsOf(geom)) {
+        for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+            const xi = bounds ? wrapLon(ring[i][0], bounds) : ring[i][0];
+            const xj = bounds ? wrapLon(ring[j][0], bounds) : ring[j][0];
+            const yi = ring[i][1];
+            const yj = ring[j][1];
+            if (yi > lat !== yj > lat && lon < ((xj - xi) * (lat - yi)) / (yj - yi) + xi) inside = !inside;
+        }
     }
     return inside;
 }
 
-export function isInNigeria(lon: number, lat: number): boolean {
-    return pointInPolygon([lon, lat], NIGERIA_OUTLINE);
-}
-
-/** Equirectangular projection into an SVG box `width` wide. */
-export function makeProjection(width: number) {
-    const k = width / (BOUNDS.maxLon - BOUNDS.minLon);
-    const height = (BOUNDS.maxLat - BOUNDS.minLat) * k;
-    const project = (lon: number, lat: number): [number, number] => [(lon - BOUNDS.minLon) * k, (BOUNDS.maxLat - lat) * k];
+/**
+ * Equirectangular projection into an SVG box `width` wide, with longitudes
+ * shortened by the cosine of the middle latitude so countries far from the
+ * equator keep their shape.
+ */
+export function makeProjection(bounds: Bounds, width: number) {
+    const [w, s, e, n] = bounds;
+    const shrink = Math.max(0.2, Math.cos((((s + n) / 2) * Math.PI) / 180));
+    const k = width / Math.max(1e-6, (e - w) * shrink);
+    const height = (n - s) * k;
+    const project = (lon: number, lat: number): [number, number] => [(wrapLon(lon, bounds) - w) * k * shrink, (n - lat) * k];
     return { k, width, height, project };
 }
 
-/** Regular dot grid clipped to the national outline. */
-export function dotGrid(step = 0.22): LonLat[] {
+/** SVG path for a polygon or multipolygon. */
+export function geometryPath(geom: Geometry | null | undefined, project: (lon: number, lat: number) => [number, number]): string {
+    return ringsOf(geom)
+        .filter((r) => r.length > 2)
+        .map(
+            (ring) =>
+                ring
+                    .map(([lon, lat], i) => {
+                        const [x, y] = project(lon, lat);
+                        return `${i === 0 ? 'M' : 'L'}${x.toFixed(1)},${y.toFixed(1)}`;
+                    })
+                    .join('') + 'Z',
+        )
+        .join(' ');
+}
+
+/** A regular dot grid inside the outline, about `across` dots across the widest side. */
+export function dotGrid(geom: Geometry | null | undefined, bounds: Bounds, across = 60): LonLat[] {
+    const [w, s, e, n] = bounds;
+    const step = Math.max(e - w, n - s) / across;
     const dots: LonLat[] = [];
-    for (let lat = BOUNDS.minLat; lat <= BOUNDS.maxLat; lat += step) {
-        for (let lon = BOUNDS.minLon; lon <= BOUNDS.maxLon; lon += step) {
-            if (isInNigeria(lon, lat)) dots.push([lon, lat]);
+    if (!(step > 0)) return dots;
+    for (let lat = s + step / 2; lat <= n; lat += step) {
+        for (let lon = w + step / 2; lon <= e; lon += step) {
+            if (pointInGeometry(lon, lat, geom, bounds)) dots.push([lon, lat]);
         }
     }
     return dots;
 }
 
-/** Nearest state capital to a point — used to label incidents with no resolved state. */
-export function nearestCapital(lon: number, lat: number): Capital | null {
-    let best: Capital | null = null;
-    let bestD = Infinity;
-    for (const c of STATE_CAPITALS) {
-        const d = (c.lon - lon) ** 2 + (c.lat - lat) ** 2;
-        if (d < bestD) {
-            bestD = d;
-            best = c;
-        }
+/** Whether a point is a real position inside (or near) the map view. */
+export function inView(lon: number, lat: number, bounds: Bounds, margin = 1): boolean {
+    if (!Number.isFinite(lat) || !Number.isFinite(lon) || (lat === 0 && lon === 0)) return false;
+    const x = wrapLon(lon, bounds);
+    return x >= bounds[0] - margin && x <= bounds[2] + margin && lat >= bounds[1] - margin && lat <= bounds[3] + margin;
+}
+
+/** Splits a view that crosses the antimeridian into the [w, s, e, n] Mapbox accepts. */
+export function fitBoundsFor(bounds: Bounds): [[number, number], [number, number]] {
+    return [
+        [bounds[0], bounds[1]],
+        [bounds[2], bounds[3]],
+    ];
+}
+
+export interface LabelCandidate {
+    x: number;
+    y: number;
+    text: string;
+    /** Higher goes first when labels would overlap (e.g. the area's size). */
+    weight: number;
+}
+
+/**
+ * Keeps the labels that fit without overlapping, heaviest first, so a map of
+ * 16 regions shows all of them and a map of 700 districts stays readable.
+ */
+export function placeLabels<T extends LabelCandidate>(candidates: T[], fontSize: number, max = 40): T[] {
+    const boxes: [number, number, number, number][] = [];
+    const kept: T[] = [];
+    const pad = fontSize * 0.3;
+    for (const c of [...candidates].sort((a, b) => b.weight - a.weight)) {
+        if (kept.length >= max) break;
+        const w = c.text.length * fontSize * 0.56;
+        const box: [number, number, number, number] = [c.x - w / 2 - pad, c.y - fontSize / 2 - pad, c.x + w / 2 + pad, c.y + fontSize / 2 + pad];
+        if (boxes.some((b) => box[0] < b[2] && box[2] > b[0] && box[1] < b[3] && box[3] > b[1])) continue;
+        boxes.push(box);
+        kept.push(c);
     }
-    return best;
+    return kept;
+}
+
+/** Rough size of an area in square degrees (for choosing which to label). */
+export function roughSize(geom: Geometry | null | undefined): number {
+    if (!geom) return 0;
+    const ringArea = (ring: number[][]) => {
+        let a = 0;
+        for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) a += (ring[j][0] + ring[i][0]) * (ring[j][1] - ring[i][1]);
+        return Math.abs(a / 2);
+    };
+    const polygons = geom.type === 'Polygon' ? [geom.coordinates] : geom.type === 'MultiPolygon' ? geom.coordinates : [];
+    // The first ring of each polygon is its outline; the others are holes.
+    return polygons.reduce((sum, rings) => sum + rings.reduce((s, r, i) => s + (i === 0 ? 1 : -1) * ringArea(r), 0), 0);
+}
+
+/** "Western North Region" → "Western North" when the level is called Region. */
+export function shortAreaName(name: string, levelLabel: string): string {
+    const suffix = ` ${levelLabel}`;
+    return name.toLowerCase().endsWith(suffix.toLowerCase()) && name.length > suffix.length + 2 ? name.slice(0, -suffix.length) : name;
 }
