@@ -41,6 +41,12 @@ func (i *RateLimiter) getLimiter(ip string) *rate.Limiter {
 // Handler returns the middleware handler
 func (i *RateLimiter) Handler(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// An SOS is never turned away because others share the sender's
+		// address (an office, a campus, a carrier's NAT).
+		if r.Method == http.MethodPost && r.URL.Path == "/api/v1/sos" {
+			next.ServeHTTP(w, r)
+			return
+		}
 		ip, _, err := net.SplitHostPort(r.RemoteAddr)
 		if err != nil {
 			// Fallback to RemoteAddr if SplitHostPort fails

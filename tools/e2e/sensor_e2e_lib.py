@@ -26,16 +26,22 @@ TOKEN = session_token(os.environ["E2E_USER_ID"])
 
 
 def call(method: str, path: str, body=None, auth=True):
-    req = urllib.request.Request(API + path, method=method, data=json.dumps(body).encode() if body is not None else None)
-    req.add_header("Content-Type", "application/json")
-    if auth:
-        req.add_header("Authorization", "Bearer " + TOKEN)
-    try:
-        with urllib.request.urlopen(req, timeout=10) as r:
-            text = r.read().decode()
-            return r.status, (json.loads(text) if text and text[0] in "[{" else text)
-    except urllib.error.HTTPError as e:
-        return e.code, e.read().decode()
+    # The API limits each address to 5 requests a second (burst 10); a check
+    # that goes faster waits and tries again rather than failing.
+    for attempt in range(20):
+        req = urllib.request.Request(API + path, method=method, data=json.dumps(body).encode() if body is not None else None)
+        req.add_header("Content-Type", "application/json")
+        if auth:
+            req.add_header("Authorization", "Bearer " + TOKEN)
+        try:
+            with urllib.request.urlopen(req, timeout=10) as r:
+                text = r.read().decode()
+                return r.status, (json.loads(text) if text and text[0] in "[{" else text)
+        except urllib.error.HTTPError as e:
+            if e.code == 429 and attempt < 19:
+                time.sleep(0.5)
+                continue
+            return e.code, e.read().decode()
 
 
 def check(ok: bool, what: str):
