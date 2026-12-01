@@ -70,8 +70,11 @@ void main() {
     }
 
     test('sends the position and how it was obtained', () async {
-      expect(await sosBody(5.6, -0.19, source: 'LAST_KNOWN'),
-          {'latitude': 5.6, 'longitude': -0.19, 'location_source': 'LAST_KNOWN'});
+      expect(await sosBody(5.6, -0.19, source: 'LAST_KNOWN'), {
+        'latitude': 5.6,
+        'longitude': -0.19,
+        'location_source': 'LAST_KNOWN'
+      });
     });
 
     test('still goes out without a position', () async {

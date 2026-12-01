@@ -333,8 +333,8 @@ class _PanicScreenState extends State<PanicScreen> {
     );
 
     final token = auth.token ?? '';
-    final success = await api.triggerSOS(
-        fix.latitude, fix.longitude, token, locationSource: fix.source);
+    final success = await api.triggerSOS(fix.latitude, fix.longitude, token,
+        locationSource: fix.source);
 
     if (success) {
       if (mounted) {

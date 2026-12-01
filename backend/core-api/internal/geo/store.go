@@ -39,12 +39,12 @@ func (s Store) Areas(ctx context.Context, country string, level int, geometry bo
 	case 1:
 		q = `SELECT id::STRING, name, COALESCE(code, ''), '', '', source,
 		            ST_X(COALESCE(centroid, ST_PointOnSurface(area_geom))), ST_Y(COALESCE(centroid, ST_PointOnSurface(area_geom))),
-		            CASE WHEN $2 AND area_geom IS NOT NULL THEN ST_AsGeoJSON(CASE WHEN $3 > 0 THEN ST_SimplifyPreserveTopology(area_geom, $3) ELSE area_geom END, 5) END
+		            CASE WHEN $2::BOOL AND area_geom IS NOT NULL THEN ST_AsGeoJSON(CASE WHEN $3::FLOAT8 > 0 THEN ST_SimplifyPreserveTopology(area_geom, $3::FLOAT8) ELSE area_geom END, 5) END
 		       FROM states WHERE country = $1 AND NOT retired ORDER BY name`
 	case 2:
 		q = `SELECT l.id::STRING, l.name, COALESCE(l.code, ''), COALESCE(l.state_id::STRING, ''), COALESCE(s.name, ''), l.source,
 		            ST_X(COALESCE(l.centroid, ST_PointOnSurface(l.area_geom))), ST_Y(COALESCE(l.centroid, ST_PointOnSurface(l.area_geom))),
-		            CASE WHEN $2 AND l.area_geom IS NOT NULL THEN ST_AsGeoJSON(CASE WHEN $3 > 0 THEN ST_SimplifyPreserveTopology(l.area_geom, $3) ELSE l.area_geom END, 5) END
+		            CASE WHEN $2::BOOL AND l.area_geom IS NOT NULL THEN ST_AsGeoJSON(CASE WHEN $3::FLOAT8 > 0 THEN ST_SimplifyPreserveTopology(l.area_geom, $3::FLOAT8) ELSE l.area_geom END, 5) END
 		       FROM lgas l LEFT JOIN states s ON s.id = l.state_id
 		      WHERE l.country = $1 AND NOT l.retired ORDER BY s.name, l.name`
 	default:
