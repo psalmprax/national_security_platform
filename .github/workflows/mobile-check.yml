@@ -1,0 +1,41 @@
+# Temporary diagnostic: compiles and analyses the mobile app and reports every
+# step's output as annotations. Lives only on the ci/mobile-check branch.
+name: Mobile check (temporary)
+on:
+  push:
+    branches: [ci/mobile-check]
+permissions:
+  contents: read
+defaults:
+  run:
+    working-directory: ./mobile
+    shell: bash
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+      - name: Define reporter
+        run: |
+          cat > /tmp/report.sh <<'SH'
+          # usage: report "<title>" <cmd...>  — runs cmd, posts its output as one annotation
+          title="$1"; shift
+          "$@" > /tmp/out.txt 2>&1; code=$?
+          body=$(tail -c 60000 /tmp/out.txt | sed -e 's/%/%25/g' -e 's/\r//g' | awk '{printf "%s%%0A", $0}')
+          echo "::warning title=${title} (exit ${code})::${body}"
+          exit 0
+          SH
+          chmod +x /tmp/report.sh
+      - run: /tmp/report.sh "1 version" flutter --version
+      - run: /tmp/report.sh "2 pub get" flutter pub get
+      - run: /tmp/report.sh "3 format check (whole app)" dart format --output=none --set-exit-if-changed .
+      - run: /tmp/report.sh "4 format diff (changed files)" bash -c 'dart format lib/services/api_service.dart lib/services/sync_service.dart; git diff -- lib/services'
+      - run: git checkout -- .
+      - run: /tmp/report.sh "5 analyze" flutter analyze --no-fatal-infos
+      - run: /tmp/report.sh "6 analyze changed files" flutter analyze lib/services/api_service.dart lib/services/sync_service.dart
+      - run: /tmp/report.sh "7 test" bash -c 'flutter test 2>&1 | tail -80'
+      - run: /tmp/report.sh "8 build apk" bash -c 'flutter build apk --debug 2>&1 | tail -60'
