@@ -1,9 +1,16 @@
 package sse
 
 import (
+	"bufio"
+	"context"
 	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
+
+	"national_security_platform/backend/core-api/internal/middleware"
 )
 
 func receive(t *testing.T, c *client) map[string]interface{} {
@@ -82,5 +89,63 @@ func TestBroadcastAlertDropsNonJSON(t *testing.T) {
 	case msg := <-c.ch:
 		t.Fatalf("expected no event for invalid payload, got %q", msg)
 	case <-time.After(200 * time.Millisecond):
+	}
+}
+
+// The stream opens at once, outlives the server's write timeout and sends
+// keep-alive comments while quiet.
+func TestStreamOutlivesWriteTimeout(t *testing.T) {
+	Init()
+	KeepAlive = 100 * time.Millisecond
+	defer func() { KeepAlive = 20 * time.Second }()
+	srv := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		ctx := context.WithValue(r.Context(), middleware.UserClearanceKey, "SECRET")
+		Stream.HandleEvents(w, r.WithContext(ctx))
+	}))
+	srv.Config.WriteTimeout = 300 * time.Millisecond
+	srv.Start()
+	defer srv.Close()
+
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, srv.URL, nil)
+	start := time.Now()
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK || time.Since(start) > time.Second {
+		t.Fatalf("stream opened with %d after %v", resp.StatusCode, time.Since(start))
+	}
+	lines := make(chan string, 100)
+	go func() {
+		sc := bufio.NewScanner(resp.Body)
+		for sc.Scan() {
+			lines <- sc.Text()
+		}
+		close(lines)
+	}()
+	time.Sleep(700 * time.Millisecond) // past the write timeout
+	BroadcastAlert([]byte(`{"id":"late-1","classification_level":"RESTRICTED"}`))
+	var keepAlives int
+	for {
+		select {
+		case l, open := <-lines:
+			if !open {
+				t.Fatalf("stream closed before the event (%d keep-alives)", keepAlives)
+			}
+			if strings.HasPrefix(l, ": keep-alive") {
+				keepAlives++
+			}
+			if strings.Contains(l, "late-1") {
+				if keepAlives == 0 {
+					t.Error("no keep-alive comments while quiet")
+				}
+				return
+			}
+		case <-ctx.Done():
+			t.Fatal("event after the write timeout never arrived")
+		}
 	}
 }

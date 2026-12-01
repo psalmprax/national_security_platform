@@ -1,6 +1,5 @@
 import 'dart:async';
 import 'dart:convert';
-import 'dart:typed_data';
 
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
@@ -227,8 +226,7 @@ class PushService {
 abstract class UnifiedPushLink {
   /// Starts listening; true when a distributor is already chosen.
   Future<bool> initialize({
-    required void Function(String url, String? p256dh, String? auth)
-        onEndpoint,
+    required void Function(String url, String? p256dh, String? auth) onEndpoint,
     required void Function(Uint8List content) onMessage,
     required void Function() onUnregistered,
   });
@@ -256,8 +254,7 @@ class PluginUnifiedPushLink implements UnifiedPushLink {
 
   @override
   Future<bool> initialize({
-    required void Function(String url, String? p256dh, String? auth)
-        onEndpoint,
+    required void Function(String url, String? p256dh, String? auth) onEndpoint,
     required void Function(Uint8List content) onMessage,
     required void Function() onUnregistered,
   }) {

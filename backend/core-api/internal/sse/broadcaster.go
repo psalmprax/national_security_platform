@@ -91,6 +91,9 @@ func (b *Broadcaster) start() {
 // re-checked while a connection stays open.
 const streamPermission = "alerts.read"
 
+// KeepAlive is how often a quiet stream gets a comment line.
+var KeepAlive = 20 * time.Second
+
 func rankOf(level string) int32 {
 	if r := middleware.ClearanceRank(level); r > 0 {
 		return int32(r)
@@ -109,6 +112,11 @@ func (b *Broadcaster) HandleEvents(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "text/event-stream")
 	w.Header().Set("Cache-Control", "no-cache")
 	w.Header().Set("Connection", "keep-alive")
+	// The server's write timeout is for ordinary requests; a stream stays
+	// open for as long as the client listens.
+	if err := http.NewResponseController(w).SetWriteDeadline(time.Time{}); err != nil {
+		log.Printf("SSE: the stream may be cut by the server's write timeout: %v", err)
+	}
 	// Open the stream at once (headers and a comment line), so the browser's
 	// EventSource, and anything waiting for the response, is connected
 	// before the first event.
@@ -130,10 +138,15 @@ func (b *Broadcaster) HandleEvents(w http.ResponseWriter, r *http.Request) {
 
 	recheck := time.NewTicker(middleware.SessionCacheTTL)
 	defer recheck.Stop()
+	// A comment now and then keeps proxies from closing a quiet stream.
+	keepAlive := time.NewTicker(KeepAlive)
+	defer keepAlive.Stop()
 
 	for {
 		var msg string
 		select {
+		case <-keepAlive.C:
+			msg = ""
 		case <-recheck.C:
 			level, ok := middleware.StillAuthorised(r.Context(), streamPermission)
 			if !ok {
@@ -147,7 +160,12 @@ func (b *Broadcaster) HandleEvents(w http.ResponseWriter, r *http.Request) {
 			}
 			msg = m
 		}
-		_, err := fmt.Fprintf(w, "data: %s\n\n", msg)
+		var err error
+		if msg == "" {
+			_, err = fmt.Fprint(w, ": keep-alive\n\n")
+		} else {
+			_, err = fmt.Fprintf(w, "data: %s\n\n", msg)
+		}
 		if err != nil {
 			break
 		}

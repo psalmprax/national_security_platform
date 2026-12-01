@@ -161,8 +161,7 @@ class FakeUnifiedPush implements UnifiedPushLink {
 
   @override
   Future<bool> initialize({
-    required void Function(String url, String? p256dh, String? auth)
-        onEndpoint,
+    required void Function(String url, String? p256dh, String? auth) onEndpoint,
     required void Function(Uint8List content) onMessage,
     required void Function() onUnregistered,
   }) async {

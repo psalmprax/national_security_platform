@@ -29,7 +29,9 @@ dependencies:
   firebase_messaging: ^16.0.0
   # ... or without Firebase: UnifiedPush through a push server the deployment
   # chooses (its own ntfy server, for example), shown with local notifications.
-  unifiedpush: ^6.0.0
+  # 6.0.x: later versions pull in Linux desktop libraries the Android and test
+  # builds cannot compile.
+  unifiedpush: '>=6.0.0 <6.1.0'
   flutter_local_notifications: ^22.3.3
 
 dev_dependencies:

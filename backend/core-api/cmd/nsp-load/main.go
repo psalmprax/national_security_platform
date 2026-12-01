@@ -108,9 +108,18 @@ func main() {
 		return id, tok
 	}
 	_, watcher := mk("SYSTEM_ADMIN", "TOP_SECRET")
-	senders := make([]string, *users)
+	type account struct {
+		id    uuid.UUID
+		token string
+	}
+	senders := make([]account, *users)
 	for i := range senders {
-		_, senders[i] = mk("CITIZEN", "UNCLASSIFIED")
+		senders[i].id, senders[i].token = mk("CITIZEN", "UNCLASSIFIED")
+	}
+	// Operators reading the dashboard during the surge.
+	readers := make([]string, 6)
+	for i := range readers {
+		_, readers[i] = mk("TACTICAL_COMMAND", "SECRET")
 	}
 	sosTokens := make([]string, *sosCount)
 	for i := range sosTokens {
@@ -230,22 +239,28 @@ func main() {
 			}
 		}()
 	}
+	var firstFailure sync.Once
 	tick(*reportRPS, func(i int) {
 		lat, lon := pos()
-		code, _, err := do("POST", "/api/v1/alerts", senders[i%len(senders)], map[string]any{
-			"alert_type": "THEFT", "latitude": lat, "longitude": lon, "content": "Load test background report"})
+		who := senders[i%len(senders)]
+		code, body, err := do("POST", "/api/v1/alerts", who.token, map[string]any{
+			"user_id": who.id, "alert_type": "THEFT", "latitude": lat, "longitude": lon, "content": "Load test background report"})
 		switch {
-		case err != nil || code >= 500:
-			bgFailed.Add(1)
+		case err == nil && code == http.StatusCreated:
+			bgSent.Add(1)
 		case code == http.StatusTooManyRequests:
 			bgRefused.Add(1)
 		default:
-			bgSent.Add(1)
+			bgFailed.Add(1)
+			firstFailure.Do(func() { log.Printf("a background report failed: %d %v %s", code, err, body) })
 		}
 	})
+	var readFailed atomic.Int64
 	tick(*readRPS, func(i int) {
-		if code, _, err := do("GET", "/api/v1/alerts", senders[(i*7)%len(senders)], nil); err == nil && code == 200 {
+		if code, _, err := do("GET", "/api/v1/alerts", readers[i%len(readers)], nil); err == nil && code == 200 {
 			reads.Add(1)
+		} else if code != http.StatusTooManyRequests {
+			readFailed.Add(1)
 		}
 	})
 
@@ -292,9 +307,9 @@ func main() {
 			start := time.Now()
 			// A sample report comes from its own account, as a real one would,
 			// so it is not held up by the surge senders' rate limits.
-			_, tok := mk("CITIZEN", "UNCLASSIFIED")
+			id, tok := mk("CITIZEN", "UNCLASSIFIED")
 			code, body, err := do("POST", "/api/v1/alerts", tok, map[string]any{
-				"alert_type": "ASSAULT", "latitude": lat, "longitude": lon, "content": "Load test timed report"})
+				"user_id": id, "alert_type": "ASSAULT", "latitude": lat, "longitude": lon, "content": "Load test timed report"})
 			if err != nil || code != http.StatusCreated {
 				reports.fail()
 				return
@@ -360,8 +375,8 @@ func main() {
 	stopSurge()
 	wg.Wait()
 
-	fmt.Printf("\nSurge: %d background reports accepted, %d slowed by rate limits, %d failed; %d dashboard reads\n\n",
-		bgSent.Load(), bgRefused.Load(), bgFailed.Load(), reads.Load())
+	fmt.Printf("\nSurge: %d background reports accepted, %d slowed by rate limits, %d failed; %d dashboard reads, %d failed\n\n",
+		bgSent.Load(), bgRefused.Load(), bgFailed.Load(), reads.Load(), readFailed.Load())
 	fmt.Printf("%-38s %6s %6s %8s %8s %8s %8s\n", "", "count", "failed", "p50", "p95", "max", "budget")
 	var results []result
 	ok := true
@@ -382,8 +397,13 @@ func main() {
 	}
 	if *out != "" {
 		b, _ := json.MarshalIndent(map[string]any{"results": results, "background_reports": bgSent.Load(), "rate_limited": bgRefused.Load(),
-			"background_failed": bgFailed.Load(), "reads": reads.Load()}, "", "  ")
+			"background_failed": bgFailed.Load(), "reads": reads.Load(), "reads_failed": readFailed.Load()}, "", "  ")
 		_ = os.WriteFile(*out, b, 0o644)
+	}
+	// The budgets only mean something if the surge really happened.
+	if bgSent.Load() == 0 || reads.Load() == 0 || bgFailed.Load()*20 > bgSent.Load() || readFailed.Load()*20 > reads.Load() {
+		fmt.Println("\nThe surge itself failed (no reports or reads, or more than 5% of them failed): the budgets were not tested.")
+		ok = false
 	}
 	if !ok {
 		os.Exit(1)
