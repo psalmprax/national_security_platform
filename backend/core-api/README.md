@@ -24,7 +24,11 @@ Access is permission-based. Each route requires one or more permissions; each ro
 | You cannot grant a clearance above your own. | `canGrantClearance` |
 | Built-in roles can be edited but not deleted; custom roles can be deleted once no user holds them. | `rbac.DeleteRole` |
 
-Every change (approval, rejection, role or clearance change, role create, edit or delete, alert classification) is written to the audit log with the before and after values.
+### Audit log
+
+Every access and mission change (approval, rejection, role or clearance change, role create, edit or delete, alert classification, mission creation and status change) writes its audit entry **in the same database transaction as the change** (`db.Audited`; roles via `rbac.RecordFunc`). Either both are committed or neither is: if the audit entry cannot be written, the change is rolled back and the caller gets an error. Each entry records the actor, the target and the before and after values.
+
+Other events (alert submission, asset dispatch) are audited through the durable `AUDIT_LOGS` JetStream stream. The worker acknowledges a message only after storing it; if the database write fails, the message is redelivered every 15 seconds until it succeeds (`mq.AuditRetryDelay`). Only malformed messages are discarded. A failure to queue an entry is logged as `AUDIT ENTRY NOT RECORDED`.
 
 ### Access requests
 

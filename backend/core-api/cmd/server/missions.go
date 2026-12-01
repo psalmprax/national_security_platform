@@ -8,13 +8,13 @@ import (
 	"net/http"
 	"time"
 
-	"national_security_platform/backend/core-api/internal/audit"
 	"national_security_platform/backend/core-api/internal/db"
 	"national_security_platform/backend/core-api/internal/middleware"
 	"national_security_platform/backend/core-api/internal/models"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 )
 
 var missionStep = map[string]int{"ASSIGNED": 0, "EN_ROUTE": 1, "ON_SITE": 2, "COMPLETED": 3}
@@ -99,15 +99,20 @@ func handleCreateMission(w http.ResponseWriter, r *http.Request) {
 		ETAMinutes:   eta,
 		DispatchTime: time.Now(),
 	}
-	if err := db.CreateMission(r.Context(), mission); err != nil {
+	// Mission, asset status and audit entry commit together.
+	rec := db.AuditRecord{ActorID: mission.CommanderID, EntityID: mission.ID, Action: "CREATE_MISSION",
+		Changes:        map[string]interface{}{"alert_id": alertID, "asset_id": assetID, "priority": req.Priority, "eta_minutes": eta},
+		Classification: "CONFIDENTIAL"}
+	if err := db.Audited(r.Context(), rec, func(tx pgx.Tx) error {
+		if err := db.CreateMission(r.Context(), tx, mission); err != nil {
+			return err
+		}
+		return db.SetAssetStatus(r.Context(), tx, assetID, "DISPATCHED")
+	}); err != nil {
+		log.Printf("Failed to create mission: %v", err)
 		respondJSON(w, http.StatusInternalServerError, Response{Success: false, Message: "Failed to create mission"})
 		return
 	}
-	if err := db.UpdateAssetStatus(r.Context(), assetID, "DISPATCHED"); err != nil {
-		log.Printf("Warning: failed to update asset status: %v", err)
-	}
-	_ = audit.LogAction(r.Context(), mission.CommanderID, mission.ID, "CREATE_MISSION",
-		map[string]interface{}{"alert_id": alertID, "asset_id": assetID, "priority": req.Priority, "eta_minutes": eta}, "CONFIDENTIAL")
 	respondJSON(w, http.StatusCreated, mission)
 }
 
@@ -173,7 +178,18 @@ func handleUpdateMissionStatus(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if err := db.UpdateMissionStatus(r.Context(), missionID, current, req.Status); err != nil {
+	// Mission status, asset status and audit entry commit together.
+	rec := db.AuditRecord{ActorID: callerID(r), EntityID: missionID, Action: "UPDATE_MISSION_STATUS",
+		Changes: map[string]string{"from": current, "to": req.Status}, Classification: "CONFIDENTIAL"}
+	if err := db.Audited(r.Context(), rec, func(tx pgx.Tx) error {
+		if err := db.UpdateMissionStatus(r.Context(), tx, missionID, current, req.Status); err != nil {
+			return err
+		}
+		if s, ok := assetStatusFor[req.Status]; ok {
+			return db.SetAssetStatus(r.Context(), tx, assetID, s)
+		}
+		return nil
+	}); err != nil {
 		if errors.Is(err, db.ErrConflict) {
 			respondJSON(w, http.StatusConflict, Response{Success: false, Message: "Someone else updated this mission meanwhile; reload and try again"})
 			return
@@ -181,12 +197,5 @@ func handleUpdateMissionStatus(w http.ResponseWriter, r *http.Request) {
 		respondJSON(w, http.StatusInternalServerError, Response{Success: false, Message: "Failed to update mission"})
 		return
 	}
-	if s, ok := assetStatusFor[req.Status]; ok {
-		if err := db.UpdateAssetStatus(r.Context(), assetID, s); err != nil {
-			log.Printf("Warning: failed to update asset %s to %s: %v", assetID, s, err)
-		}
-	}
-	_ = audit.LogAction(r.Context(), callerID(r), missionID, "UPDATE_MISSION_STATUS",
-		map[string]string{"from": current, "to": req.Status}, "CONFIDENTIAL")
 	respondJSON(w, http.StatusOK, Response{Success: true, Message: "Mission status updated"})
 }

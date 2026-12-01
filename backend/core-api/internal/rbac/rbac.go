@@ -391,8 +391,13 @@ func ListRoles(ctx context.Context, pool *pgxpool.Pool) ([]Role, error) {
 	return out, rows.Err()
 }
 
-// SaveRole creates (create=true) or replaces the description and grants of a role.
-func SaveRole(ctx context.Context, pool *pgxpool.Pool, name, description string, perms []string, create bool, actor *string) error {
+// RecordFunc writes an audit entry inside the transaction that changes a role,
+// so the change and its record commit together.
+type RecordFunc func(ctx context.Context, tx pgx.Tx) error
+
+// SaveRole creates (create=true) or replaces the description and grants of a
+// role. record, if set, runs inside the same transaction before commit.
+func SaveRole(ctx context.Context, pool *pgxpool.Pool, name, description string, perms []string, create bool, actor *string, record RecordFunc) error {
 	if name == AdminRole {
 		return ErrImmutable
 	}
@@ -434,6 +439,11 @@ func SaveRole(ctx context.Context, pool *pgxpool.Pool, name, description string,
 			return err
 		}
 	}
+	if record != nil {
+		if err := record(ctx, tx); err != nil {
+			return err
+		}
+	}
 	if err := tx.Commit(ctx); err != nil {
 		return err
 	}
@@ -442,12 +452,19 @@ func SaveRole(ctx context.Context, pool *pgxpool.Pool, name, description string,
 }
 
 // DeleteRole removes a custom role that no user holds.
-func DeleteRole(ctx context.Context, pool *pgxpool.Pool, name string) error {
+// The checks and the delete run in one (serializable) transaction, so a user
+// cannot be given the role between the in-use check and the delete.
+func DeleteRole(ctx context.Context, pool *pgxpool.Pool, name string, record RecordFunc) error {
 	if name == AdminRole {
 		return ErrImmutable
 	}
+	tx, err := pool.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback(ctx) //nolint:errcheck
 	var isSystem bool
-	if err := pool.QueryRow(ctx, `SELECT is_system FROM rbac_roles WHERE name = $1`, name).Scan(&isSystem); err != nil {
+	if err := tx.QueryRow(ctx, `SELECT is_system FROM rbac_roles WHERE name = $1`, name).Scan(&isSystem); err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return ErrNotFound
 		}
@@ -457,13 +474,21 @@ func DeleteRole(ctx context.Context, pool *pgxpool.Pool, name string) error {
 		return ErrSystemRole
 	}
 	var users int
-	if err := pool.QueryRow(ctx, `SELECT count(*) FROM users WHERE role = $1`, name).Scan(&users); err != nil {
+	if err := tx.QueryRow(ctx, `SELECT count(*) FROM users WHERE role = $1`, name).Scan(&users); err != nil {
 		return err
 	}
 	if users > 0 {
 		return ErrInUse
 	}
-	if _, err := pool.Exec(ctx, `DELETE FROM rbac_roles WHERE name = $1`, name); err != nil {
+	if _, err := tx.Exec(ctx, `DELETE FROM rbac_roles WHERE name = $1`, name); err != nil {
+		return err
+	}
+	if record != nil {
+		if err := record(ctx, tx); err != nil {
+			return err
+		}
+	}
+	if err := tx.Commit(ctx); err != nil {
 		return err
 	}
 	Invalidate()
