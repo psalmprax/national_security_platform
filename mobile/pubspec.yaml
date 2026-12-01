@@ -23,6 +23,10 @@ dependencies:
   google_mobile_ads: ^9.2.0
   # Material widgets now ship as their own package (Flutter 3.47+).
   material_ui: ^1.12.0
+  # Push notifications (on only when a Firebase project is given at build
+  # time with --dart-define; see lib/services/push_service.dart).
+  firebase_core: ^4.0.0
+  firebase_messaging: ^16.0.0
 
 dev_dependencies:
   flutter_test:

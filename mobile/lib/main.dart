@@ -8,6 +8,7 @@ import 'services/api_service.dart';
 import 'services/sync_service.dart';
 import 'services/auth_service.dart';
 import 'services/inbox_service.dart';
+import 'services/push_service.dart';
 import 'services/biometric_service.dart';
 import 'services/settings_service.dart';
 import 'services/ads_service.dart';
@@ -36,22 +37,37 @@ void main() async {
   final syncService = SyncService(persistenceService, apiService, authService);
   syncService.startAutoSync();
 
-  // Messages for the signed-in user, received live over MQTT.
+  // Messages for the signed-in user: live over MQTT while the app is open,
+  // push notifications while it is closed.
   final inboxService = InboxService(apiService);
+  final pushService = PushService(apiService);
   String? inboxToken;
   void followSession() {
     final token = authService.isAuthenticated ? authService.token : null;
     if (token == inboxToken) return;
+    final previous = inboxToken;
     inboxToken = token;
     if (token == null) {
       inboxService.stop();
+      pushService.stop(previous);
     } else {
-      inboxService.start(token: token, duress: authService.duressMode);
+      inboxService.start(
+        token: token,
+        duress: authService.duressMode,
+        language: WidgetsBinding.instance.platformDispatcher.locale.languageCode,
+      );
+      pushService.start(
+        sessionToken: token,
+        duress: authService.duressMode,
+        onMessage: inboxService.refresh,
+      );
     }
   }
 
   authService.addListener(followSession);
   followSession();
+  // Catch up when the app returns to the foreground.
+  AppLifecycleListener(onResume: inboxService.resume);
 
   runApp(
     MultiProvider(

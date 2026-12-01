@@ -70,6 +70,7 @@ class InboxService extends ChangeNotifier {
       'app${const Uuid().v4().replaceAll('-', '').substring(0, 20)}';
   final List<InboxMessage> _messages = [];
   LiveState _live = LiveState.off;
+  bool _hadLink = false;
 
   InboxService(this._api, {TransportFactory? transport})
       : _link = MqttLink(transport ?? platform.connectTransport) {
@@ -85,8 +86,13 @@ class InboxService extends ChangeNotifier {
       }
     });
     _statesSub = _link.states.listen((s) {
+      final reconnected = s == LiveState.connected && _hadLink;
+      if (s == LiveState.connected) _hadLink = true;
       _live = s;
       notifyListeners();
+      // Messages sent while the link was down were not delivered over it;
+      // fetch them now.
+      if (reconnected) refresh();
     });
   }
 
@@ -106,10 +112,12 @@ class InboxService extends ChangeNotifier {
 
   /// Starts for a signed-in user. In duress mode nothing is shown or
   /// opened: whoever is holding the phone must not see official traffic.
-  Future<void> start({required String token, bool duress = false}) async {
+  Future<void> start(
+      {required String token, bool duress = false, String? language}) async {
     await stop();
     if (duress) return;
     _token = token;
+    if (language != null) _api.setLanguage(token, language);
     await refresh();
     final live = await _api.fetchInboxLive(token);
     if (_token != token) return; // signed out meanwhile
@@ -134,6 +142,14 @@ class InboxService extends ChangeNotifier {
       // No live link here (web build, or not configured): poll instead.
       _poll = Timer.periodic(const Duration(minutes: 1), (_) => refresh());
     }
+  }
+
+  /// The app came back to the foreground: catch up, and reconnect at once
+  /// if the operating system closed the link while it was in the background.
+  Future<void> resume() async {
+    if (_token == null) return;
+    _link.reconnectNow();
+    await refresh();
   }
 
   /// Catches up over HTTP (after start, or when the app returns to view).
@@ -167,6 +183,7 @@ class InboxService extends ChangeNotifier {
   /// Signs out of the live link and forgets the messages.
   Future<void> stop() async {
     _token = null;
+    _hadLink = false;
     _poll?.cancel();
     _poll = null;
     await _link.stop();

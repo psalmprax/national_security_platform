@@ -103,6 +103,58 @@ void main() {
     inbox.dispose();
   });
 
+  test('catches up after the link drops and comes back', () async {
+    var inboxFetches = 0;
+    final client = MockClient((request) async {
+      switch (request.url.path) {
+        case '/api/v1/inbox':
+          inboxFetches++;
+          return http.Response('[]', 200);
+        case '/api/v1/inbox/live':
+          return http.Response(
+              jsonEncode({
+                'enabled': true,
+                'host': 'broker.test',
+                'port': 8883,
+                'tls': true,
+                'username': 'user:u1',
+                'topic': topic,
+              }),
+              200);
+        default:
+          return http.Response('{"success":true}', 200);
+      }
+    });
+    final transports = <FakeTransport>[];
+    final inbox = InboxService(ApiService(baseUrl: 'https://api.test'),
+        transport: (host, port, tls) async {
+      transports.add(FakeTransport());
+      return transports.last;
+    });
+    await http.runWithClient(() async {
+      await inbox.start(token: 'session-token', language: 'fr');
+      transports.last.incoming.add([0x20, 2, 0, 0]);
+      await settle();
+      expect(inboxFetches, 1);
+
+      // The phone loses its connection (or the app went to the background).
+      await transports.last.incoming.close();
+      await settle();
+      expect(inbox.live, LiveState.waiting);
+
+      // Back in the foreground: reconnect at once and fetch what was missed.
+      await inbox.resume();
+      expect(transports.length, 2);
+      transports.last.incoming.add([0x20, 2, 0, 0]);
+      await settle();
+      await settle();
+      expect(inbox.live, LiveState.connected);
+      expect(inboxFetches, greaterThanOrEqualTo(3));
+      await inbox.stop();
+    }, () => client);
+    inbox.dispose();
+  });
+
   test('in duress mode nothing is loaded or opened', () async {
     var calls = 0;
     final client = MockClient((request) async {

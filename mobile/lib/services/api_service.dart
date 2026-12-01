@@ -266,4 +266,59 @@ class ApiService {
       return false;
     }
   }
+
+  /// Registers this install for push notifications.
+  Future<bool> registerPushToken(
+      String token, String pushToken, String platform) async {
+    try {
+      final response = await http.post(
+        Uri.parse('$_baseUrl/api/v1/auth/device-token'),
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': 'Bearer $token',
+        },
+        body: jsonEncode({'token': pushToken, 'platform': platform}),
+      );
+      return response.statusCode == 200;
+    } catch (e) {
+      debugPrint('Push token registration error: $e');
+      return false;
+    }
+  }
+
+  /// Stops push notifications to this install.
+  Future<bool> removePushToken(String token, String pushToken) async {
+    try {
+      final response = await http.delete(
+        Uri.parse('$_baseUrl/api/v1/auth/device-token'),
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': 'Bearer $token',
+        },
+        body: jsonEncode({'token': pushToken}),
+      );
+      return response.statusCode == 200;
+    } catch (e) {
+      debugPrint('Push token removal error: $e');
+      return false;
+    }
+  }
+
+  /// Sets the language the user's messages are written in.
+  Future<bool> setLanguage(String token, String language) async {
+    try {
+      final response = await http.put(
+        Uri.parse('$_baseUrl/api/v1/me/language'),
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': 'Bearer $token',
+        },
+        body: jsonEncode({'language': language}),
+      );
+      return response.statusCode == 200;
+    } catch (e) {
+      debugPrint('Language update error: $e');
+      return false;
+    }
+  }
 }

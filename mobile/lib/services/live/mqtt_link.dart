@@ -176,6 +176,17 @@ class MqttLink {
     t?.close();
   }
 
+  /// Reconnects at once if the link is waiting to retry (the app came back
+  /// to the foreground, or the network returned).
+  void reconnectNow() {
+    if (!_running || state == LiveState.connected || state == LiveState.connecting) {
+      return;
+    }
+    _retry?.cancel();
+    _retry = null;
+    _open();
+  }
+
   /// Closes the link and stops reconnecting.
   Future<void> stop() async {
     _running = false;
