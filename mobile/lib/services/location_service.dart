@@ -18,19 +18,20 @@ class LocationService {
 
   StreamSubscription<Position>? _positionStream;
   final _locationController = StreamController<Position>.broadcast();
-  
+
   // Configuration
   LocationAccuracy _accuracy = LocationAccuracy.high;
   int _updateIntervalMs = 5000; // 5 seconds default
   int _distanceFilter = 10; // 10 meters
-  
+
   // Location history (last 24 hours stored locally)
   final List<Position> _locationHistory = [];
-  static const int MAX_HISTORY_SIZE = 17280; // 24 hours * 60 min * 60 sec / 5 sec intervals
-  
+  static const int MAX_HISTORY_SIZE =
+      17280; // 24 hours * 60 min * 60 sec / 5 sec intervals
+
   // Subscription tier (would be managed by subscription service)
   SubscriptionTier _currentTier = SubscriptionTier.community;
-  
+
   // API endpoint for location updates
   String _apiBaseUrl = 'http://10.0.2.2:8084'; // Android emulator default
 
@@ -58,13 +59,14 @@ class LocationService {
   }
 
   /// Initialize location service with user's subscription tier
-  Future<void> initialize({SubscriptionTier tier = SubscriptionTier.community}) async {
+  Future<void> initialize(
+      {SubscriptionTier tier = SubscriptionTier.community}) async {
     _currentTier = tier;
-    
+
     // Load saved preferences
     final prefs = await SharedPreferences.getInstance();
     _apiBaseUrl = prefs.getString('api_base_url') ?? _apiBaseUrl;
-    
+
     // Apply tier-based settings
     _applyTierSettings();
   }
@@ -97,7 +99,7 @@ class LocationService {
   void setTier(SubscriptionTier tier) {
     _currentTier = tier;
     _applyTierSettings();
-    
+
     // Restart tracking if active
     if (_positionStream != null) {
       stopTracking();
@@ -139,10 +141,10 @@ class LocationService {
       (Position position) {
         // Add to history
         _addToHistory(position);
-        
+
         // Broadcast to listeners
         _locationController.add(position);
-        
+
         // Upload to backend (if tier allows)
         _uploadLocation(position);
       },
@@ -189,7 +191,7 @@ class LocationService {
   /// Add position to history
   void _addToHistory(Position position) {
     _locationHistory.add(position);
-    
+
     // Trim history if too long
     while (_locationHistory.length > MAX_HISTORY_SIZE) {
       _locationHistory.removeAt(0);
@@ -233,23 +235,28 @@ class LocationService {
   }
 
   /// Calculate distance between two points
-  double calculateDistance(double startLat, double startLng, double endLat, double endLng) {
+  double calculateDistance(
+      double startLat, double startLng, double endLat, double endLng) {
     return Geolocator.distanceBetween(startLat, startLng, endLat, endLng);
   }
 
   /// Check if within radius of a point
-  bool isWithinRadius(double currentLat, double currentLng, double targetLat, double targetLng, double radiusMeters) {
-    double distance = calculateDistance(currentLat, currentLng, targetLat, targetLng);
+  bool isWithinRadius(double currentLat, double currentLng, double targetLat,
+      double targetLng, double radiusMeters) {
+    double distance =
+        calculateDistance(currentLat, currentLng, targetLat, targetLng);
     return distance <= radiusMeters;
   }
 
   /// Get nearby alerts within radius
-  Future<List<Map<String, dynamic>>> getNearbyAlerts(double lat, double lng, double radiusMeters) async {
+  Future<List<Map<String, dynamic>>> getNearbyAlerts(
+      double lat, double lng, double radiusMeters) async {
     try {
       final response = await http.get(
-        Uri.parse('$_apiBaseUrl/api/v1/alerts/nearby?lat=$lat&lng=$lng&radius=$radiusMeters'),
+        Uri.parse(
+            '$_apiBaseUrl/api/v1/alerts/nearby?lat=$lat&lng=$lng&radius=$radiusMeters'),
       );
-      
+
       if (response.statusCode == 200) {
         List<dynamic> data = jsonDecode(response.body);
         return data.cast<Map<String, dynamic>>();
@@ -261,19 +268,20 @@ class LocationService {
   }
 
   /// Calculate route safety score (simplified)
-  Future<double> calculateRouteSafety(List<Map<String, double>> routePoints) async {
+  Future<double> calculateRouteSafety(
+      List<Map<String, double>> routePoints) async {
     if (routePoints.isEmpty) return 100.0;
-    
+
     double totalRisk = 0;
     int pointsChecked = 0;
-    
+
     for (var point in routePoints) {
       double lat = point['lat']!;
       double lng = point['lng']!;
-      
+
       // Get nearby alerts within 500m
       var alerts = await getNearbyAlerts(lat, lng, 500);
-      
+
       if (alerts.isNotEmpty) {
         // Calculate risk based on alert severity
         for (var alert in alerts) {
@@ -283,9 +291,9 @@ class LocationService {
         pointsChecked++;
       }
     }
-    
+
     if (pointsChecked == 0) return 100.0;
-    
+
     // Convert risk to safety score (0-100)
     double avgRisk = totalRisk / pointsChecked;
     return (100 - (avgRisk * 100)).clamp(0.0, 100.0);

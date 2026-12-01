@@ -14,7 +14,7 @@ import 'services/subscription_service.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  
+
   final persistenceService = PersistenceService();
   await persistenceService.init();
 
@@ -95,7 +95,7 @@ class CommunityAlertApp extends StatelessWidget {
 /// Wrapper that shows consent screen if needed
 class ConsentWrapper extends StatefulWidget {
   final Widget child;
-  
+
   const ConsentWrapper({super.key, required this.child});
 
   @override

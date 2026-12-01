@@ -64,7 +64,8 @@ class SyncService {
 
   Future<void> _maybeHeartbeat(String token, int queued) async {
     final now = DateTime.now();
-    if (_lastHeartbeat != null && now.difference(_lastHeartbeat!) < heartbeatInterval) return;
+    if (_lastHeartbeat != null &&
+        now.difference(_lastHeartbeat!) < heartbeatInterval) return;
     final ok = await _apiService.sendHeartbeat(
       token: token,
       queuedAlerts: queued,

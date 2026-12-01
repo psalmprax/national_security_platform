@@ -11,9 +11,12 @@ class AdService {
   AdService._internal();
 
   // Ad units - replace with actual ad unit IDs in production
-  static const String _bannerAdUnitId = 'ca-app-pub-3940256099942544/6300978111'; // Test ID
-  static const String _interstitialAdUnitId = 'ca-app-pub-3940256099942544/1033173712'; // Test ID
-  static const String _rewardedAdUnitId = 'ca-app-pub-3940256099942544/5224354917'; // Test ID
+  static const String _bannerAdUnitId =
+      'ca-app-pub-3940256099942544/6300978111'; // Test ID
+  static const String _interstitialAdUnitId =
+      'ca-app-pub-3940256099942544/1033173712'; // Test ID
+  static const String _rewardedAdUnitId =
+      'ca-app-pub-3940256099942544/5224354917'; // Test ID
 
   // Banner ad
   BannerAd? _bannerAd;

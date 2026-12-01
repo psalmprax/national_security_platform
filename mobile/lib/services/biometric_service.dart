@@ -18,11 +18,11 @@ class BiometricService {
   // Use getters to avoid early instantiation on web which can cause platform channel crashes
   LocalAuthentication get _localAuth => LocalAuthentication();
   FlutterSecureStorage get _storage => const FlutterSecureStorage();
-  
+
   // Duress detection configuration
   static const int _maxFailuresForDuress = 3;
   static const int _duressTimeWindowSeconds = 10;
-  
+
   final List<DateTime> _recentFailures = [];
 
   /// Check if the device supports biometric authentication
@@ -72,8 +72,9 @@ class BiometricService {
       // Store encrypted credential data
       await _storage.write(key: 'biometric_enabled', value: 'true');
       await _storage.write(key: 'biometric_user_id', value: userId);
-      await _storage.write(key: 'biometric_credential_hash', value: credentialHash);
-      
+      await _storage.write(
+          key: 'biometric_credential_hash', value: credentialHash);
+
       return true;
     } catch (e) {
       return false;
@@ -125,7 +126,9 @@ class BiometricService {
         return BiometricAuthResult.notEnrolled;
       } else if (e.code == 'LockedOut' || e.code == 'PermanentlyLockedOut') {
         // Too many failed attempts - likely duress
-        return checkDuress ? BiometricAuthResult.duress : BiometricAuthResult.failure;
+        return checkDuress
+            ? BiometricAuthResult.duress
+            : BiometricAuthResult.failure;
       }
       return BiometricAuthResult.cancelled;
     }
@@ -176,7 +179,7 @@ class BiometricService {
   /// Get a user-friendly description of available biometric types
   Future<String> getBiometricTypeDescription() async {
     final types = await getAvailableBiometrics();
-    
+
     if (types.isEmpty) {
       return 'No biometrics enrolled';
     }
@@ -187,7 +190,7 @@ class BiometricService {
       return 'Fingerprint';
     } else if (types.contains(BiometricType.iris)) {
       return 'Iris scan';
-    }else if (types.contains(BiometricType.strong)) {
+    } else if (types.contains(BiometricType.strong)) {
       return 'Biometric authentication';
     } else {
       return 'Biometrics';

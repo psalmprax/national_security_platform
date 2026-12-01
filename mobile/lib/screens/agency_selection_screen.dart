@@ -12,7 +12,7 @@ class AgencySelectionScreen extends StatefulWidget {
 
 class _AgencySelectionScreenState extends State<AgencySelectionScreen> {
   final AgencyService _agencyService = AgencyService();
-  
+
   List<Agency> _agencies = [];
   List<Agency> _myAgencies = [];
   List<AgencyMembershipRequest> _pendingRequests = [];
@@ -37,9 +37,9 @@ class _AgencySelectionScreenState extends State<AgencySelectionScreen> {
 
   Future<void> _loadData() async {
     setState(() => _isLoading = true);
-    
+
     await _agencyService.initialize();
-    
+
     final agencies = await _agencyService.getAgencies();
     final myAgencies = await _agencyService.getMyAgencies();
     final pendingRequests = await _agencyService.getPendingRequests();
@@ -222,7 +222,9 @@ class _AgencySelectionScreenState extends State<AgencySelectionScreen> {
                                   padding: const EdgeInsets.only(right: 8),
                                   child: FilterChip(
                                     label: Text(
-                                      type == 'ALL' ? 'All' : type.replaceAll('_', ' '),
+                                      type == 'ALL'
+                                          ? 'All'
+                                          : type.replaceAll('_', ' '),
                                     ),
                                     selected: isSelected,
                                     onSelected: (selected) {
@@ -247,12 +249,13 @@ class _AgencySelectionScreenState extends State<AgencySelectionScreen> {
                       delegate: SliverChildBuilderDelegate(
                         (context, index) {
                           final agency = _filteredAgencies[index];
-                          final isMember = _myAgencies.any((a) => a.id == agency.id);
+                          final isMember =
+                              _myAgencies.any((a) => a.id == agency.id);
                           final isPending = _pendingRequests.any(
                             (r) => r.agencyId == agency.id,
                           );
                           return _buildAgencyListItem(
-                            agency, 
+                            agency,
                             isMember: isMember,
                             isPending: isPending,
                           );
@@ -325,7 +328,8 @@ class _AgencySelectionScreenState extends State<AgencySelectionScreen> {
     );
   }
 
-  Widget _buildPendingRequestCard(Agency agency, AgencyMembershipRequest request) {
+  Widget _buildPendingRequestCard(
+      Agency agency, AgencyMembershipRequest request) {
     return Container(
       width: 200,
       margin: EdgeInsets.only(right: 12),
@@ -387,13 +391,12 @@ class _AgencySelectionScreenState extends State<AgencySelectionScreen> {
             Text('${agency.type} • ${agency.jurisdictionScope}'),
             Wrap(
               spacing: 4,
-              children: (agency.alertTypes.take(3).map((type) => 
-                Chip(
-                  label: Text(type.replaceAll('_', ' '), style: TextStyle(fontSize: 10)),
-                  padding: EdgeInsets.zero,
-                  materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                )
-              )).toList(),
+              children: (agency.alertTypes.take(3).map((type) => Chip(
+                    label: Text(type.replaceAll('_', ' '),
+                        style: TextStyle(fontSize: 10)),
+                    padding: EdgeInsets.zero,
+                    materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  ))).toList(),
             ),
           ],
         ),
@@ -461,12 +464,14 @@ class _AgencySelectionScreenState extends State<AgencySelectionScreen> {
               Wrap(
                 spacing: 8,
                 runSpacing: 8,
-                children: agency.alertTypes.map((type) => 
-                  Chip(
-                    label: Text(type.replaceAll('_', ' ')),
-                    backgroundColor: Colors.blue.shade50,
-                  ),
-                ).toList(),
+                children: agency.alertTypes
+                    .map(
+                      (type) => Chip(
+                        label: Text(type.replaceAll('_', ' ')),
+                        backgroundColor: Colors.blue.shade50,
+                      ),
+                    )
+                    .toList(),
               ),
               const SizedBox(height: 24),
               if (_myAgencies.any((a) => a.id == agency.id))

@@ -32,13 +32,13 @@ class Agency {
   }
 
   Map<String, dynamic> toJson() => {
-    'id': id,
-    'name': name,
-    'acronym': acronym,
-    'type': type,
-    'jurisdiction_scope': jurisdictionScope,
-    'alert_types': alertTypes,
-  };
+        'id': id,
+        'name': name,
+        'acronym': acronym,
+        'type': type,
+        'jurisdiction_scope': jurisdictionScope,
+        'alert_types': alertTypes,
+      };
 }
 
 /// Agency membership request
@@ -60,8 +60,8 @@ class AgencyMembershipRequest {
       agencyId: json['agency_id'] ?? '',
       requestedRole: json['requested_role'] ?? '',
       status: json['status'] ?? 'pending',
-      requestedAt: json['requested_at'] != null 
-          ? DateTime.tryParse(json['requested_at']) 
+      requestedAt: json['requested_at'] != null
+          ? DateTime.tryParse(json['requested_at'])
           : null,
     );
   }
@@ -119,13 +119,13 @@ class AgencyService {
     try {
       final prefs = await SharedPreferences.getInstance();
       final userId = prefs.getString('user_id');
-      
+
       if (userId == null) return [];
 
       // In a real implementation, this would query the user's agency assignments
       // For now, we'll fetch all agencies and filter by user membership
       final allAgencies = await getAgencies();
-      
+
       // Return all agencies - in production, filter by user's assignments
       return allAgencies;
     } catch (e) {
@@ -139,7 +139,7 @@ class AgencyService {
     try {
       final prefs = await SharedPreferences.getInstance();
       final userId = prefs.getString('user_id');
-      
+
       if (userId == null) return false;
 
       // Store request locally first
@@ -180,13 +180,12 @@ class AgencyService {
     try {
       final prefs = await SharedPreferences.getInstance();
       final userId = prefs.getString('user_id');
-      
+
       if (userId == null) return false;
 
       final requests = await _getStoredRequests();
       requests.removeWhere(
-        (r) => r['agency_id'] == agencyId && r['user_id'] == userId
-      );
+          (r) => r['agency_id'] == agencyId && r['user_id'] == userId);
       await _saveStoredRequests(requests);
 
       return true;
@@ -203,13 +202,13 @@ class AgencyService {
       return requests
           .where((r) => r['status'] == 'pending')
           .map((r) => AgencyMembershipRequest(
-            agencyId: r['agency_id'],
-            requestedRole: r['requested_role'],
-            status: r['status'],
-            requestedAt: r['requested_at'] != null 
-                ? DateTime.tryParse(r['requested_at']) 
-                : null,
-          ))
+                agencyId: r['agency_id'],
+                requestedRole: r['requested_role'],
+                status: r['status'],
+                requestedAt: r['requested_at'] != null
+                    ? DateTime.tryParse(r['requested_at'])
+                    : null,
+              ))
           .toList();
     } catch (e) {
       print('Error getting pending requests: $e');
@@ -237,9 +236,7 @@ class AgencyService {
   /// Get agency by alert type - useful for routing
   Future<List<Agency>> getAgenciesForAlertType(String alertType) async {
     final agencies = await getAgencies();
-    return agencies
-        .where((a) => a.alertTypes.contains(alertType))
-        .toList();
+    return agencies.where((a) => a.alertTypes.contains(alertType)).toList();
   }
 
   // Helper methods for local storage

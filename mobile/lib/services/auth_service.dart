@@ -11,7 +11,7 @@ class AuthService extends ChangeNotifier {
   final ApiService _apiService;
   final BiometricService _biometricService;
   final _storage = const FlutterSecureStorage();
-  
+
   String? _token;
   String? _userId;
   String? _role;
@@ -32,7 +32,8 @@ class AuthService extends ChangeNotifier {
 
   Future<void> checkAuthStatus() async {
     if (kIsWeb) {
-      _isAuthenticated = false; // Start fresh on web for now as storage might be unreliable
+      _isAuthenticated =
+          false; // Start fresh on web for now as storage might be unreliable
       notifyListeners();
       return;
     }
@@ -42,7 +43,7 @@ class AuthService extends ChangeNotifier {
     _isOnboarded = await _storage.read(key: 'is_onboarded') == 'true';
     _duressMode = await _storage.read(key: 'duress_mode') == 'true';
     _ninVerified = await _storage.read(key: 'nin_verified') == 'true';
-    
+
     _isAuthenticated = _token != null;
     notifyListeners();
   }
@@ -53,23 +54,23 @@ class AuthService extends ChangeNotifier {
       _token = response['token'];
       // In a real app, we'd decode the JWT to get userId and role
       // or the API would return them. For now, we mock them.
-      _userId = '550e8400-e29b-41d4-a716-446655440000'; 
+      _userId = '550e8400-e29b-41d4-a716-446655440000';
       _role = 'TRADITIONAL_RULER';
 
       if (kIsWeb) {
-         _isAuthenticated = true;
-         _duressMode = false;
-         notifyListeners();
-         return true;
+        _isAuthenticated = true;
+        _duressMode = false;
+        notifyListeners();
+        return true;
       }
       await _storage.write(key: 'jwt_token', value: _token);
       await _storage.write(key: 'user_id', value: _userId);
       await _storage.write(key: 'user_role', value: _role);
-      
+
       // Store credential hash for biometric auth
       final credentialHash = _hashCredentials(phoneNumber, password);
       await _storage.write(key: 'credential_hash', value: credentialHash);
-      
+
       _isAuthenticated = true;
       _duressMode = false;
       notifyListeners();
@@ -94,7 +95,7 @@ class AuthService extends ChangeNotifier {
       _userId = await _storage.read(key: 'user_id');
       _role = await _storage.read(key: 'user_role');
       _isOnboarded = await _storage.read(key: 'is_onboarded') == 'true';
-      
+
       _isAuthenticated = true;
       _duressMode = false;
       notifyListeners();
@@ -105,14 +106,14 @@ class AuthService extends ChangeNotifier {
       _userId = await _storage.read(key: 'user_id');
       _role = await _storage.read(key: 'user_role');
       _isOnboarded = await _storage.read(key: 'is_onboarded') == 'true';
-      
+
       _isAuthenticated = true;
       _duressMode = true;
       await _storage.write(key: 'duress_mode', value: 'true');
-      
+
       // TODO: Send silent duress alert to backend
       _sendDuressAlert();
-      
+
       notifyListeners();
       return BiometricAuthResult.duress;
     }
@@ -127,7 +128,8 @@ class AuthService extends ChangeNotifier {
     final credentialHash = await _storage.read(key: 'credential_hash');
     if (credentialHash == null) return false;
 
-    return await _biometricService.enableBiometricAuth(_userId!, credentialHash);
+    return await _biometricService.enableBiometricAuth(
+        _userId!, credentialHash);
   }
 
   /// Check if biometric auth is enabled
@@ -156,7 +158,8 @@ class AuthService extends ChangeNotifier {
 
   /// Send silent duress alert to backend
   Future<void> _sendDuressAlert() async {
-    if (kIsWeb) return; // Silent alerts might not work or are less relevant on web mock
+    if (kIsWeb)
+      return; // Silent alerts might not work or are less relevant on web mock
     try {
       // TODO: Implement actual backend call
       // await _apiService.sendDuressAlert(_userId!);
@@ -206,7 +209,8 @@ class AuthService extends ChangeNotifier {
     final publicKey = 'PUB-' + Random().nextInt(1000000).toString();
     final signature = 'SIG-' + Random().nextInt(1000000).toString();
 
-    final success = await _apiService.onboard(_userId!, hwid, publicKey, signature, _token!);
+    final success = await _apiService.onboard(
+        _userId!, hwid, publicKey, signature, _token!);
     if (success) {
       await _storage.write(key: 'is_onboarded', value: 'true');
       _isOnboarded = true;

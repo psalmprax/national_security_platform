@@ -45,7 +45,8 @@ class _PanicScreenState extends State<PanicScreen> {
     final now = DateTime.now().toIso8601String();
     final alert = AlertModel(
       id: const Uuid().v4(),
-      userId: auth.userId ?? '550e8400-e29b-41d4-a716-446655440000', // Fallback for safety
+      userId: auth.userId ??
+          '550e8400-e29b-41d4-a716-446655440000', // Fallback for safety
       alertType: alertType,
       latitude: lat,
       longitude: lng,
@@ -119,7 +120,9 @@ class _PanicScreenState extends State<PanicScreen> {
                     decoration: const BoxDecoration(
                       color: Color(0xFF00FF95),
                       shape: BoxShape.circle,
-                      boxShadow: [BoxShadow(color: Color(0xFF00FF95), blurRadius: 10)],
+                      boxShadow: [
+                        BoxShadow(color: Color(0xFF00FF95), blurRadius: 10)
+                      ],
                     ),
                   ),
                   const SizedBox(width: 12),
@@ -135,10 +138,12 @@ class _PanicScreenState extends State<PanicScreen> {
                 ],
               ),
               IconButton(
-                icon: const Icon(Icons.settings, color: Colors.white24, size: 20),
+                icon:
+                    const Icon(Icons.settings, color: Colors.white24, size: 20),
                 onPressed: () => Navigator.push(
                   context,
-                  MaterialPageRoute(builder: (context) => const SettingsScreen()),
+                  MaterialPageRoute(
+                      builder: (context) => const SettingsScreen()),
                 ),
                 tooltip: 'Command Settings',
               ),
@@ -183,9 +188,13 @@ class _PanicScreenState extends State<PanicScreen> {
           Expanded(
             child: Row(
               children: [
-                Expanded(child: _buildPanicButton('ATTACK', const Color(0xFFFF003C), Icons.security)),
+                Expanded(
+                    child: _buildPanicButton(
+                        'ATTACK', const Color(0xFFFF003C), Icons.security)),
                 const SizedBox(width: 16),
-                Expanded(child: _buildPanicButton('KIDNAP', const Color(0xFFFF8A00), Icons.person_off)),
+                Expanded(
+                    child: _buildPanicButton(
+                        'KIDNAP', const Color(0xFFFF8A00), Icons.person_off)),
               ],
             ),
           ),
@@ -193,9 +202,13 @@ class _PanicScreenState extends State<PanicScreen> {
           Expanded(
             child: Row(
               children: [
-                Expanded(child: _buildPanicButton('FIRE', const Color(0xFFFF4D00), Icons.local_fire_department)),
+                Expanded(
+                    child: _buildPanicButton('FIRE', const Color(0xFFFF4D00),
+                        Icons.local_fire_department)),
                 const SizedBox(width: 16),
-                Expanded(child: _buildPanicButton('OTHER', const Color(0xFF00A3FF), Icons.warning_amber)),
+                Expanded(
+                    child: _buildPanicButton(
+                        'OTHER', const Color(0xFF00A3FF), Icons.warning_amber)),
               ],
             ),
           ),
@@ -259,7 +272,7 @@ class _PanicScreenState extends State<PanicScreen> {
   Future<void> _triggerSOS() async {
     // Haptic feedback would go here (requires package)
     setState(() => _isPanicActive = true);
-    
+
     // Get location
     double lat = 9.0820;
     double lng = 7.4913;
@@ -273,7 +286,7 @@ class _PanicScreenState extends State<PanicScreen> {
 
     final api = context.read<ApiService>();
     final auth = context.read<AuthService>();
-    
+
     // Optimistic UI update
     ScaffoldMessenger.of(context).showSnackBar(
       const SnackBar(
@@ -284,19 +297,23 @@ class _PanicScreenState extends State<PanicScreen> {
     );
 
     final success = await api.triggerSOS(lat, lng, auth.token ?? '');
-    
+
     if (success) {
       if (mounted) {
         showDialog(
           context: context,
           builder: (ctx) => AlertDialog(
             backgroundColor: Colors.black,
-            title: const Text('SOS BROADCASTED', style: TextStyle(color: Color(0xFF00FF95))),
-            content: const Text('Security forces and nearby users have been alerted.', style: TextStyle(color: Colors.white)),
+            title: const Text('SOS BROADCASTED',
+                style: TextStyle(color: Color(0xFF00FF95))),
+            content: const Text(
+                'Security forces and nearby users have been alerted.',
+                style: TextStyle(color: Colors.white)),
             actions: [
               TextButton(
                 onPressed: () => Navigator.pop(ctx),
-                child: const Text('OK', style: TextStyle(color: Color(0xFF00FF95))),
+                child: const Text('OK',
+                    style: TextStyle(color: Color(0xFF00FF95))),
               ),
             ],
           ),

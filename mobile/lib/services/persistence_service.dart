@@ -53,9 +53,9 @@ class PersistenceService {
   }
 
   Future<List<AlertModel>> getUnsyncedAlerts() async {
-     if (_db == null) {
-       return _webAndTestingMockDb.where((a) => !a.isSynced).toList();
-     }
+    if (_db == null) {
+      return _webAndTestingMockDb.where((a) => !a.isSynced).toList();
+    }
     final List<Map<String, dynamic>> maps = await _db!.query(
       'alerts',
       where: 'is_synced = ?',
@@ -71,8 +71,8 @@ class PersistenceService {
     if (_db == null) {
       final index = _webAndTestingMockDb.indexWhere((a) => a.id == id);
       if (index != -1) {
-         final old = _webAndTestingMockDb[index];
-         _webAndTestingMockDb[index] = AlertModel(
+        final old = _webAndTestingMockDb[index];
+        _webAndTestingMockDb[index] = AlertModel(
             id: old.id,
             userId: old.userId,
             alertType: old.alertType,
@@ -83,8 +83,7 @@ class PersistenceService {
             timestamp: old.timestamp,
             updatedAt: old.updatedAt,
             isSynced: true,
-            isDuress: old.isDuress
-         );
+            isDuress: old.isDuress);
       }
       return;
     }
