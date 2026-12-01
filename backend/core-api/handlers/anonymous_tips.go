@@ -5,7 +5,6 @@ import (
 	"database/sql"
 	"encoding/json"
 	"net/http"
-	"strings"
 	"time"
 
 	"national_security_platform/backend/core-api/internal/middleware"
@@ -254,23 +253,10 @@ func (h *Handler) VerifyTip(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// getClientIP extracts the real client IP from request
+// getClientIP is the client's address; forwarding headers count only when
+// they come from the deployment's own proxies.
 func getClientIP(r *http.Request) string {
-	// Check X-Forwarded-For header first (behind proxy/load balancer)
-	forwarded := r.Header.Get("X-Forwarded-For")
-	if forwarded != "" {
-		ips := strings.Split(forwarded, ",")
-		return strings.TrimSpace(ips[0])
-	}
-
-	// Check X-Real-IP header
-	realIP := r.Header.Get("X-Real-IP")
-	if realIP != "" {
-		return realIP
-	}
-
-	// Fall back to RemoteAddr
-	return strings.Split(r.RemoteAddr, ":")[0]
+	return middleware.ClientIP(r)
 }
 
 // RegisterAnonymousTipRoutes registers ONLY public tip endpoints

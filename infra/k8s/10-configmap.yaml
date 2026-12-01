@@ -13,6 +13,14 @@ data:
   # area names, time zone and dialling code follow; load its areas once with
   # `geo-import -country <code> -all` (see docs/architecture-worldwide.md).
   NSP_COUNTRY: "NG"
+  # Proxies whose X-Forwarded-For is believed: the ingress controller's pods.
+  # Narrow this to the cluster's pod range; anyone else's header is ignored.
+  NSP_TRUSTED_PROXIES: "10.0.0.0/8"
+  # Rate limits as requests a second / burst: per signed-in user, per address
+  # without a session, and per address for sign-in.
+  # NSP_RATE_USER: "20/60"
+  # NSP_RATE_ANON: "10/30"
+  # NSP_RATE_AUTH: "5/10"
   # How the street map draws disputed borders (Mapbox: CN, IN, JP or US).
   # Defaults to the country's own where Mapbox has one, else Mapbox's.
   # NSP_MAP_WORLDVIEW: "IN"
