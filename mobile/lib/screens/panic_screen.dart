@@ -23,6 +23,11 @@ class _PanicScreenState extends State<PanicScreen> {
   String? _activeAlertType;
 
   Future<void> _onPanicButtonPressed(String alertType) async {
+    // Read everything that needs this screen's context before the first
+    // await: the screen may be gone by the time location comes back.
+    final auth = context.read<AuthService>();
+    final persistence = context.read<PersistenceService>();
+    final sync = context.read<SyncService>();
     setState(() {
       _isPanicActive = true;
       _activeAlertType = alertType;
@@ -41,7 +46,6 @@ class _PanicScreenState extends State<PanicScreen> {
       debugPrint('Location error: $e');
     }
 
-    final auth = context.read<AuthService>();
     final now = DateTime.now().toIso8601String();
     final alert = AlertModel(
       id: const Uuid().v4(),
@@ -57,13 +61,10 @@ class _PanicScreenState extends State<PanicScreen> {
       isDuress: false, // Default for now
     );
 
-    final persistence = context.read<PersistenceService>();
     await persistence.saveAlert(alert);
 
-    // Trigger immediate sync attempt
-    if (mounted) {
-      context.read<SyncService>().syncNow();
-    }
+    // Trigger immediate sync attempt (works whether or not the screen is still open).
+    sync.syncNow();
 
     if (mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
@@ -270,6 +271,10 @@ class _PanicScreenState extends State<PanicScreen> {
   }
 
   Future<void> _triggerSOS() async {
+    // Read context-dependent objects before the first await.
+    final api = context.read<ApiService>();
+    final auth = context.read<AuthService>();
+    final messenger = ScaffoldMessenger.of(context);
     // Haptic feedback would go here (requires package)
     setState(() => _isPanicActive = true);
 
@@ -284,11 +289,8 @@ class _PanicScreenState extends State<PanicScreen> {
       debugPrint('Location error: $e');
     }
 
-    final api = context.read<ApiService>();
-    final auth = context.read<AuthService>();
-
     // Optimistic UI update
-    ScaffoldMessenger.of(context).showSnackBar(
+    messenger.showSnackBar(
       const SnackBar(
         content: Text('SENDING SOS SIGNAL...'),
         backgroundColor: Color(0xFFFF003C),
@@ -321,7 +323,7 @@ class _PanicScreenState extends State<PanicScreen> {
       }
     } else {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
+        messenger.showSnackBar(
           const SnackBar(content: Text('SOS FAILED - CHECK CONNECTION')),
         );
       }

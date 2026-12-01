@@ -86,6 +86,7 @@ class _LoginScreenState extends State<LoginScreen> {
     });
 
     final authService = context.read<AuthService>();
+    final biometricService = context.read<BiometricService>();
     final success = await authService.login(
       _phoneController.text,
       _passwordController.text,
@@ -100,7 +101,6 @@ class _LoginScreenState extends State<LoginScreen> {
       } else {
         // Prompt to enable biometrics if not already enabled
         final isBiometricEnabled = await authService.isBiometricEnabled();
-        final biometricService = context.read<BiometricService>();
         final canUseBiometrics =
             await biometricService.canAuthenticateWithBiometrics();
 
@@ -135,11 +135,14 @@ class _LoginScreenState extends State<LoginScreen> {
           ),
           ElevatedButton(
             onPressed: () async {
+              // Capture before closing the dialog and awaiting; `context`
+              // here is the dialog's, which is gone after pop().
+              final authService = context.read<AuthService>();
+              final messenger = ScaffoldMessenger.of(context);
               Navigator.pop(context);
-              final success =
-                  await context.read<AuthService>().setupBiometricAuth();
+              final success = await authService.setupBiometricAuth();
               if (mounted && success) {
-                ScaffoldMessenger.of(context).showSnackBar(
+                messenger.showSnackBar(
                   const SnackBar(
                     content: Text('✓ Biometric authentication enabled'),
                     backgroundColor: Color(0xFF00FF95),
