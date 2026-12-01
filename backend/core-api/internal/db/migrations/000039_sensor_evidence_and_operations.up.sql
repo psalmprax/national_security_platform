@@ -44,6 +44,8 @@ ALTER TABLE users ADD COLUMN IF NOT EXISTS preferred_language STRING NULL;
 -- joined an incident are evidence and are kept for ten years; others for 90
 -- days, which is far longer than the 24 hours an event may take to arrive, so
 -- replays stay blocked.
-ALTER TABLE sensor_events SET (ttl_expiration_expression = 'CASE WHEN alert_id IS NULL THEN received_at + INTERVAL ''90 days'' ELSE received_at + INTERVAL ''3650 days'' END', ttl_job_cron = '@daily');
-ALTER TABLE inbox_messages SET (ttl_expiration_expression = 'created_at + INTERVAL ''180 days''', ttl_job_cron = '@daily');
-ALTER TABLE sensor_ingest_counts SET (ttl_expiration_expression = 'bucket + INTERVAL ''30 days''', ttl_job_cron = '@daily');
+-- Expressions add intervals in UTC: CockroachDB does not allow time-zone
+-- dependent arithmetic in a TTL expression.
+ALTER TABLE sensor_events SET (ttl_expiration_expression = '((received_at AT TIME ZONE ''UTC'') + CASE WHEN alert_id IS NULL THEN INTERVAL ''90 days'' ELSE INTERVAL ''3650 days'' END) AT TIME ZONE ''UTC''', ttl_job_cron = '@daily');
+ALTER TABLE inbox_messages SET (ttl_expiration_expression = '((created_at AT TIME ZONE ''UTC'') + INTERVAL ''180 days'') AT TIME ZONE ''UTC''', ttl_job_cron = '@daily');
+ALTER TABLE sensor_ingest_counts SET (ttl_expiration_expression = '((bucket AT TIME ZONE ''UTC'') + INTERVAL ''30 days'') AT TIME ZONE ''UTC''', ttl_job_cron = '@daily');
