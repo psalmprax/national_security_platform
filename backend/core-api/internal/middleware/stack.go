@@ -16,6 +16,8 @@ func SecurityStack(r *chi.Mux) {
 	// logs) sees the same one; forwarded headers count only from the
 	// deployment's own proxies (NSP_TRUSTED_PROXIES).
 	r.Use(TrustedRealIP)
+	// An SOS goes through the fast lane from the first step (FastLane).
+	r.Use(FastLane)
 
 	// 0. Secure Headers (Must be first to ensure they are set even on early returns)
 	r.Use(func(next http.Handler) http.Handler {

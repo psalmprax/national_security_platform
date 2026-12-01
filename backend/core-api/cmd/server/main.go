@@ -155,7 +155,11 @@ func main() {
 		if err != nil {
 			return middleware.SessionState{}, middleware.ErrUnknownUser
 		}
-		role, clearance, status, err := db.GetSessionState(ctx, id)
+		lookup := db.GetSessionState
+		if middleware.IsFastLane(ctx) {
+			lookup = db.GetSessionStateFast
+		}
+		role, clearance, status, err := lookup(ctx, id)
 		if errors.Is(err, db.ErrNotFound) {
 			return middleware.SessionState{}, middleware.ErrUnknownUser
 		}

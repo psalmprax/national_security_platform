@@ -6,6 +6,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 // ErrNotPending is returned when an access request has already been decided.
@@ -80,7 +81,17 @@ func GetAlertClassification(ctx context.Context, alertID uuid.UUID) (string, err
 // GetSessionState returns a user's current role, clearance and status, which
 // the auth middleware applies on every request instead of the token's claims.
 func GetSessionState(ctx context.Context, userID uuid.UUID) (role, clearance, status string, err error) {
-	err = Pool.QueryRow(ctx, `SELECT role, clearance_level, status FROM users WHERE id = $1`, userID).Scan(&role, &clearance, &status)
+	return getSessionState(ctx, Pool, userID)
+}
+
+// GetSessionStateFast is GetSessionState on the fast lane's connections
+// (an SOS from someone whose session is not cached yet).
+func GetSessionStateFast(ctx context.Context, userID uuid.UUID) (role, clearance, status string, err error) {
+	return getSessionState(ctx, Fast(), userID)
+}
+
+func getSessionState(ctx context.Context, pool *pgxpool.Pool, userID uuid.UUID) (role, clearance, status string, err error) {
+	err = pool.QueryRow(ctx, `SELECT role, clearance_level, status FROM users WHERE id = $1`, userID).Scan(&role, &clearance, &status)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return "", "", "", ErrNotFound
 	}

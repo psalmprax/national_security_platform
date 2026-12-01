@@ -98,8 +98,10 @@ jobs:
 
       - name: Start CockroachDB
         run: |
+          # In memory: CI's shared disks vary too much from run to run for
+          # latency budgets to mean anything (production keeps real disks).
           docker run -d --name crdb -p 26257:26257 cockroachdb/cockroach:latest-v23.1 \
-            start-single-node --insecure
+            start-single-node --insecure --store=type=mem,size=4GiB
 
       - name: Wait for both
         run: |
