@@ -100,8 +100,9 @@ func (s Store) Outline(ctx context.Context, country string) (json.RawMessage, st
 	return json.RawMessage(g), src, nil
 }
 
-// asArea turns a GeoJSON geometry parameter into a valid geometry.
-const asArea = `(SELECT CASE WHEN ST_IsValid(g) THEN g ELSE ST_MakeValid(g) END FROM (SELECT ST_SetSRID(ST_GeomFromGeoJSON(%s::STRING), 4326) AS g))`
+// asArea turns a GeoJSON geometry parameter into a valid area: an invalid
+// one (overlapping or touching parts) is repaired and kept to its polygons.
+const asArea = `(SELECT CASE WHEN ST_IsValid(g) THEN g ELSE ST_CollectionExtract(ST_MakeValid(g), 3) END FROM (SELECT ST_SetSRID(ST_GeomFromGeoJSON(%s::STRING), 4326) AS g))`
 
 // ImportResult reports what an import changed.
 type ImportResult struct {

@@ -87,11 +87,23 @@ func firstString(props map[string]any, keys []string) string {
 // east > 180, so its view stays in one piece.
 func BoundsOf(geometry json.RawMessage) ([4]float64, error) {
 	var g struct {
-		Type        string          `json:"type"`
-		Coordinates json.RawMessage `json:"coordinates"`
+		Type        string            `json:"type"`
+		Coordinates json.RawMessage   `json:"coordinates"`
+		Geometries  []json.RawMessage `json:"geometries"`
 	}
 	if err := json.Unmarshal(geometry, &g); err != nil {
 		return [4]float64{}, err
+	}
+	if g.Type == "GeometryCollection" {
+		var polys []Feature
+		for _, part := range g.Geometries {
+			polys = append(polys, Feature{Geometry: part})
+		}
+		merged, err := MergePolygons(polys)
+		if err != nil {
+			return [4]float64{}, err
+		}
+		return BoundsOf(merged)
 	}
 	var rings [][][]float64
 	switch g.Type {

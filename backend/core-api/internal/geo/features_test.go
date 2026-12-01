@@ -59,6 +59,10 @@ func TestBoundsHandleTheAntimeridian(t *testing.T) {
 	if b[0] != 177 || b[2] < 180 || b[2]-b[0] > 4 {
 		t.Fatalf("Fiji bounds %v", b)
 	}
+	b, err = BoundsOf(json.RawMessage(`{"type":"GeometryCollection","geometries":[{"type":"Polygon","coordinates":[[[1,1],[2,1],[2,2],[1,1]]]},{"type":"LineString","coordinates":[[0,0],[9,9]]}]}`))
+	if err != nil || b != [4]float64{1, 1, 2, 2} {
+		t.Fatalf("collection bounds %v %v", b, err)
+	}
 	if _, err := BoundsOf(json.RawMessage(`{"type":"Point","coordinates":[0,0]}`)); err == nil {
 		t.Fatal("accepted a point")
 	}
