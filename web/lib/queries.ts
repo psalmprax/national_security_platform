@@ -510,7 +510,8 @@ export function useSensors(opts?: Opts<SensorRegistry>) {
             return {
                 sensors: ensureArray(d?.sensors),
                 device_classes: ensureArray<string>(d?.device_classes),
-                ingest: d?.ingest ?? null,
+                tenant: typeof d?.tenant === 'string' ? d.tenant : '',
+                summary: d?.summary ?? null,
                 broker_logins: d?.broker_logins ?? null,
             };
         },

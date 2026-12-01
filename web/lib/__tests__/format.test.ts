@@ -1,7 +1,15 @@
 import {
     classificationKey,
+    formatBitRate,
+    formatBytes,
+    formatClock,
     formatCoord,
+    formatDate,
+    formatDateTime,
     formatDistance,
+    formatDuration,
+    formatMs,
+    formatNumber,
     formatPercent,
     humanize,
     priorityKey,
@@ -84,5 +92,50 @@ describe('timeAgo', () => {
     it('handles invalid and future dates', () => {
         expect(timeAgo('not a date', now)).toBe('—');
         expect(timeAgo('2026-11-30T12:05:00Z', now)).toBe('just now');
+    });
+});
+
+describe('dates in West Africa Time', () => {
+    const t = '2026-12-01T05:12:44Z'; // 06:12:44 WAT
+    it('formats date and time, with seconds on request', () => {
+        expect(formatDateTime(t)).toBe('01 Dec 2026, 06:12');
+        expect(formatDateTime(t, { seconds: true })).toBe('01 Dec 2026, 06:12:44');
+        expect(formatDate(t)).toBe('01 Dec 2026');
+        expect(formatClock(new Date(t), 'UTC')).toBe('05:12:44');
+    });
+    it('shows a dash for missing or invalid dates', () => {
+        expect(formatDateTime(null)).toBe('—');
+        expect(formatDate('not a date')).toBe('—');
+    });
+});
+
+describe('units', () => {
+    it('formats bit rates', () => {
+        expect(formatBitRate(950)).toBe('950 bps');
+        expect(formatBitRate(5_200_000)).toBe('5.2 Mbps');
+        expect(formatBitRate(42_000_000)).toBe('42 Mbps');
+        expect(formatBitRate(NaN)).toBe('—');
+    });
+    it('formats byte sizes', () => {
+        expect(formatBytes(512)).toBe('512 B');
+        expect(formatBytes(3.2 * 1024 ** 3)).toBe('3.2 GB');
+        expect(formatBytes(undefined)).toBe('—');
+    });
+    it('formats milliseconds', () => {
+        expect(formatMs(0.25)).toBe('0.25 ms');
+        expect(formatMs(42.4)).toBe('42 ms');
+        expect(formatMs(1300)).toBe('1.3 s');
+        expect(formatMs(null)).toBe('—');
+    });
+    it('formats durations', () => {
+        expect(formatDuration(45)).toBe('45 s');
+        expect(formatDuration(180)).toBe('3 min');
+        expect(formatDuration(9000)).toBe('2.5 h');
+        expect(formatDuration(undefined)).toBe('—');
+    });
+    it('formats plain numbers with fixed digits', () => {
+        expect(formatNumber(1234.5, 1)).toBe('1,234.5');
+        expect(formatNumber(null)).toBe('—');
+        expect(formatPercent(12.345, 1)).toBe('12.3%');
     });
 });

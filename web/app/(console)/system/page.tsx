@@ -17,7 +17,11 @@ import {
     Smartphone,
     Zap,
 } from 'lucide-react';
+import Link from 'next/link';
 import { SecurityScan } from '@/lib/api';
+import { useAuth } from '@/lib/AuthContext';
+import { can } from '@/lib/roles';
+import { healthCounts, rejectedTotal } from '@/lib/sensors';
 import { cn } from '@/lib/cn';
 import {
     NetworkNode,
@@ -25,6 +29,7 @@ import {
     useNetworkStatus,
     usePipelineStatus,
     useSecurityScans,
+    useSensors,
     useSystemStatus,
     useUplink,
 } from '@/lib/queries';
@@ -263,10 +268,54 @@ function NetworkTab({ q, alertsToday }: { q: ReturnType<typeof useNetworkStatus>
                     </div>
                 )}
             </Panel>
+            <FieldSensorsPanel />
         </div>
     );
 }
 
+/** Sensors at a glance, for those who may see them; details on the Sensors page. */
+function FieldSensorsPanel() {
+    const { permissions } = useAuth();
+    const allowed = can(permissions, 'viewSensors');
+    const q = useSensors({ enabled: allowed });
+    if (!allowed) return null;
+    const sensors = q.data?.sensors ?? [];
+    const c = healthCounts(sensors, q.dataUpdatedAt || 0);
+    const summary = q.data?.summary;
+    return (
+        <Panel
+            title="Field sensors"
+            description="Devices reporting over MQTT; offline, silent and low-battery sensors are also sent to sensor managers"
+            className="xl:col-span-2"
+            actions={
+                <Link href="/sensors" className="text-sm font-medium text-accent hover:underline">
+                    Open sensors
+                </Link>
+            }
+        >
+            {q.isError ? (
+                <ErrorState description={q.error.message} />
+            ) : (
+                <dl className="grid grid-cols-2 gap-3 md:grid-cols-4">
+                    <Field label="Online / active">
+                        <span className="font-mono">
+                            {c.online} / {c.active}
+                        </span>
+                    </Field>
+                    <Field label="Need attention">
+                        <span className={cn('font-mono', c.attention > 0 && 'text-warning')}>{c.attention}</span>
+                    </Field>
+                    <Field label="Detections (24 h)">
+                        <span className="font-mono">{formatNumber(summary?.detections ?? 0)}</span>
+                    </Field>
+                    <Field label="Rejected messages (24 h)">
+                        <span className={cn('font-mono', rejectedTotal(summary) > 0 && 'text-critical')}>{formatNumber(rejectedTotal(summary))}</span>
+                    </Field>
+                </dl>
+            )}
+        </Panel>
+    );
+}
 function Legend({ dot, label, value }: { dot: string; label: string; value: number }) {
     return (
         <div>

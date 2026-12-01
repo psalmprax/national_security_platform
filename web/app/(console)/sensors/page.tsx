@@ -11,13 +11,14 @@ import { qk, request, useSensorEvents, useSensors } from '@/lib/queries';
 import {
     HEALTH_LABEL,
     HEALTH_TONE,
+    healthCounts,
     needsAttention,
     rejectedTotal,
     Sensor,
     SensorCredentials,
+    SensorProof,
     SENSOR_ID_PATTERN,
     sensorHealth,
-    TENANT_PATTERN,
     THRESHOLD_CLASSES,
 } from '@/lib/sensors';
 import { formatDateTime, formatNumber, humanize, timeAgo } from '@/lib/format';
@@ -53,15 +54,7 @@ export default function SensorsPage() {
     const sensors = useMemo(() => registry.data?.sensors ?? [], [registry.data]);
     // Judge health as of the last refresh, so rows do not change between polls.
     const now = registry.dataUpdatedAt || 0;
-    const counts = useMemo(() => {
-        const c = { online: 0, attention: 0, active: 0 };
-        for (const s of sensors) {
-            if (s.status === 'ACTIVE') c.active++;
-            if (sensorHealth(s, now) === 'online') c.online++;
-            if (needsAttention(s, now)) c.attention++;
-        }
-        return c;
-    }, [sensors, now]);
+    const counts = useMemo(() => healthCounts(sensors, now), [sensors, now]);
 
     const rows = useMemo(() => {
         const q = query.trim().toLowerCase();
@@ -72,7 +65,7 @@ export default function SensorsPage() {
         });
     }, [sensors, filter, query, now]);
 
-    const ingest = registry.data?.ingest;
+    const summary = registry.data?.summary;
     const columns: Column<Sensor>[] = [
         {
             key: 'name',
@@ -142,16 +135,16 @@ export default function SensorsPage() {
                 <Stat label="Online" value={`${counts.online} / ${counts.active}`} sub="active sensors reporting" loading={registry.isLoading} icon={<RadioTower className="h-4 w-4" />} />
                 <Stat label="Need attention" value={counts.attention} sub="offline, silent or low battery" tone={counts.attention ? 'urgent' : 'default'} loading={registry.isLoading} icon={<TriangleAlert className="h-4 w-4" />} />
                 <Stat
-                    label="Incidents opened"
-                    value={formatNumber(ingest?.incidents_opened ?? 0)}
-                    sub={`${formatNumber(ingest?.detections_attached ?? 0)} detections joined open incidents`}
+                    label="Incidents opened (24 h)"
+                    value={formatNumber(summary?.incidents_opened ?? 0)}
+                    sub={`${formatNumber(summary?.detections ?? 0)} detections; ${formatNumber(summary?.detections_attached ?? 0)} joined open incidents`}
                     loading={registry.isLoading}
                 />
                 <Stat
-                    label="Rejected messages"
-                    value={formatNumber(rejectedTotal(ingest))}
-                    sub={rejectedTotal(ingest) ? 'bad signatures, replays, unknown sensors' : 'since the last restart'}
-                    tone={rejectedTotal(ingest) ? 'critical' : 'default'}
+                    label="Rejected messages (24 h)"
+                    value={formatNumber(rejectedTotal(summary))}
+                    sub={rejectedTotal(summary) ? 'bad signatures, replays, unknown sensors' : 'none'}
+                    tone={rejectedTotal(summary) ? 'critical' : 'default'}
                     loading={registry.isLoading}
                     icon={<ShieldAlert className="h-4 w-4" />}
                 />
@@ -201,6 +194,7 @@ export default function SensorsPage() {
                 open={registering}
                 onClose={() => setRegistering(false)}
                 classes={registry.data?.device_classes ?? []}
+                tenant={registry.data?.tenant ?? ''}
                 onRegistered={(c) => {
                     setRegistering(false);
                     setCredentials(c);
@@ -215,15 +209,17 @@ function RegisterDialog({
     open,
     onClose,
     classes,
+    tenant,
     onRegistered,
 }: {
     open: boolean;
     onClose: () => void;
     classes: string[];
+    tenant: string;
     onRegistered: (c: SensorCredentials) => void;
 }) {
     const qc = useQueryClient();
-    const empty = { id: '', tenant: 'ng', device_class: 'panic_button', name: '', latitude: '', longitude: '', threshold: '' };
+    const empty = { id: '', device_class: 'panic_button', name: '', latitude: '', longitude: '', threshold: '' };
     const [form, setForm] = useState(empty);
     const set = (k: keyof typeof empty) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => setForm({ ...form, [k]: e.target.value });
 
@@ -232,7 +228,6 @@ function RegisterDialog({
     const threshold = num(form.threshold);
     const errors = {
         id: form.id && !SENSOR_ID_PATTERN.test(form.id) ? '3–64 lower-case letters, digits, - or _' : null,
-        tenant: !TENANT_PATTERN.test(form.tenant) ? 'A lower-case code such as ng' : null,
         position:
             (lat === null) !== (lon === null)
                 ? 'Give both latitude and longitude, or neither'
@@ -249,7 +244,6 @@ function RegisterDialog({
                 method: 'POST',
                 body: JSON.stringify({
                     id: form.id,
-                    tenant: form.tenant,
                     device_class: form.device_class,
                     name: form.name.trim(),
                     latitude: lat,
@@ -298,8 +292,8 @@ function RegisterDialog({
                         ))}
                     </Select>
                 </FormField>
-                <FormField label="Tenant" htmlFor="stenant" error={errors.tenant}>
-                    <Input id="stenant" value={form.tenant} onChange={set('tenant')} />
+                <FormField label="Tenant" htmlFor="stenant" hint="This deployment’s own; sensors belong to it">
+                    <Input id="stenant" value={tenant} readOnly disabled />
                 </FormField>
                 <FormField label="Latitude" htmlFor="slat" error={errors.position} hint="For fixed sensors; mobile ones send their position">
                     <Input id="slat" inputMode="decimal" value={form.latitude} onChange={set('latitude')} />
@@ -411,6 +405,15 @@ function SensorDrawer({
 
     if (!sensor) return null;
     const h = sensorHealth(sensor);
+    const checkSignature = async (eventId: string) => {
+        try {
+            const p = await request<SensorProof>(`/api/v1/sensors/${encodeURIComponent(sensor.id)}/events/${encodeURIComponent(eventId)}/proof`);
+            if (p.verified) toast.success(`Signature verified: ${p.detail}`, { description: `SHA-256 ${p.envelope_sha256.slice(0, 16)}…` });
+            else toast.error(`Signature does not verify: ${p.detail}`);
+        } catch (err) {
+            toast.error((err as Error).message);
+        }
+    };
     return (
         <>
             <Drawer
@@ -486,6 +489,13 @@ function SensorDrawer({
                                                     {e.value != null && ` · ${e.value}${e.unit ? ` ${e.unit}` : ''}`}
                                                 </div>
                                             </div>
+                                            <button
+                                                type="button"
+                                                className="flex-none text-xs text-fg-subtle hover:text-fg hover:underline"
+                                                onClick={() => checkSignature(e.event_id)}
+                                            >
+                                                Check signature
+                                            </button>
                                             {e.alert_id &&
                                                 (href ? (
                                                     <Link href={href} className="flex-none text-xs font-medium text-accent hover:underline">

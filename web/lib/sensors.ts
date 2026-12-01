@@ -31,11 +31,34 @@ export interface SensorIngestStats {
     last_message_at?: string | null;
 }
 
+/** Totals for the last 24 hours across every server. */
+export interface SensorSummary {
+    since: string;
+    accepted: number;
+    rejected: Record<string, number>;
+    retried: number;
+    incidents_opened: number;
+    detections_attached: number;
+    detections: number;
+}
+
 export interface SensorRegistry {
     sensors: Sensor[];
     device_classes: string[];
-    ingest?: SensorIngestStats | null;
+    /** The deployment's tenant; sensors are registered for it only. */
+    tenant: string;
+    summary?: SensorSummary | null;
     broker_logins?: { allowed: number; denied: number } | null;
+}
+
+/** Result of re-verifying a stored detection's signed message. */
+export interface SensorProof {
+    sensor_id: string;
+    event_id: string;
+    envelope_sha256: string;
+    secret_version: number;
+    verified: boolean;
+    detail: string;
 }
 
 export interface SensorEvent {
@@ -94,11 +117,22 @@ export function needsAttention(s: Sensor, now: number = Date.now()): boolean {
     return h === 'offline' || h === 'silent' || (s.status === 'ACTIVE' && (s.battery_pct ?? 100) < 20);
 }
 
-export function rejectedTotal(stats?: SensorIngestStats | null): number {
+export function rejectedTotal(stats?: { rejected?: Record<string, number> } | null): number {
     if (!stats) return 0;
     return Object.entries(stats.rejected ?? {})
         .filter(([reason]) => reason !== 'retry')
         .reduce((sum, [, n]) => sum + n, 0);
+}
+
+/** Counts of sensors by health, for summaries elsewhere in the dashboard. */
+export function healthCounts(sensors: Sensor[], now: number = Date.now()): { active: number; online: number; attention: number } {
+    const c = { active: 0, online: 0, attention: 0 };
+    for (const s of sensors) {
+        if (s.status === 'ACTIVE') c.active++;
+        if (sensorHealth(s, now) === 'online') c.online++;
+        if (needsAttention(s, now)) c.attention++;
+    }
+    return c;
 }
 
 export const SENSOR_ID_PATTERN = /^[a-z0-9][a-z0-9_-]{2,63}$/;

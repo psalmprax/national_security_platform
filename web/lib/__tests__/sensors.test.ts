@@ -1,4 +1,4 @@
-import { needsAttention, rejectedTotal, Sensor, SENSOR_ID_PATTERN, sensorHealth, SILENT_AFTER_MS } from '../sensors';
+import { healthCounts, needsAttention, rejectedTotal, Sensor, SENSOR_ID_PATTERN, sensorHealth, SILENT_AFTER_MS } from '../sensors';
 
 const now = Date.parse('2026-12-01T12:00:00Z');
 const base: Sensor = {
@@ -40,8 +40,16 @@ describe('needsAttention', () => {
 });
 
 it('counts rejected messages but not retries', () => {
-    expect(rejectedTotal({ accepted: {}, rejected: { signature: 2, stale: 1, retry: 9 }, incidents_opened: 0, detections_attached: 0, duplicates: 0 })).toBe(3);
+    expect(rejectedTotal({ rejected: { signature: 2, stale: 1, retry: 9 } })).toBe(3);
     expect(rejectedTotal(null)).toBe(0);
+});
+
+it('counts sensors by health', () => {
+    expect(healthCounts([base, { ...base, id: 'b', connection: 'OFFLINE' }, { ...base, id: 'c', status: 'DISABLED' }], now)).toEqual({
+        active: 2,
+        online: 1,
+        attention: 1,
+    });
 });
 
 it('accepts the same sensor IDs as the API', () => {
