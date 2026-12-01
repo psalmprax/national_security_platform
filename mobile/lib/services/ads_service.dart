@@ -1,7 +1,6 @@
 import 'dart:io';
 import 'package:material_ui/material_ui.dart';
 import 'package:google_mobile_ads/google_mobile_ads.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 import 'subscription_service.dart';
 
 /// Ad service for managing advertisements in the free tier
@@ -63,7 +62,6 @@ class AdService {
     RequestConfiguration requestConfiguration = RequestConfiguration(
       testDeviceIds: ['EMULATOR', 'DEVICE_ID'],
       maxAdContentRating: MaxAdContentRating.ma,
-      tagForChildDirectedTreatment: TagForChildDirectedTreatment.unspecified,
     );
     await MobileAds.instance.updateRequestConfiguration(requestConfiguration);
 

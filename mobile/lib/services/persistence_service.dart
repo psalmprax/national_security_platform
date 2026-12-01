@@ -1,7 +1,7 @@
 import 'package:sqflite/sqflite.dart';
 import 'package:path/path.dart';
 import '../models/alert_model.dart';
-import 'package:flutter/foundation.dart' show kIsWeb;
+import 'package:flutter/foundation.dart' show kIsWeb, debugPrint;
 
 class PersistenceService {
   Database? _db;
@@ -9,7 +9,7 @@ class PersistenceService {
 
   Future<void> init() async {
     if (kIsWeb) {
-      print('Web detected: Using in-memory storage');
+      debugPrint('Web detected: Using in-memory storage');
       return;
     }
 
@@ -39,7 +39,7 @@ class PersistenceService {
         },
       );
     } catch (e) {
-      print('Database initialization failed: $e');
+      debugPrint('Database initialization failed: $e');
       // Fallback to in-memory if disk login fails (e.g. Linux without FFI)
     }
   }

@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'package:flutter/foundation.dart' show debugPrint;
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -93,7 +94,7 @@ class AgencyService {
         return data.map((json) => Agency.fromJson(json)).toList();
       }
     } catch (e) {
-      print('Error fetching agencies: $e');
+      debugPrint('Error fetching agencies: $e');
     }
     return [];
   }
@@ -109,7 +110,7 @@ class AgencyService {
         return Agency.fromJson(jsonDecode(response.body));
       }
     } catch (e) {
-      print('Error fetching agency: $e');
+      debugPrint('Error fetching agency: $e');
     }
     return null;
   }
@@ -129,7 +130,7 @@ class AgencyService {
       // Return all agencies - in production, filter by user's assignments
       return allAgencies;
     } catch (e) {
-      print('Error fetching user agencies: $e');
+      debugPrint('Error fetching user agencies: $e');
     }
     return [];
   }
@@ -165,12 +166,12 @@ class AgencyService {
         );
       } catch (e) {
         // Backend not available - request saved locally
-        print('Backend unavailable, request saved locally');
+        debugPrint('Backend unavailable, request saved locally');
       }
 
       return true;
     } catch (e) {
-      print('Error requesting membership: $e');
+      debugPrint('Error requesting membership: $e');
     }
     return false;
   }
@@ -190,7 +191,7 @@ class AgencyService {
 
       return true;
     } catch (e) {
-      print('Error canceling membership: $e');
+      debugPrint('Error canceling membership: $e');
     }
     return false;
   }
@@ -211,7 +212,7 @@ class AgencyService {
               ))
           .toList();
     } catch (e) {
-      print('Error getting pending requests: $e');
+      debugPrint('Error getting pending requests: $e');
     }
     return [];
   }
@@ -222,7 +223,7 @@ class AgencyService {
       final prefs = await SharedPreferences.getInstance();
       return prefs.getString('agency_role_$agencyId');
     } catch (e) {
-      print('Error getting user agency role: $e');
+      debugPrint('Error getting user agency role: $e');
     }
     return null;
   }

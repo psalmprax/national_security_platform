@@ -10,7 +10,6 @@ class SettingsScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     final settings = context.watch<SettingsService>();
     final auth = context.watch<AuthService>();
-    final theme = Theme.of(context);
 
     return Scaffold(
       backgroundColor: const Color(0xFF050505),

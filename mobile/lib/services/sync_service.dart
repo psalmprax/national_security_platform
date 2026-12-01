@@ -1,6 +1,6 @@
 import 'dart:async';
 import 'dart:io' show Platform;
-import 'package:flutter/foundation.dart' show kIsWeb;
+import 'package:flutter/foundation.dart' show kIsWeb, debugPrint;
 import 'persistence_service.dart';
 import 'api_service.dart';
 import 'auth_service.dart';
@@ -47,7 +47,7 @@ class SyncService {
         return;
       }
 
-      print('🔄 Syncing ${unsynced.length} alerts to backend...');
+      debugPrint('🔄 Syncing ${unsynced.length} alerts to backend...');
 
       for (final alert in unsynced) {
         final success = await _apiService.submitAlert(alert, token);
@@ -56,7 +56,7 @@ class SyncService {
         }
       }
     } catch (e) {
-      print('❌ Sync loop error: $e');
+      debugPrint('❌ Sync loop error: $e');
     } finally {
       _isSyncing = false;
     }

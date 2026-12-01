@@ -1,6 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
-import 'package:flutter/foundation.dart' show kIsWeb;
+import 'package:flutter/foundation.dart' show kIsWeb, debugPrint;
 import 'api_service.dart';
 import 'biometric_service.dart';
 import 'dart:math';
@@ -161,13 +161,9 @@ class AuthService extends ChangeNotifier {
     if (kIsWeb) {
       return; // Silent alerts might not work or are less relevant on web mock
     }
-    try {
-      // TODO: Implement actual backend call
-      // await _apiService.sendDuressAlert(_userId!);
-      print('DURESS MODE ACTIVATED - Silent alert sent');
-    } catch (e) {
-      print('Failed to send duress alert: $e');
-    }
+    // NOT IMPLEMENTED: no duress alert is sent to the backend yet.
+    // Deliberately logs nothing, so a coerced user's device shows no trace.
+    // TODO: submit a DURESS alert (with location) via ApiService.
   }
 
   Future<bool> register({

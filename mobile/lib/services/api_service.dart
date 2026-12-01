@@ -1,6 +1,6 @@
 import 'dart:convert';
 import 'package:http/http.dart' as http;
-import 'package:flutter/foundation.dart' show kIsWeb;
+import 'package:flutter/foundation.dart' show kIsWeb, debugPrint;
 import '../models/alert_model.dart';
 
 class ApiService {
@@ -36,7 +36,7 @@ class ApiService {
       }
       return null;
     } catch (e) {
-      print('❌ Login error: $e');
+      debugPrint('❌ Login error: $e');
       return null;
     }
   }
@@ -80,7 +80,7 @@ class ApiService {
 
       return response.statusCode == 201;
     } catch (e) {
-      print('❌ Request access error: $e');
+      debugPrint('❌ Request access error: $e');
       return false;
     }
   }
@@ -105,7 +105,7 @@ class ApiService {
 
       return response.statusCode == 200;
     } catch (e) {
-      print('❌ Onboarding error: $e');
+      debugPrint('❌ Onboarding error: $e');
       return false;
     }
   }
@@ -161,14 +161,14 @@ class ApiService {
       );
 
       if (response.statusCode == 201 || response.statusCode == 200) {
-        print('✅ Alert synchronized: ${alert.id}');
+        debugPrint('✅ Alert synchronized: ${alert.id}');
         return true;
       } else {
-        print('❌ Sync failed: ${response.statusCode} - ${response.body}');
+        debugPrint('❌ Sync failed: ${response.statusCode} - ${response.body}');
         return false;
       }
     } catch (e) {
-      print('❌ Network error during sync: $e');
+      debugPrint('❌ Network error during sync: $e');
       return false;
     }
   }
@@ -188,11 +188,11 @@ class ApiService {
       if (response.statusCode == 200) {
         return jsonDecode(response.body);
       }
-      print(
+      debugPrint(
           '❌ NIN Verification failed: ${response.statusCode} - ${response.body}');
       return null;
     } catch (e) {
-      print('❌ NIN verification error: $e');
+      debugPrint('❌ NIN verification error: $e');
       return null;
     }
   }
@@ -215,7 +215,7 @@ class ApiService {
 
       return response.statusCode == 201 || response.statusCode == 200;
     } catch (e) {
-      print('❌ SOS trigger error: $e');
+      debugPrint('❌ SOS trigger error: $e');
       return false;
     }
   }

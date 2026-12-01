@@ -38,7 +38,7 @@ class _PanicScreenState extends State<PanicScreen> {
       lat = locData.latitude ?? lat;
       lng = locData.longitude ?? lng;
     } catch (e) {
-      print('Location error: $e');
+      debugPrint('Location error: $e');
     }
 
     final auth = context.read<AuthService>();
@@ -281,7 +281,7 @@ class _PanicScreenState extends State<PanicScreen> {
       lat = loc.latitude ?? lat;
       lng = loc.longitude ?? lng;
     } catch (e) {
-      print('Location error: $e');
+      debugPrint('Location error: $e');
     }
 
     final api = context.read<ApiService>();
