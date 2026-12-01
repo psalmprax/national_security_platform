@@ -30,9 +30,19 @@ jobs:
           SH
           chmod +x /tmp/report.sh
       - run: flutter pub get
-      # Missing from the repository; created here only so the app can build.
-      - run: mkdir -p assets/images && flutter create --platforms=android --org ng.gov.nsp . > /dev/null
-      - run: flutter build apk --debug > /tmp/build.txt 2>&1 || true
-      - run: /tmp/report.sh "A1 what went wrong" bash -c 'grep -n -A14 "What went wrong" /tmp/build.txt | head -60'
-      - run: /tmp/report.sh "A2 dart compile errors" bash -c 'grep -E "^(lib|test)/.*(Error|error)|Error: " /tmp/build.txt | head -30; grep -E "Built build|BUILD FAILED|BUILD SUCCESSFUL" /tmp/build.txt'
-      - run: /tmp/report.sh "A3 plugin warnings" bash -c 'grep -iE "namespace|AGP|Android Gradle Plugin|Kotlin|compileSdk|minSdk|deprecated" /tmp/build.txt | sort -u | head -25'
+      - name: Temporary scaffolding (not committed)
+        run: |
+          mkdir -p assets/images
+          flutter create --platforms=android --org ng.gov.nsp . > /dev/null
+      - name: Build
+        run: |
+          flutter build apk --debug > /tmp/build.txt 2>&1 || true
+      - name: What went wrong
+        run: |
+          /tmp/report.sh "A1 what went wrong" bash -c 'grep -n -A14 "What went wrong" /tmp/build.txt | head -60'
+      - name: Dart compile errors
+        run: |
+          /tmp/report.sh "A2 dart compile errors" bash -c 'grep -E "^(lib|test)/.*rror|Error: " /tmp/build.txt | head -30; grep -E "Built build|BUILD FAILED|BUILD SUCCESSFUL" /tmp/build.txt'
+      - name: Plugin and toolchain notes
+        run: |
+          /tmp/report.sh "A3 plugin warnings" bash -c 'grep -iE "namespace|Android Gradle Plugin|Kotlin|compileSdk|minSdk" /tmp/build.txt | sort -u | head -25'
