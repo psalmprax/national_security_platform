@@ -46,7 +46,7 @@ export interface Alert {
     location: string;
     lga_name?: string;
     state_name?: string;
-    location_source: 'GPS' | 'GOVERNANCE_OVERRIDE';
+    location_source: 'GPS' | 'GOVERNANCE_OVERRIDE' | 'SENSOR';
     severity: number;
     timestamp: string;
     isTrusted: boolean;
@@ -134,7 +134,7 @@ export function normalizeAlert(alert: any): Alert {
         severity: mapPriorityToSeverity(alert.priority_class || ''),
         lga_name: alert.lga_name,
         state_name: alert.state_name,
-        location_source: formatLabel(alert.location_source) as 'GPS' | 'GOVERNANCE_OVERRIDE',
+        location_source: formatLabel(alert.location_source) as 'GPS' | 'GOVERNANCE_OVERRIDE' | 'SENSOR',
         isEncrypted: isBase64(content || '') && (content || '').length > 30 && !(content || '').includes(' '),
         classification_level: alert.classification_level,
         severity_score: alert.severity_score,

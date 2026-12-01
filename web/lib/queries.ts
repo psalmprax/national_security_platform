@@ -26,6 +26,7 @@ import {
     formatLabel,
     normalizeAlert,
 } from './api';
+import { SensorEvent, SensorRegistry } from './sensors';
 
 export class ApiError extends Error {
     constructor(public status: number, message: string) {
@@ -111,6 +112,8 @@ export const qk = {
     ledger: ['evidence-ledger'] as const,
     triangulation: (id: string) => ['triangulation', id] as const,
     related: (id: string) => ['related', id] as const,
+    sensors: ['sensors'] as const,
+    sensorEvents: (id: string) => ['sensors', id, 'events'] as const,
 };
 
 export function useAlerts(opts?: Opts<Alert[]>) {
@@ -492,6 +495,35 @@ export function usePipelineStatus(opts?: Opts<PipelineStatus>) {
     return useQuery<PipelineStatus, ApiError>({
         queryKey: qk.pipeline,
         queryFn: () => request<PipelineStatus>('/api/v1/system/pipeline'),
+        refetchInterval: 15_000,
+        ...opts,
+    });
+}
+
+// ---------- Sensors ----------
+
+export function useSensors(opts?: Opts<SensorRegistry>) {
+    return useQuery<SensorRegistry, ApiError>({
+        queryKey: qk.sensors,
+        queryFn: async () => {
+            const d = await request<any>('/api/v1/sensors');
+            return {
+                sensors: ensureArray(d?.sensors),
+                device_classes: ensureArray<string>(d?.device_classes),
+                ingest: d?.ingest ?? null,
+                broker_logins: d?.broker_logins ?? null,
+            };
+        },
+        refetchInterval: 15_000,
+        ...opts,
+    });
+}
+
+export function useSensorEvents(sensorId: string | null | undefined, opts?: Opts<SensorEvent[]>) {
+    return useQuery<SensorEvent[], ApiError>({
+        queryKey: qk.sensorEvents(sensorId ?? ''),
+        queryFn: async () => ensureArray<SensorEvent>(await request(`/api/v1/sensors/${encodeURIComponent(sensorId ?? '')}/events?limit=50`)),
+        enabled: !!sensorId,
         refetchInterval: 15_000,
         ...opts,
     });

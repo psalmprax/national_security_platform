@@ -8,7 +8,7 @@
  * enforces the same permissions on every request.
  */
 
-export type SectionId = 'strategic' | 'intelligence' | 'tactical' | 'agency' | 'access' | 'system';
+export type SectionId = 'strategic' | 'intelligence' | 'tactical' | 'agency' | 'sensors' | 'access' | 'system';
 
 export type Permissions = readonly string[] | undefined | null;
 
@@ -17,13 +17,14 @@ export function normalizeRole(role: string | null | undefined): string {
 }
 
 /** Workspace order also decides where a user lands after signing in. */
-const SECTION_ORDER: SectionId[] = ['strategic', 'intelligence', 'tactical', 'agency', 'access', 'system'];
+const SECTION_ORDER: SectionId[] = ['strategic', 'intelligence', 'tactical', 'agency', 'sensors', 'access', 'system'];
 
 export const SECTION_PERMISSION: Record<SectionId, string> = {
     strategic: 'view.strategic',
     intelligence: 'view.intelligence',
     tactical: 'view.tactical',
     agency: 'view.agency',
+    sensors: 'sensors.read',
     access: 'view.access',
     system: 'view.system',
 };
@@ -33,6 +34,7 @@ export const SECTION_PATHS: Record<SectionId, string> = {
     intelligence: '/intelligence',
     tactical: '/tactical',
     agency: '/agency/portal',
+    sensors: '/sensors',
     access: '/access',
     system: '/system',
 };
@@ -75,6 +77,8 @@ const ACTIONS = {
     readAudit: ['audit.read'],
     manageAgencies: ['agencies.manage'],
     readSystem: ['system.read'],
+    viewSensors: ['sensors.read', 'sensors.manage'],
+    manageSensors: ['sensors.manage'],
 } as const;
 
 export type Action = keyof typeof ACTIONS;

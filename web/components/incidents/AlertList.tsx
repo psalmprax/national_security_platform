@@ -1,7 +1,7 @@
 'use client';
 
 import React from 'react';
-import { BadgeCheck } from 'lucide-react';
+import { BadgeCheck, RadioTower } from 'lucide-react';
 import { Alert } from '@/lib/api';
 import { cn } from '@/lib/cn';
 import { PRIORITY_META, humanize, priorityKey, shortId, timeAgo } from '@/lib/format';
@@ -27,6 +27,9 @@ export function AlertListItem({ alert, selected, onSelect }: { alert: Alert; sel
                     <span className={cn('text-xs font-semibold uppercase tracking-wide', meta.text)}>{meta.label}</span>
                     <span className="truncate text-sm font-medium text-fg">{humanize(alert.alert_type)}</span>
                     {alert.verification_count > 0 && <BadgeCheck className="h-3.5 w-3.5 flex-none text-success" aria-label="Verified" />}
+                    {String(alert.location_source || '').toUpperCase() === 'SENSOR' && (
+                        <RadioTower className="h-3.5 w-3.5 flex-none text-info" aria-label="Opened by field sensors" />
+                    )}
                 </div>
                 <div className="mt-0.5 flex items-center gap-2 text-xs text-fg-subtle">
                     <span className="truncate">{place || 'Location unresolved'}</span>

@@ -182,10 +182,15 @@ export function AlertDetail({ alert, compact }: { alert: Alert; compact?: boolea
                         {formatCoord(alert.latitude, alert.longitude)}
                     </Field>
                     <Field label="Location source">
-                        {String(alert.location_source || '').replace(/[_ ]/g, '').toUpperCase().startsWith('GOVERNANCE') ? 'Ruler’s domain' : 'Device GPS'}
+                        {locationSourceLabel(alert.location_source)}
                     </Field>
                     <Field label="Impact radius">{formatDistance(alert.impact_radius_meters)}</Field>
                 </dl>
+                {isSensor(alert.location_source) && (
+                    <p className="mt-3 text-xs text-fg-subtle">
+                        Opened automatically by field sensors, not reported by a person. Confirm it before acting on it alone.
+                    </p>
+                )}
                 {String(alert.location_source || '').toUpperCase().startsWith('GOVERNANCE') && (
                     <p className="mt-3 text-xs text-fg-subtle">
                         Community report: location set to the reporting ruler’s village centre, not the device position.
@@ -360,4 +365,15 @@ export function AlertActions({ alert }: { alert: Alert }) {
             )}
         </>
     );
+}
+
+function isSensor(source: string | null | undefined): boolean {
+    return String(source || '').toUpperCase() === 'SENSOR';
+}
+
+export function locationSourceLabel(source: string | null | undefined): string {
+    const s = String(source || '').replace(/[_ ]/g, '').toUpperCase();
+    if (s.startsWith('GOVERNANCE')) return 'Ruler’s domain';
+    if (s === 'SENSOR') return 'Field sensor';
+    return 'Device GPS';
 }
