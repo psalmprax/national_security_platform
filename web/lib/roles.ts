@@ -79,6 +79,8 @@ const ACTIONS = {
     readSystem: ['system.read'],
     viewSensors: ['sensors.read', 'sensors.manage'],
     manageSensors: ['sensors.manage'],
+    shareWithPartners: ['exchange.share'],
+    managePartners: ['exchange.manage'],
 } as const;
 
 export type Action = keyof typeof ACTIONS;

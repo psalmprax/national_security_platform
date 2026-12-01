@@ -240,6 +240,7 @@ func main() {
 	startSensorIngest(context.Background(), alertService, intelClient)
 	startInbound(alertService, smsService, intelClient)
 	startWarnings(ctx)
+	startExchange(ctx)
 	handlers.OnIncidentCreated = func(id uuid.UUID) { notify(func(ctx context.Context) { notifier.NewIncident(ctx, id) }) }
 
 	h := handlers.NewHandler(db.Pool, log.Default(), storageProvider)
@@ -337,6 +338,8 @@ func main() {
 	registerInboundRoutes(r)
 	// Public warnings in force, and this deployment's CAP feed (public).
 	registerPublicWarningRoutes(r)
+	// Partner deployments: identity, and their signed messages.
+	registerExchangeRoutes(r)
 
 	// Logging & telemetry
 	r.Post("/api/v1/logs", handlers.HandleLog)
@@ -395,6 +398,7 @@ func main() {
 		r.With(perm("public_alerts.broadcast")).Post("/api/v1/warnings", handleIssueWarning)
 		r.With(perm("public_alerts.broadcast")).Post("/api/v1/warnings/{id}/cancel", handleCancelWarning)
 		r.With(perm("public_alerts.broadcast")).Post("/api/v1/cap/ingest", handleCAPIngest)
+		registerExchangeOperatorRoutes(r, perm)
 		handlers.RegisterSafetyScoreRoutes(r, h)
 		handlers.RegisterAdminTipRoutes(r, h)
 		handlers.RegisterSOSRoutes(r, h)

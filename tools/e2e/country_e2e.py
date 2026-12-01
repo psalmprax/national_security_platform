@@ -26,7 +26,7 @@ import urllib.request
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 os.environ.setdefault("API", "http://localhost:8081")
 
-from sensor_e2e_lib import call, check, raw  # noqa: E402
+from sensor_e2e_lib import call, check, raw, session_token  # noqa: E402
 import xml.etree.ElementTree as ET  # noqa: E402
 
 country = os.environ.get("COUNTRY", "GH")
@@ -236,4 +236,68 @@ status, act = call("GET", "/api/v1/warnings/active", auth=False)
 check(all(x["id"] != wn["id"] for x in act["warnings"]), "a withdrawn warning is no longer in force")
 status, doc = raw("GET", f"/api/v1/cap/alerts/{wn['id']}/cancel", auth=False)
 check(status == 200 and ET.fromstring(doc).findtext(CAP + "msgType") == "Cancel", "the withdrawal is published as a CAP Cancel")
+# Sharing incidents with a partner deployment: Nigeria's, running beside
+# this one with its own database and key. Each adds the other by hand.
+partner_api = os.environ.get("PARTNER_API")
+if partner_api:
+    partner_token = session_token(os.environ["PARTNER_USER_ID"])
+
+    def partner(method, path, body=None, token=partner_token):
+        req = urllib.request.Request(partner_api + path, method=method, data=json.dumps(body).encode() if body is not None else None,
+                                     headers={"Content-Type": "application/json", **({"Authorization": "Bearer " + token} if token else {})})
+        try:
+            with urllib.request.urlopen(req, timeout=10) as r:
+                return r.status, json.loads(r.read().decode() or "null")
+        except urllib.error.HTTPError as e:
+            return e.code, e.read().decode()
+
+    status, me = call("GET", "/api/v1/exchange/identity", auth=False)
+    check(status == 200 and me.get("code") == "gh" and me.get("public_key"), f"this deployment publishes its partner identity ({status})")
+    status, them = partner("GET", "/api/v1/exchange/identity", token=None)
+    check(status == 200 and them.get("code") == "ng", f"the partner publishes its identity ({status})")
+    status, r = call("POST", "/api/v1/exchange/peers", {"code": "ng", "country": "NG", "name": "Nigeria", "url": partner_api,
+                                                       "public_key": them["public_key"]})
+    check(status == 201, f"Nigeria is added as a partner here ({status}: {str(r)[:160]})")
+    status, r = partner("POST", "/api/v1/exchange/peers", {"code": "gh", "country": "GH", "name": "Ghana", "url": os.environ["API"],
+                                                          "public_key": me["public_key"]})
+    check(status == 201, f"Ghana is added as a partner there ({status}: {str(r)[:160]})")
+
+    shared_at = time.time()
+    status, sh = call("POST", f"/api/v1/alerts/{placed_id}/share", {"peer": "ng", "note": "Robbery suspects heading east", "precision": "area"})
+    check(status == 202 and sh.get("status") == "PENDING", f"an incident is shared with the partner ({status}: {str(sh)[:160]})")
+    ref = placed_id[:8].upper()
+    got = None
+    for _ in range(60):
+        status, rec = partner("GET", "/api/v1/exchange/received")
+        got = next((x for x in (rec or {}).get("received", []) if x["ref"] == ref), None) if status == 200 else None
+        if got:
+            break
+        time.sleep(0.25)
+    took = time.time() - shared_at
+    check(got is not None, "the partner receives the shared incident")
+    print(f"partner deployment received the incident in {took:.2f} s (budget 5 s)")
+    check(took < 5, f"shared within the 5-second budget ({took:.2f} s)")
+    check(got["peer"] == "gh" and got["note"] == "Robbery suspects heading east" and got["precision_m"] == 1000 and got["alert_type"] == "THEFT",
+          f"what arrives is the minimum: type, place to about 1 km and the operator's note ({got})")
+    check("content" not in json.dumps(got).lower() and "e2e" not in json.dumps(got).lower(), "the reporter's own words do not leave the country")
+    status, r = partner("POST", f"/api/v1/exchange/received/{got['id']}/ack", {"status": "ACKNOWLEDGED", "note": "Border patrol informed"})
+    check(status == 200, f"the partner acknowledges ({status})")
+    acked = None
+    for _ in range(60):
+        status, shares = call("GET", f"/api/v1/alerts/{placed_id}/shares")
+        acked = next((x for x in shares.get("shares", []) if x["id"] == sh["id"] and x.get("ack_status") == "ACKNOWLEDGED"), None)
+        if acked:
+            break
+        time.sleep(0.25)
+    check(acked is not None and acked["ack_note"] == "Border patrol informed", "this deployment hears the partner's answer")
+    forged = urllib.request.Request(partner_api + "/api/v1/exchange/incidents", method="POST", data=b"{}",
+                                    headers={"Content-Type": "application/json", "X-NSP-Peer": "gh", "X-NSP-Date": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+                                             "X-NSP-Signature": "AAAA"})
+    try:
+        urllib.request.urlopen(forged, timeout=10)
+        code = 200
+    except urllib.error.HTTPError as e:
+        code = e.code
+    check(code == 401, f"a message without a valid signature is refused ({code})")
+
 print("country end to end: all checks passed")

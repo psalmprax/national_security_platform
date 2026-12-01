@@ -69,15 +69,16 @@ func ParseLimit(v string, def Limit) Limit {
 	return Limit{rate.Limit(r), b}
 }
 
-// unlimited paths are never turned away here: an SOS, and callers that
-// prove who they are another way and have their own limits (SMS and USSD
-// gateways, partner deployments).
+// unlimited paths are never turned away here: an SOS, and SMS and USSD
+// gateways, which carry many people's reports from one address and limit
+// each sender's number themselves (internal/inbound). Partner deployments
+// send a few messages a second at most and stay within the limit.
 func unlimited(r *http.Request) bool {
 	p := r.URL.Path
 	if r.Method == http.MethodPost && p == "/api/v1/sos" {
 		return true
 	}
-	return strings.HasPrefix(p, "/api/v1/inbound/") || strings.HasPrefix(p, "/api/v1/exchange/")
+	return strings.HasPrefix(p, "/api/v1/inbound/")
 }
 
 // key decides whose allowance a request uses.

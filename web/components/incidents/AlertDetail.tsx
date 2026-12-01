@@ -3,7 +3,7 @@
 import React, { useState } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
-import { BadgeCheck, Copy, ExternalLink, Lock, Paperclip, Route, ShieldCheck, Truck } from 'lucide-react';
+import { BadgeCheck, Copy, ExternalLink, Lock, Paperclip, Route, Share2, ShieldCheck, Truck } from 'lucide-react';
 import { Alert, createMission, dispatchAsset, getMediaAccessURL, updateAlertClassification, verifyAlert } from '@/lib/api';
 import { useAuth } from '@/lib/AuthContext';
 import { can } from '@/lib/roles';
@@ -27,6 +27,7 @@ import { Field } from '@/components/ui/panel';
 import { Notice, Spinner } from '@/components/ui/feedback';
 import { Select } from '@/components/ui/form';
 import { useAdminLabels, useDeployment } from '@/lib/deployment';
+import { ShareDialog } from './ShareDialog';
 
 const REDACTED = '[REDACTED';
 
@@ -351,9 +352,11 @@ export function AlertActions({ alert }: { alert: Alert }) {
         },
     });
 
+    const [sharing, setSharing] = useState(false);
     const canVerify = can(role, 'verifyAlert');
     const canClassify = can(role, 'classifyAlert');
-    if (!canVerify && !canClassify) {
+    const canShare = can(role, 'shareWithPartners');
+    if (!canVerify && !canClassify && !canShare) {
         return <p className="mr-auto text-xs text-fg-subtle">Read-only for your role.</p>;
     }
 
@@ -380,6 +383,14 @@ export function AlertActions({ alert }: { alert: Alert }) {
                         ))}
                     </Select>
                 </div>
+            )}
+            {canShare && (
+                <>
+                    <Button variant="outline" icon={<Share2 className="h-4 w-4" />} onClick={() => setSharing(true)}>
+                        Share with partner
+                    </Button>
+                    <ShareDialog open={sharing} onClose={() => setSharing(false)} alert={alert} />
+                </>
             )}
             {canVerify && (
                 <Button variant="primary" icon={<BadgeCheck className="h-4 w-4" />} loading={verify.isPending} onClick={() => verify.mutate()}>

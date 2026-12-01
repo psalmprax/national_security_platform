@@ -113,13 +113,21 @@ jobs:
           NSP_TEST_SIMULATOR: ${{ github.workspace }}/tools/sensor-sim/sensorsim.py
         run: |
           set -o pipefail
-          go test -p 1 -count=1 -v -run 'TestPGStore|TestNATSStream|TestBroker|TestInbox|TestEventLatency|TestCountryAreas|TestDemoDataRemoval|TestWarnings' ./internal/sensors ./internal/brokerauth ./internal/inbox ./internal/geo ./internal/demodata ./internal/warnings 2>&1 | tee ../../go-it.log
+          go test -p 1 -count=1 -v -run 'TestPGStore|TestNATSStream|TestBroker|TestInbox|TestEventLatency|TestCountryAreas|TestDemoDataRemoval|TestWarnings|TestTenantRegistry|TestExchange' ./internal/sensors ./internal/brokerauth ./internal/inbox ./internal/geo ./internal/demodata ./internal/warnings ./internal/tenancy ./internal/exchange 2>&1 | tee ../../go-it.log
 
       - name: Run core-api end to end with the simulator
         if: ${{ !cancelled() }}
         run: |
           set -o pipefail
-          (cd backend/core-api && go build -o /tmp/core-api ./cmd/server)
+          (cd backend/core-api && go build -o /tmp/core-api ./cmd/server && go build -o /tmp/nsp-admin ./cmd/nsp-admin)
+          # Keys for sharing incidents between this deployment and Ghana's.
+          /tmp/nsp-admin exchange-key > ng.key && /tmp/nsp-admin exchange-key > gh.key
+          echo "::add-mask::$(grep NSP_EXCHANGE_KEY ng.key | cut -d= -f2)"
+          echo "::add-mask::$(grep NSP_EXCHANGE_KEY gh.key | cut -d= -f2)"
+          echo "NG_EXCHANGE_KEY=$(grep NSP_EXCHANGE_KEY ng.key | cut -d= -f2)" >> "$GITHUB_ENV"
+          echo "GH_EXCHANGE_KEY=$(grep NSP_EXCHANGE_KEY gh.key | cut -d= -f2)" >> "$GITHUB_ENV"
+          export NSP_EXCHANGE_KEY="$(grep NSP_EXCHANGE_KEY ng.key | cut -d= -f2)"
+          rm ng.key gh.key
           export DATABASE_URL="$NSP_TEST_DATABASE_URL" NATS_URL="$NSP_TEST_NATS_URL" NATS_AUTH_URL="$NSP_TEST_AUTH_URL" \
                  NATS_SYS_URL="$NSP_TEST_SYS_URL" NATS_CALLOUT_SEED="$NSP_TEST_CALLOUT_SEED" NSP_TENANT=ng \
                  MQTT_PUBLIC_HOST=localhost MQTT_PUBLIC_PORT=8883 MQTT_PUBLIC_TLS=true PORT=8080 GRPC_PORT=50061
@@ -135,26 +143,49 @@ jobs:
           API=http://localhost:8080 E2E_USER_ID="${USER_ID}" MQTT_HOST=localhost MQTT_PORT=8883 MQTT_CA="$NSP_TEST_MQTT_CA" \
             python tools/e2e/sensor_e2e.py 2>&1 | tee e2e.log
 
-      - name: Another country gets its own map (Ghana, from geoBoundaries)
+      - name: Another country on the shared installation (Ghana), and incidents shared between deployments
         if: ${{ !cancelled() }}
         run: |
           set -o pipefail
-          (cd backend/core-api && DATABASE_URL="$NSP_TEST_DATABASE_URL" go run ./cmd/geo-import -country GH -all) 2>&1 | tee geo-import.log
-          # Go-live administration: a real first administrator, and a dry run
-          # of the demo-data removal (the database is shared with later steps).
+          # Ghana is a tenant of its own: its own database and SQL user in the
+          # same database cluster, made the way a shared installation does it.
           export ADMIN_PHONE=+233209999001 ADMIN_PASSWORD="ci-$(openssl rand -hex 12)"
-          (cd backend/core-api && DATABASE_URL="$NSP_TEST_DATABASE_URL" NSP_ADMIN_PASSWORD="$ADMIN_PASSWORD" \
-             go run ./cmd/nsp-admin create-admin -phone "$ADMIN_PHONE" -name "CI Administrator") 2>&1 | tee -a geo-import.log
-          (cd backend/core-api && DATABASE_URL="$NSP_TEST_DATABASE_URL" NSP_COUNTRY=GH go run ./cmd/nsp-admin remove-demo -dry-run) 2>&1 | tee -a geo-import.log
+          NSP_PLATFORM_DATABASE_URL="$NSP_TEST_DATABASE_URL" NSP_ADMIN_PASSWORD="$ADMIN_PASSWORD" \
+            /tmp/nsp-admin tenant create -code gh -country GH -host gh.ci.local -admin-phone "$ADMIN_PHONE" -admin-name "CI Administrator" \
+            2>&1 | tee tenant.log
+          GH_DATABASE_URL=$(grep '^DATABASE_URL=' tenant.log | cut -d= -f2-)
+          test -n "$GH_DATABASE_URL"
+          NSP_PLATFORM_DATABASE_URL="$NSP_TEST_DATABASE_URL" /tmp/nsp-admin tenant list | grep -q '^gh '
+          (cd backend/core-api && DATABASE_URL="$GH_DATABASE_URL" go run ./cmd/geo-import -country GH -all) 2>&1 | tee geo-import.log
+          (cd backend/core-api && DATABASE_URL="$GH_DATABASE_URL" NSP_COUNTRY=GH go run ./cmd/nsp-admin remove-demo -dry-run) 2>&1 | tee -a geo-import.log
           grep -q "would remove: .*alerts" geo-import.log
-          export DATABASE_URL="$NSP_TEST_DATABASE_URL" NATS_URL="$NSP_TEST_NATS_URL" NATS_AUTH_URL="$NSP_TEST_AUTH_URL" \
-                 NATS_SYS_URL="$NSP_TEST_SYS_URL" NATS_CALLOUT_SEED="$NSP_TEST_CALLOUT_SEED" NSP_TENANT=gh NSP_COUNTRY=GH \
+          # The overlay a shared cluster would apply for this tenant builds.
+          /tmp/nsp-admin tenant render -code gh -country GH -host gh.ci.local -out /tmp/tenant-gh
+          cp /tmp/tenant-gh/secret.example.env /tmp/tenant-gh/secret.env
+          mkdir -p infra/k8s/shared/tenants/gh && cp /tmp/tenant-gh/* infra/k8s/shared/tenants/gh/
+          kubectl kustomize infra/k8s/shared/tenants/gh > /tmp/tenant-gh.yaml
+          grep -q 'namespace: nsp-gh' /tmp/tenant-gh.yaml          # everything in the tenant's namespace
+          ! grep -q '^  name: cockroachdb$' /tmp/tenant-gh.yaml      # the shared database cluster is not repeated
+          grep -q 'name: core-api-secrets-' /tmp/tenant-gh.yaml      # its own secrets
+          kubectl kustomize infra/k8s > /dev/null && kubectl kustomize infra/k8s/shared/platform > /dev/null
+          rm -rf infra/k8s/shared/tenants/gh
+          # Its own message broker, as each tenant has on a shared cluster.
+          docker run -d --name nats-gh -p 4223:4222 nats:2.11-alpine -js
+          for i in $(seq 1 30); do nc -z localhost 4223 && break; sleep 1; done
+          NG_USER_ID="$E2E_USER_ID"
+          GH_USER_ID=$(python3 -c 'import uuid; print(uuid.uuid4())')
+          docker exec crdb ./cockroach sql --insecure -d nsp_gh -e "
+            INSERT INTO users (id, phone_number, full_name, role, clearance_level, status)
+            VALUES ('${GH_USER_ID}', '+233999${RANDOM}', 'E2E administrator', 'SYSTEM_ADMIN', 'TOP_SECRET', 'ACTIVE');"
+          export DATABASE_URL="$GH_DATABASE_URL" NATS_URL=nats://localhost:4223 NSP_TENANT=gh NSP_COUNTRY=GH \
                  NSP_INBOUND_TOKEN="ci-inbound-$(openssl rand -hex 8)" NSP_EMERGENCY_NUMBER=112 \
-                 PORT=8081 GRPC_PORT=50062
+                 NSP_EXCHANGE_KEY="$GH_EXCHANGE_KEY" PORT=8081 GRPC_PORT=50062
+          unset NATS_AUTH_URL NATS_SYS_URL NATS_CALLOUT_SEED
           /tmp/core-api > core-api-gh.log 2>&1 &
           for i in $(seq 1 60); do curl -sf http://localhost:8081/health >/dev/null && break; sleep 1; done
           grep -m1 'Serving Ghana' core-api-gh.log || true
-          API=http://localhost:8081 COUNTRY=GH INSIDE=5.56,-0.20 CAPITAL_REGION=Accra \
+          API=http://localhost:8081 E2E_USER_ID="$GH_USER_ID" COUNTRY=GH INSIDE=5.56,-0.20 CAPITAL_REGION=Accra \
+            PARTNER_API=http://localhost:8080 PARTNER_USER_ID="$NG_USER_ID" \
             python tools/e2e/country_e2e.py 2>&1 | tee country-e2e.log
 
       - name: Simulator tests

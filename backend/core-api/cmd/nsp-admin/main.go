@@ -4,6 +4,17 @@
 //	nsp-admin create-admin -phone +233201234567 -name "Ama Mensah"
 //	nsp-admin set-password -phone +233201234567
 //	nsp-admin remove-demo [-dry-run] [-nigerian-agencies]
+//	nsp-admin exchange-key
+//
+// On a shared installation serving several countries or organisations
+// (internal/tenancy), connected as a database administrator
+// (NSP_PLATFORM_DATABASE_URL, else DATABASE_URL):
+//
+//	nsp-admin tenant create -code gh -country GH -name Ghana [-host gh.nsp.example.org] [-region africa-west]
+//	                        [-admin-phone +233… -admin-name "…"]
+//	nsp-admin tenant list
+//	nsp-admin tenant render -code gh [-domain nsp.example.org] [-db-host …] [-out infra/k8s/shared/tenants/gh]
+//	nsp-admin tenant remove -code gh -confirm gh
 //
 // Passwords are read from NSP_ADMIN_PASSWORD or, if unset, from the first
 // line of standard input; never from the command line, where they would
@@ -27,6 +38,7 @@ import (
 
 	"national_security_platform/backend/core-api/internal/db"
 	"national_security_platform/backend/core-api/internal/demodata"
+	"national_security_platform/backend/core-api/internal/exchange"
 	"national_security_platform/backend/core-api/internal/geo"
 )
 
@@ -36,7 +48,8 @@ func usage() {
 	fmt.Fprintln(os.Stderr, `usage:
   nsp-admin create-admin -phone +<number> -name "<full name>" [-role SYSTEM_ADMIN] [-clearance SECRET]
   nsp-admin set-password -phone +<number>
-  nsp-admin remove-demo [-dry-run] [-nigerian-agencies]`)
+  nsp-admin remove-demo [-dry-run] [-nigerian-agencies]
+  nsp-admin tenant create|list|render|remove …   (shared installations; see the package comment)`)
 	os.Exit(2)
 }
 
@@ -45,6 +58,20 @@ func main() {
 		usage()
 	}
 	cmd, args := os.Args[1], os.Args[2:]
+	if cmd == "tenant" {
+		runTenant(args)
+		return
+	}
+	if cmd == "exchange-key" {
+		// A key for sharing incidents with partner deployments: the seed
+		// goes in this deployment's secrets, the public key to partners.
+		seed, pub, err := exchange.NewKey()
+		if err != nil {
+			log.Fatal(err)
+		}
+		fmt.Printf("NSP_EXCHANGE_KEY=%s\nPUBLIC_KEY=%s\n", seed, pub)
+		return
+	}
 	fs := flag.NewFlagSet(cmd, flag.ExitOnError)
 	phone := fs.String("phone", "", "phone number in international form, e.g. +233201234567")
 	name := fs.String("name", "", "full name")
@@ -65,18 +92,8 @@ func main() {
 
 	switch cmd {
 	case "create-admin":
-		if !strings.HasPrefix(*phone, "+") || strings.TrimSpace(*name) == "" {
-			log.Fatal("give -phone in international form (+...) and -name")
-		}
-		hash := readPassword()
-		id := uuid.New()
-		_, err := db.Pool.Exec(ctx, `
-			INSERT INTO users (id, phone_number, full_name, role, clearance_level, status, password_hash, trust_score, hierarchy_weight)
-			VALUES ($1, $2, $3, $4, $5, 'ACTIVE', $6, 1.0, 95)`, id, *phone, *name, *role, *clearance, hash)
-		if err != nil {
-			log.Fatalf("creating the account: %v", err)
-		}
-		fmt.Printf("created %s (%s, %s) for %s\n", *phone, *role, *clearance, *name)
+		id := createAdmin(ctx, *phone, *name, *role, *clearance)
+		fmt.Printf("created %s (%s, %s) for %s, id %s\n", *phone, *role, *clearance, *name, id)
 	case "set-password":
 		if !strings.HasPrefix(*phone, "+") {
 			log.Fatal("give -phone in international form (+...)")
@@ -109,6 +126,23 @@ func main() {
 	default:
 		usage()
 	}
+}
+
+// createAdmin makes an active account with a password read by
+// readPassword, and returns its ID.
+func createAdmin(ctx context.Context, phone, name, role, clearance string) uuid.UUID {
+	if !strings.HasPrefix(phone, "+") || strings.TrimSpace(name) == "" {
+		log.Fatal("give -phone in international form (+...) and -name")
+	}
+	hash := readPassword()
+	id := uuid.New()
+	_, err := db.Pool.Exec(ctx, `
+		INSERT INTO users (id, phone_number, full_name, role, clearance_level, status, password_hash, trust_score, hierarchy_weight)
+		VALUES ($1, $2, $3, $4, $5, 'ACTIVE', $6, 1.0, 95)`, id, phone, name, role, clearance, hash)
+	if err != nil {
+		log.Fatalf("creating the account: %v", err)
+	}
+	return id
 }
 
 // readPassword reads, checks and hashes the new password.

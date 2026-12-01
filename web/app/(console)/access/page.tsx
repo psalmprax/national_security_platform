@@ -43,12 +43,14 @@ import { FormField, Input, SearchInput, Select, Textarea } from '@/components/ui
 import { Dialog } from '@/components/ui/overlay';
 import { Column, DataTable } from '@/components/ui/table';
 import { useAdminLabels } from '@/lib/deployment';
+import { PartnersAdmin } from '@/components/registers/PartnersAdmin';
 
-const TABS = ['users', 'roles', 'agencies', 'audit'] as const;
+const TABS = ['users', 'roles', 'agencies', 'partners', 'audit'] as const;
 type Tab = (typeof TABS)[number];
 
 function AccessView() {
     const [tab, setTab] = useTabParam<Tab>(TABS, 'users');
+    const { permissions } = useAuth();
     const users = useUsers();
     const roles = useRoles();
     const pending = (users.data ?? []).filter((u) => String(u.status).toUpperCase() === 'PENDING').length;
@@ -71,6 +73,7 @@ function AccessView() {
                         { id: 'users', label: 'Users & clearance', count: users.data?.length },
                         { id: 'roles', label: 'Roles & permissions', count: roles.data?.length },
                         { id: 'agencies', label: 'Agencies' },
+                        ...(can(permissions, 'managePartners') ? [{ id: 'partners' as const, label: 'Partners' }] : []),
                         { id: 'audit', label: 'Audit log' },
                     ]}
                 />
@@ -79,6 +82,7 @@ function AccessView() {
             {tab === 'users' && <UsersTab pending={pending} />}
             {tab === 'roles' && <RolesTab />}
             {tab === 'agencies' && <AgenciesTab />}
+            {tab === 'partners' && <PartnersAdmin />}
             {tab === 'audit' && <AuditTab />}
         </Workspace>
     );

@@ -57,6 +57,9 @@ var Catalogue = []Permission{
 	{"tips.review", "Public input", "Mark tips credible or dismiss them"},
 	{"public_alerts.broadcast", "Public input", "Send public safety alerts"},
 
+	{"exchange.share", "Partners", "Share incidents with partner deployments and handle what partners share"},
+	{"exchange.manage", AdministrativeGroup, "Add and remove the partner deployments incidents are shared with"},
+
 	{"sensors.read", "Sensors", "See registered sensors, their state and recent detections"},
 	{"sensors.manage", "Sensors", "Register sensors, change their settings and issue their secrets"},
 
@@ -78,22 +81,22 @@ var Defaults = map[string]struct {
 	"SYSTEM_ADMIN": {"Runs the platform: health, scans and infrastructure", []string{
 		"view.system", "view.intelligence", "alerts.read", "alerts.verify", "assets.read", "assets.manage", "assets.dispatch",
 		"missions.read", "missions.manage", "tips.read", "tips.review", "public_alerts.broadcast", "system.read", "agencies.manage",
-		"sensors.read", "sensors.manage",
+		"sensors.read", "sensors.manage", "exchange.share", "exchange.manage",
 	}},
 	"SECURITY_OFFICER": {"Controls who can see what", []string{
 		"view.access", "alerts.read", "alerts.verify", "alerts.classify", "assets.read", "assets.manage", "assets.dispatch",
 		"missions.read", "missions.manage", "tips.read", "public_alerts.broadcast", "users.manage", "roles.manage", "audit.read",
-		"agencies.manage",
+		"agencies.manage", "exchange.share", "exchange.manage",
 	}},
 	"CYBER_ANALYST": {"Triages and corroborates incoming reports", []string{
-		"view.intelligence", "alerts.read", "tips.read", "tips.review", "public_alerts.broadcast",
+		"view.intelligence", "alerts.read", "tips.read", "tips.review", "public_alerts.broadcast", "exchange.share",
 	}},
 	"STRATEGIC_PLANNER": {"National picture, trends and reporting", []string{
 		"view.strategic", "alerts.read", "tips.read", "public_alerts.broadcast",
 	}},
 	"TACTICAL_COMMAND": {"Coordinates assets and missions", []string{
 		"view.tactical", "alerts.read", "alerts.verify", "assets.read", "assets.manage", "assets.dispatch",
-		"missions.read", "missions.manage", "tips.read", "tips.review", "public_alerts.broadcast", "sensors.read",
+		"missions.read", "missions.manage", "tips.read", "tips.review", "public_alerts.broadcast", "sensors.read", "exchange.share",
 	}},
 	"AGENCY_OFFICER": {"Runs one agency's fleet and missions", []string{
 		"view.agency", "alerts.read", "alerts.verify", "assets.agency", "assets.manage", "assets.dispatch", "missions.agency", "tips.read",

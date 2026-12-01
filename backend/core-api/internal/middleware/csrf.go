@@ -25,7 +25,7 @@ func CSRFMiddleware(next http.Handler) http.Handler {
 		path := r.URL.Path
 		// SMS and USSD gateways and partner deployments prove who they are
 		// with a token or a signature, never a browser cookie.
-		if strings.HasPrefix(path, "/api/v1/inbound/") || strings.HasPrefix(path, "/api/v1/exchange/") {
+		if strings.HasPrefix(path, "/api/v1/inbound/") || path == "/api/v1/exchange/incidents" || path == "/api/v1/exchange/acks" {
 			next.ServeHTTP(w, r)
 			return
 		}

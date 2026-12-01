@@ -19,9 +19,10 @@ import { MissionBoard } from '@/components/ops/MissionBoard';
 import { FleetList, fleetSummary } from '@/components/ops/FleetList';
 import { PublicAlertDialog } from '@/components/ops/PublicAlertDialog';
 import { WarningsPanel } from '@/components/ops/WarningsPanel';
+import { PartnersPanel } from '@/components/ops/PartnersPanel';
 
 type QFilter = 'priority' | 'all';
-type Side = 'missions' | 'fleet' | 'warnings';
+type Side = 'missions' | 'fleet' | 'warnings' | 'partners';
 
 function TacticalView() {
     const { permissions } = useAuth();
@@ -150,11 +151,14 @@ function TacticalView() {
                                         { id: 'missions', label: 'Missions', count: missions.data?.length },
                                         { id: 'fleet', label: 'Fleet', count: assets.data?.length },
                                         { id: 'warnings', label: 'Warnings' },
+                                        ...(can(permissions, 'shareWithPartners') ? [{ id: 'partners' as const, label: 'Partners' }] : []),
                                     ]}
                                 />
                             </div>
                             <div className="min-h-0 flex-1 overflow-y-auto">
-                                {side === 'warnings' ? (
+                                {side === 'partners' ? (
+                                    <PartnersPanel />
+                                ) : side === 'warnings' ? (
                                     <WarningsPanel canIssue={can(permissions, 'broadcastPublicAlert')} onNew={() => setBroadcast(true)} />
                                 ) : side === 'missions' ? (
                                     !can(permissions, 'viewMissions') ? (

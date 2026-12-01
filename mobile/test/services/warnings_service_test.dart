@@ -61,7 +61,11 @@ void main() {
     expect(pointInArea(district, 5.6, -0.2), isTrue);
     expect(pointInArea(district, 6.6, 0.47), isFalse);
     expect(pointInArea(null, 5.6, -0.2), isFalse);
-    expect(pointInArea({'type': 'Point', 'coordinates': [0, 0]}, 0, 0),
+    expect(
+        pointInArea({
+          'type': 'Point',
+          'coordinates': [0, 0]
+        }, 0, 0),
         isFalse);
   });
 

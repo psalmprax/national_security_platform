@@ -28,6 +28,10 @@ data:
   # National ID verification service (the register or a licensed partner);
   # without it no ID number is confirmed in production.
   # NSP_ID_VERIFY_URL: "https://id-verify.example.gov/v1/verify"
+  # Other agencies' CAP 1.2 feeds whose warnings for the country are passed
+  # on to phones (Atom/RSS feeds or single documents), and how often to read them.
+  # NSP_CAP_FEEDS: "https://meteo.example.gov/cap/feed.xml"
+  # NSP_CAP_POLL: "2m"
   # How the street map draws disputed borders (Mapbox: CN, IN, JP or US).
   # Defaults to the country's own where Mapbox has one, else Mapbox's.
   # NSP_MAP_WORLDVIEW: "IN"

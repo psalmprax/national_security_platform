@@ -1,0 +1,29 @@
+# Tenants reach the database cluster; nothing reaches across tenants. Each
+# tenant's namespace also denies traffic from other tenants' namespaces
+# (see the tenant overlay's network policy).
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: database-from-tenants
+  namespace: nsp-platform
+spec:
+  podSelector:
+    matchLabels:
+      app: cockroachdb
+  policyTypes: [Ingress]
+  ingress:
+  - from:
+    - namespaceSelector:
+        matchExpressions:
+        - {key: nsp.tenant, operator: Exists}
+    - podSelector:
+        matchLabels:
+          app: cockroachdb
+    ports:
+    - port: 26257
+  - from:
+    - podSelector:
+        matchLabels:
+          app: cockroachdb
+    ports:
+    - port: 8080
