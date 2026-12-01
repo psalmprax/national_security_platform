@@ -116,10 +116,16 @@ Version 1 has rules for panic buttons, wearables, gunshot detectors, gas and rad
 ### Connection
 
 - Production: MQTT 3.1.1 over TLS on port 8883 to the deployment's NATS server, which has MQTT built in. Port 1883 without TLS is for local development only.
-- Broker users (`infra/nats/nats.conf`):
-  - `devices`: MQTT only. May publish only to the sensor `events`, `telemetry` and `status` topics, and subscribe only to `config` topics.
-  - `core`: the platform's own services, over the NATS protocol.
-- Per-device credentials at the broker (through NATS auth callout or device certificates) are the next step. Today a device's own secret signs every message, so one device cannot pass itself off as another even though they share the broker login.
+- Every client has its own login. NATS asks core-api about each connection (auth callout), and core-api answers with permissions for that client's own topics only, valid for a limited time:
+
+| Client | Username | Password | May publish | May subscribe | Login lasts |
+| --- | --- | --- | --- | --- | --- |
+| Sensor | its sensor ID | `v1:<unix seconds>:<hex HMAC-SHA256 of "mqtt-connect:{tenant}:{sensorId}:<unix seconds>" under the secret>`, made fresh for each connect and valid for 5 minutes | its own `events`, `telemetry`, `status` | its own `config` | 24 hours |
+| App user | `user:<user ID>` | their session token | their own `presence` | their own `inbox` | until the token expires |
+
+- The secret never leaves the device. A disabled sensor, a suspended user or an expired token is refused at the next connect.
+- Platform services sign in as `core` and the login service as `auth` (`infra/nats/nats.conf`); neither goes through the callout.
+- The callout's signing key comes from `go run ./cmd/nats-callout-key` (public half in `NATS_CALLOUT_ISSUER` for NATS, seed in `NATS_CALLOUT_SEED` for core-api). The development key in `docker-compose.yml` is public, so core-api refuses it when `ENV=production`.
 
 ### Topics
 
@@ -129,8 +135,8 @@ Version 1 has rules for panic buttons, wearables, gunshot detectors, gas and rad
 | `nsp/v1/{tenant}/sensors/{sensorId}/telemetry` | Device → platform | 0 | Battery, signal, readings |
 | `nsp/v1/{tenant}/sensors/{sensorId}/status` | Device → platform | 1, retained | Kind `status.online` on connect; kind `status.offline` as the MQTT last will |
 | `nsp/v1/{tenant}/sensors/{sensorId}/config` | Platform → device | 1 | Status and threshold, signed with the sensor's secret; sent when an operator changes them |
-| `nsp/v1/{tenant}/users/{userId}/inbox` | Platform → official app | 1 | Assignments, status (next release) |
-| `nsp/v1/{tenant}/cells/{h3}/alerts` | Platform → public app | 1 | Public alerts by map cell (public network) |
+| `nsp/v1/{tenant}/users/{userId}/inbox` | Platform → app | 1 | New assignments for the user's agency; the status of their own reports |
+| `nsp/v1/{tenant}/cells/{h3}/alerts` | Platform → public app | 1 | Public alerts by map cell (public network; not built yet) |
 
 `{tenant}` is a lowercase country or organisation code. `{sensorId}` uses lowercase letters, digits, `-` and `_`. On the NATS side, `/` becomes `.`, so the events topic is the subject `nsp.v1.{tenant}.sensors.{sensorId}.events`.
 
@@ -218,10 +224,26 @@ Device classes: acoustic, panic_button, wearable, water_level, rain_gauge, seism
 
 System administrators get both permissions and tactical command gets `sensors.read`; other roles can be given them under Access.
 
+## App inbox
+
+The inbox is how the app hears about things without polling:
+
+| Event | Who is told | Message |
+| --- | --- | --- |
+| Mission created | Active members of the asset's agency, except whoever created it | New assignment, with incident reference, type and estimated time |
+| Mission state changes | The same, except whoever changed it | Mission is now EN_ROUTE, ON_SITE, COMPLETED or ABORTED |
+| Mission created, on site, completed | The person who reported the incident | Help dispatched; responders on site; incident closed |
+| Report verified | The person who reported it | Your report has been confirmed |
+
+Messages carry references and statuses, never report text. People who reported duress, kidnapping, SOS or panic are never sent anything: the phone may be in someone else's hands. An app signed in under duress opens no inbox at all.
+
+Each message is stored (`inbox_messages`) and pushed on the user's MQTT topic. The app loads `GET /api/v1/inbox` when it starts, then receives new ones live; `GET /api/v1/inbox/live` tells it where the broker is (`MQTT_PUBLIC_HOST`, `MQTT_PUBLIC_PORT`, `MQTT_PUBLIC_TLS`). Web builds, which cannot open sockets, refresh every minute instead.
+
 ## Build order
 
-1. MQTT ingestion and sensor registry in the core API (this change).
-2. Sensors in the dashboard: registry screen, sensor source shown on incidents, offline sensors in System → Network.
-3. Official app live link over MQTT: inbox, assignments, officer-down.
-4. Public app rebuild, as planned.
-5. Public network and jurisdiction exchange.
+1. MQTT ingestion and sensor registry in the core API (done).
+2. Sensors in the dashboard, per-device broker logins, app inbox and live link (done).
+3. Public app rebuild.
+4. Public network and jurisdiction exchange.
+
+See `docs/architecture-worldwide.md` for the whole design and what is built.
