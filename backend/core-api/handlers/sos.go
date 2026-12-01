@@ -6,7 +6,10 @@ import (
 	"net/http"
 	"time"
 
+	"national_security_platform/backend/core-api/internal/db"
 	"national_security_platform/backend/core-api/internal/middleware"
+	"national_security_platform/backend/core-api/internal/models"
+	"national_security_platform/backend/core-api/internal/mq"
 	"national_security_platform/backend/core-api/internal/service"
 
 	"github.com/go-chi/chi/v5"
@@ -94,8 +97,10 @@ func (h *Handler) CreateSOSAlert(w http.ResponseWriter, r *http.Request) {
 		RETURNING created_at
 	`
 
+	// The fast lane: reserved connections at critical priority, so a surge
+	// of routine traffic cannot hold an SOS up (db.FastPool).
 	var createdAt time.Time
-	err = h.db.QueryRow(context.Background(), query,
+	err = db.Fast().QueryRow(r.Context(), query,
 		alertID, userID, lon, lat,
 		100, // Impact radius (immediate vicinity)
 		broadcastRadius,
@@ -109,40 +114,32 @@ func (h *Handler) CreateSOSAlert(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Find affected users and send notifications
-	// TODO: Refactor this to a shared service with public_alerts.go
-	// Without a position there is no one "nearby" to warn.
-	affectedCount := 0
-	if locationSource != "UNKNOWN" {
-		affectedCount, err = h.broadcastSOSToNearbyUsers(alertID, lat, lon, broadcastRadius)
-		if err != nil {
-			h.logger.Printf("Error broadcasting SOS: %v", err)
-			// Don't fail the request
-		}
-	}
-
-	// Tell the agencies that respond to SOS.
-	if OnIncidentCreated != nil {
-		if id, err := uuid.Parse(alertID); err == nil {
-			go OnIncidentCreated(id)
-		}
-	}
-
-	// Notify Emergency Contacts
-	// TODO: Implement SMS notification to user's contacts
-	h.notifyEmergencyContacts(userID, lat, lon)
-
-	// Publish to NATS for real-time dashboard updates
-	h.publishEvent("alert.created", map[string]interface{}{
-		"alert_id":             alertID,
-		"alert_type":           "SOS",
-		"priority":             "CRITICAL",
-		"classification_level": service.ClassifyAlert("CRITICAL", "SOS"),
-		"latitude":             lat,
-		"longitude":            lon,
-		"location_source":      locationSource,
-		"affected_count":       affectedCount,
+	// Onto the live feed at once, in the shape of every other incident, so
+	// dashboards show it without waiting for their next refresh.
+	id := uuid.MustParse(alertID)
+	mq.SafePublish(r.Context(), "alerts.new", models.Alert{
+		ID: id, UserID: userID, Status: "ACTIVE", PriorityClass: "CRITICAL", AlertType: "SOS",
+		ClassificationLevel: service.ClassifyAlert("CRITICAL", "SOS"), Latitude: lat, Longitude: lon,
+		LocationSource: locationSource, ImpactRadiusMeters: 100, CreatedAt: createdAt, UpdatedAt: createdAt,
 	})
+
+	// Everything else happens after the answer: the person pressing SOS
+	// waits only for it to be stored.
+	if OnIncidentCreated != nil {
+		go OnIncidentCreated(id)
+	}
+	affectedCount := 0
+	go func() {
+		// Without a position there is no one "nearby" to warn.
+		if locationSource != "UNKNOWN" {
+			if n, err := h.broadcastSOSToNearbyUsers(alertID, lat, lon, broadcastRadius); err != nil {
+				h.logger.Printf("Error broadcasting SOS: %v", err)
+			} else if n > 0 {
+				h.logger.Printf("SOS %s: %d people nearby notified", alertID, n)
+			}
+		}
+		h.notifyEmergencyContacts(userID, lat, lon)
+	}()
 
 	// Return response
 	response := SOSResponse{

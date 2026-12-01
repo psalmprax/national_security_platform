@@ -443,6 +443,13 @@ func TestEventLatencyUnderTelemetryLoad(t *testing.T) {
 	if err := mq.EnsureSensorStream(ctx, StreamSubjects); err != nil {
 		t.Fatal(err)
 	}
+	// Events go through the SOS fast lane, as in production.
+	if db.FastPool == nil {
+		if err := db.InitFastPool(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	st = &PGStore{Pool: st.Pool, EventPool: db.FastPool, Tenant: st.Tenant}
 	button := register(t, st, uniq("load-pb"), "panic_button", 1.0, nil)
 	chatty := register(t, st, uniq("load-tm"), "air_quality", 1.1, nil)
 

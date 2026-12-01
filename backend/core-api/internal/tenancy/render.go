@@ -11,10 +11,13 @@ import (
 // Overlay is a tenant's Kubernetes overlay (kustomize): the application
 // manifests in infra/k8s, in the tenant's own namespace, with the tenant's
 // settings, host names and database. The shared database cluster is left
-// out: it runs once, in infra/k8s/shared/platform.
+// out: it runs once, in infra/shared/platform. Overlays live in
+// infra/shared/tenants/<code>, outside infra/k8s (kustomize refuses an
+// overlay inside its own base).
 type Overlay struct {
 	Tenant Tenant
-	// BaseDir is infra/k8s relative to the overlay's directory.
+	// BaseDir is infra/k8s relative to the overlay's directory
+	// (infra/shared/tenants/<code>: ../../../k8s).
 	BaseDir string
 	// DBHost is the shared database cluster's service, e.g.
 	// cockroachdb-public.nsp-platform.svc.cluster.local:26257.
@@ -39,7 +42,7 @@ func (o Overlay) Files() (map[string][]byte, error) {
 	}
 	base := o.BaseDir
 	if base == "" {
-		base = "../../.."
+		base = "../../../k8s"
 	}
 	data := map[string]any{
 		"Code": t.Code, "Country": strings.ToUpper(t.Country), "Name": t.Name, "Namespace": "nsp-" + t.Code,
@@ -69,7 +72,7 @@ resources:
   - namespace.yaml
   - network-policy.yaml
 patches:
-  # Shared parts run once, in infra/k8s/shared/platform.
+  # Shared parts run once, in infra/shared/platform.
   - target: {kind: Namespace}
     patch: |-
       $patch: delete

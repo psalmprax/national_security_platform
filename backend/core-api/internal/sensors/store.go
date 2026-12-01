@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log"
 	"strings"
 	"time"
 
@@ -25,6 +26,9 @@ import (
 // PGStore keeps sensors and their events in CockroachDB.
 type PGStore struct {
 	Pool *pgxpool.Pool
+	// EventPool, when set, carries events (panic presses, gunshots…):
+	// the SOS fast lane (db.FastPool), apart from routine telemetry.
+	EventPool *pgxpool.Pool
 	// Tenant is the deployment's own tenant code (NSP_TENANT). Sensors can
 	// only be registered for it.
 	Tenant string
@@ -72,9 +76,13 @@ func (st *PGStore) Sensor(ctx context.Context, id string) (*Sensor, error) {
 // conflicts (SQLSTATE 40001). Concurrent detections near each other conflict
 // by design: one commits, the other re-reads and attaches to its incident.
 func (st *PGStore) retryTx(ctx context.Context, fn func(tx pgx.Tx) error) error {
+	return retryTxOn(ctx, st.Pool, fn)
+}
+
+func retryTxOn(ctx context.Context, pool *pgxpool.Pool, fn func(tx pgx.Tx) error) error {
 	var err error
 	for attempt := 0; attempt < 6; attempt++ {
-		err = pgx.BeginFunc(ctx, st.Pool, fn)
+		err = pgx.BeginFunc(ctx, pool, fn)
 		var pgErr *pgconn.PgError
 		if !errors.As(err, &pgErr) || pgErr.Code != "40001" {
 			return err
@@ -91,7 +99,15 @@ func (st *PGStore) retryTx(ctx context.Context, fn func(tx pgx.Tx) error) error 
 // IngestEvent implements Store.
 func (st *PGStore) IngestEvent(ctx context.Context, s *Sensor, d Detection, p *Payload, r *Rule, raw []byte) (*EventResult, error) {
 	var res *EventResult
-	err := st.retryTx(ctx, func(tx pgx.Tx) error {
+	pool := st.Pool
+	if st.EventPool != nil {
+		pool = st.EventPool
+	}
+	// Only threshold rules need the sensor's armed state, read and changed
+	// under a lock. Other events leave the sensor's row alone inside the
+	// transaction, so a burst from one device does not queue on it.
+	threshold := r != nil && r.Threshold
+	err := retryTxOn(ctx, pool, func(tx pgx.Tx) error {
 		res = &EventResult{Decision: Decision{Action: ActionStore, Reason: "no rule for this kind"}}
 		var data []byte
 		if len(p.Data) > 0 {
@@ -111,17 +127,19 @@ func (st *PGStore) IngestEvent(ctx context.Context, s *Sensor, d Detection, p *P
 		}
 
 		state := SensorState{Threshold: s.Threshold, Armed: true}
-		if err := tx.QueryRow(ctx, `SELECT threshold, armed FROM sensors WHERE id = $1 FOR UPDATE`, s.ID).Scan(&state.Threshold, &state.Armed); err != nil {
-			return fmt.Errorf("read sensor state: %w", err)
-		}
-		level := state.Threshold
-		if level == nil && r != nil && r.Threshold && r.Level > 0 {
-			l := r.Level
-			level = &l
-		}
-		armed := NextArmed(state.Armed, level, d.Value)
-		if _, err := tx.Exec(ctx, `UPDATE sensors SET armed = $2, last_seen_at = greatest(COALESCE(last_seen_at, $3), $3), offline_notified_at = NULL, updated_at = now() WHERE id = $1`, s.ID, armed, time.Now()); err != nil {
-			return fmt.Errorf("update sensor: %w", err)
+		if threshold {
+			if err := tx.QueryRow(ctx, `SELECT threshold, armed FROM sensors WHERE id = $1 FOR UPDATE`, s.ID).Scan(&state.Threshold, &state.Armed); err != nil {
+				return fmt.Errorf("read sensor state: %w", err)
+			}
+			level := state.Threshold
+			if level == nil && r.Level > 0 {
+				l := r.Level
+				level = &l
+			}
+			armed := NextArmed(state.Armed, level, d.Value)
+			if _, err := tx.Exec(ctx, `UPDATE sensors SET armed = $2 WHERE id = $1`, s.ID, armed); err != nil {
+				return fmt.Errorf("update sensor: %w", err)
+			}
 		}
 		if strings.HasPrefix(d.Kind, "tracker.") || strings.HasPrefix(d.Kind, "crash.") {
 			// A tracker moves the vehicle or vessel it is fitted to.
@@ -168,6 +186,14 @@ func (st *PGStore) IngestEvent(ctx context.Context, s *Sensor, d Detection, p *P
 	})
 	if err != nil {
 		return nil, err
+	}
+	if !res.Duplicate {
+		// Seen now, and back from offline if it was; best effort, outside the
+		// event's transaction.
+		if _, err := pool.Exec(ctx, `UPDATE sensors SET last_seen_at = greatest(COALESCE(last_seen_at, $2), $2), offline_notified_at = NULL, updated_at = now() WHERE id = $1`,
+			s.ID, time.Now()); err != nil {
+			log.Printf("sensor %s last seen: %v", s.ID, err)
+		}
 	}
 	return res, nil
 }

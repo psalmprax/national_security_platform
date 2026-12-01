@@ -1,6 +1,6 @@
 # One country's deployment (sovereign or dedicated): kubectl apply -k infra/k8s
 # A shared installation serving several countries or organisations uses
-# shared/platform once and one overlay per tenant (shared/README.md).
+# infra/shared/platform once and one overlay per tenant (infra/shared/README.md).
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
 resources:

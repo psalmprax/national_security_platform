@@ -133,6 +133,9 @@ func main() {
 		log.Fatalf("Failed to initialize database: %v", err)
 	}
 	defer db.Close()
+	if err := db.InitFastPool(); err != nil {
+		log.Printf("⚠️ SOS fast lane not opened (SOS reports share the main pool): %v", err)
+	}
 
 	// Run Database Migrations
 	if err := db.RunMigrations(); err != nil {

@@ -14,7 +14,7 @@ CockroachDB cluster. Each tenant is a full deployment of its own:
 - **Its own country**: map, areas, labels, national ID and privacy law follow
   its `NSP_COUNTRY`, as for a dedicated deployment.
 
-Shared: the cluster, the database cluster (`shared/platform`), the ingress
+Shared: the cluster, the database cluster (`infra/shared/platform`), the ingress
 controller, cert-manager and monitoring. Tenants exchange incidents with each
 other the same way separate deployments do (signed messages between
 deployments, see `docs/architecture-worldwide.md`), never through the
@@ -24,7 +24,7 @@ database.
 
 ```sh
 # Once: the database cluster
-kubectl apply -k infra/k8s/shared/platform
+kubectl apply -k infra/shared/platform
 
 # Per tenant: database, user, schema and first administrator
 export NSP_PLATFORM_DATABASE_URL='postgresql://root@cockroachdb-public.nsp-platform.svc.cluster.local:26257/defaultdb?sslmode=verify-full&sslrootcert=…&sslcert=…&sslkey=…'
@@ -33,8 +33,8 @@ NSP_ADMIN_PASSWORD='…' nsp-admin tenant create -code gh -country GH -host gh.n
 
 # Its Kubernetes overlay, then its secrets, then apply
 nsp-admin tenant render -code gh -country GH -host gh.nsp.example.org
-cp infra/k8s/shared/tenants/gh/secret.example.env infra/k8s/shared/tenants/gh/secret.env   # fill in; never commit
-kubectl apply -k infra/k8s/shared/tenants/gh
+cp infra/shared/tenants/gh/secret.example.env infra/shared/tenants/gh/secret.env   # fill in; never commit
+kubectl apply -k infra/shared/tenants/gh
 
 # Its areas
 DATABASE_URL='<the tenant URL printed by tenant create>' geo-import -country GH -all

@@ -143,6 +143,18 @@ jobs:
           API=http://localhost:8080 E2E_USER_ID="${USER_ID}" MQTT_HOST=localhost MQTT_PORT=8883 MQTT_CA="$NSP_TEST_MQTT_CA" \
             python tools/e2e/sensor_e2e.py 2>&1 | tee e2e.log
 
+      - name: Latency budgets under load (SOS 3 s, report 2 s, public warning 30 s)
+        if: ${{ !cancelled() }}
+        run: |
+          set -o pipefail
+          (cd backend/core-api && DATABASE_URL="$NSP_TEST_DATABASE_URL" go run ./cmd/nsp-load -api http://localhost:8080 \
+             -nats "$NSP_TEST_NATS_URL" -tenant ng -users 60 -report-rps 40 -read-rps 30 -sos 30 -reports 30 -duration 30s \
+             -json ../../load.json) 2>&1 | tee load.log
+          echo "### Latency under load" >> "$GITHUB_STEP_SUMMARY"
+          echo '```' >> "$GITHUB_STEP_SUMMARY"
+          grep -A8 '^Surge:' load.log >> "$GITHUB_STEP_SUMMARY" || true
+          echo '```' >> "$GITHUB_STEP_SUMMARY"
+
       - name: Another country on the shared installation (Ghana), and incidents shared between deployments
         if: ${{ !cancelled() }}
         run: |
@@ -162,13 +174,13 @@ jobs:
           # The overlay a shared cluster would apply for this tenant builds.
           /tmp/nsp-admin tenant render -code gh -country GH -host gh.ci.local -out /tmp/tenant-gh
           cp /tmp/tenant-gh/secret.example.env /tmp/tenant-gh/secret.env
-          mkdir -p infra/k8s/shared/tenants/gh && cp /tmp/tenant-gh/* infra/k8s/shared/tenants/gh/
-          kubectl kustomize infra/k8s/shared/tenants/gh > /tmp/tenant-gh.yaml
+          mkdir -p infra/shared/tenants/gh && cp /tmp/tenant-gh/* infra/shared/tenants/gh/
+          kubectl kustomize infra/shared/tenants/gh > /tmp/tenant-gh.yaml
           grep -q 'namespace: nsp-gh' /tmp/tenant-gh.yaml          # everything in the tenant's namespace
           ! grep -q '^  name: cockroachdb$' /tmp/tenant-gh.yaml      # the shared database cluster is not repeated
           grep -q 'name: core-api-secrets-' /tmp/tenant-gh.yaml      # its own secrets
-          kubectl kustomize infra/k8s > /dev/null && kubectl kustomize infra/k8s/shared/platform > /dev/null
-          rm -rf infra/k8s/shared/tenants/gh
+          kubectl kustomize infra/k8s > /dev/null && kubectl kustomize infra/shared/platform > /dev/null
+          rm -rf infra/shared/tenants/gh
           # Its own message broker, as each tenant has on a shared cluster.
           docker run -d --name nats-gh -p 4223:4222 nats:2.11-alpine -js
           for i in $(seq 1 30); do nc -z localhost 4223 && break; sleep 1; done
@@ -198,7 +210,7 @@ jobs:
       - name: Report failures as annotations
         if: failure()
         run: |
-          grep -hE -- '--- (FAIL|SKIP)|_test\.go:[0-9]+:|FAILED|^FAIL |Error|assert|panic|no Go files|cannot find' go-it.log py-it.log e2e.log geo-import.log country-e2e.log 2>/dev/null \
+          grep -hE -- '--- (FAIL|SKIP)|_test\.go:[0-9]+:|FAILED|^FAIL |Error|assert|panic|no Go files|cannot find' go-it.log py-it.log e2e.log geo-import.log country-e2e.log load.log 2>/dev/null \
             | head -40 | while IFS= read -r l; do echo "::error::${l}"; done
           grep -iE 'error|fatal|refused|⚠️' core-api.log core-api-gh.log 2>/dev/null | tail -15 | while IFS= read -r l; do echo "::warning::core-api ${l}"; done
           docker logs nats 2>&1 | grep -iE 'error|warn|denied|violation|callout|tls' | tail -12 \

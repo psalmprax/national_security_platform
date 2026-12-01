@@ -1,7 +1,7 @@
 // Package tenancy runs several countries or organisations on one shared
 // installation. Each tenant gets its own database in the shared CockroachDB
 // cluster, with its own SQL user that can reach nothing else, and its own
-// core-api, message broker and namespace (infra/k8s/shared). Shared are the
+// core-api, message broker and namespace (infra/shared). Shared are the
 // cluster, the database cluster, the ingress and monitoring.
 //
 // Separating tenants by database rather than by a tenant column means a

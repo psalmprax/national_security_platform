@@ -36,7 +36,7 @@ var (
 // to the live feed (alerts.new), to responders by SMS when critical, to the
 // intelligence service for analysis, and to the agencies that respond.
 func startSensorIngest(ctx context.Context, alerts *service.AlertService, intel *igrpc.IntelligenceClient) {
-	sensorStore = &sensors.PGStore{Pool: db.Pool, Tenant: tenant()}
+	sensorStore = &sensors.PGStore{Pool: db.Pool, EventPool: db.FastPool, Tenant: tenant()}
 	sensorIngest = sensors.NewIngestor(sensorStore, func(ctx context.Context, a *models.Alert) {
 		mq.SafePublish(ctx, "alerts.new", a)
 		if alerts != nil {

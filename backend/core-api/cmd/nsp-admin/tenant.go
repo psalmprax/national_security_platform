@@ -34,7 +34,7 @@ func runTenant(args []string) {
 	clearance := fs.String("admin-clearance", "SECRET", "the first administrator's clearance")
 	domain := fs.String("domain", "", "render: host names are <code>.<domain>")
 	dbHost := fs.String("db-host", "cockroachdb-public.nsp-platform.svc.cluster.local:26257", "render: the shared database service")
-	out := fs.String("out", "", "render: directory to write (default infra/k8s/shared/tenants/<code>)")
+	out := fs.String("out", "", "render: directory to write (default infra/shared/tenants/<code>)")
 	confirm := fs.String("confirm", "", "remove: repeat the tenant code")
 	_ = fs.Parse(args)
 
@@ -117,10 +117,10 @@ func renderTenant(code, country, name, host, domain, dbHost, out string) {
 		name = c.Name
 	}
 	if out == "" {
-		out = filepath.Join("infra", "k8s", "shared", "tenants", code)
+		out = filepath.Join("infra", "shared", "tenants", code)
 	}
 	files, err := tenancy.Overlay{Tenant: tenancy.Tenant{Code: code, Country: country, Name: name, Host: host},
-		BaseDir: "../../..", DBHost: dbHost, Domain: domain}.Files()
+		BaseDir: "../../../k8s", DBHost: dbHost, Domain: domain}.Files()
 	if err != nil {
 		log.Fatal(err)
 	}

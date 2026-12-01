@@ -13,7 +13,7 @@
 //	nsp-admin tenant create -code gh -country GH -name Ghana [-host gh.nsp.example.org] [-region africa-west]
 //	                        [-admin-phone +233… -admin-name "…"]
 //	nsp-admin tenant list
-//	nsp-admin tenant render -code gh [-domain nsp.example.org] [-db-host …] [-out infra/k8s/shared/tenants/gh]
+//	nsp-admin tenant render -code gh [-domain nsp.example.org] [-db-host …] [-out infra/shared/tenants/gh]
 //	nsp-admin tenant remove -code gh -confirm gh
 //
 // Passwords are read from NSP_ADMIN_PASSWORD or, if unset, from the first

@@ -44,7 +44,7 @@ func TestOverlay(t *testing.T) {
 		t.Fatal(err)
 	}
 	k := string(files["kustomization.yaml"])
-	for _, want := range []string{"namespace: nsp-gh", "- ../../..", "name: cockroachdb", "secret.env"} {
+	for _, want := range []string{"namespace: nsp-gh", "- ../../../k8s", "name: cockroachdb", "secret.env"} {
 		if !strings.Contains(k, want) {
 			t.Errorf("kustomization lacks %q:\n%s", want, k)
 		}
