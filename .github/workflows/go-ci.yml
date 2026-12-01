@@ -2,13 +2,18 @@ name: Go Core API CI
 
 on:
   push:
-    branches: [ main ]
+    branches: [ main, stage ]
     paths:
       - 'backend/core-api/**'
+      - 'infra/nats/**'
+      - 'tools/sensor-sim/**'
+      - '.github/workflows/go-ci.yml'
   pull_request:
     branches: [ main ]
     paths:
       - 'backend/core-api/**'
+      - 'infra/nats/**'
+      - 'tools/sensor-sim/**'
 
 jobs:
   test:
@@ -33,3 +38,67 @@ jobs:
         env:
           MASTER_ENCRYPTION_KEY: MTIzNDU2Nzg5MDEyMzQ1Njc4OTAxMjM0NTY3ODkwMTI=
           JWT_SECRET: ci_test_secret
+
+  sensor-integration:
+    name: Sensor ingest against NATS (MQTT) and CockroachDB
+    runs-on: ubuntu-latest
+    env:
+      MASTER_ENCRYPTION_KEY: MTIzNDU2Nzg5MDEyMzQ1Njc4OTAxMjM0NTY3ODkwMTI=
+      JWT_SECRET: ci_test_secret
+      NSP_TEST_DATABASE_URL: postgresql://root@localhost:26257/defaultdb?sslmode=disable
+      NSP_TEST_NATS_URL: nats://core:ci_core_password@localhost:4222
+      NSP_TEST_MQTT_HOST: localhost
+      NSP_TEST_DEVICE_PASSWORD: ci_device_password
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: '1.24'
+          cache-dependency-path: backend/core-api/go.sum
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Start NATS with the platform config (JetStream and MQTT)
+        run: |
+          docker run -d --name nats -p 4222:4222 -p 1883:1883 -p 8222:8222 \
+            -e NATS_TOKEN=ci_core_password -e NATS_DEVICE_PASSWORD=ci_device_password \
+            -v "$PWD/infra/nats/nats.conf:/etc/nats/nats.conf:ro" \
+            nats:2.11-alpine -c /etc/nats/nats.conf
+
+      - name: Start CockroachDB
+        run: |
+          docker run -d --name crdb -p 26257:26257 cockroachdb/cockroach:latest-v23.1 \
+            start-single-node --insecure
+
+      - name: Wait for both
+        run: |
+          for i in $(seq 1 60); do curl -sf http://localhost:8222/healthz && break; sleep 1; done
+          for i in $(seq 1 60); do docker exec crdb ./cockroach sql --insecure -e 'SELECT 1' >/dev/null 2>&1 && break; sleep 2; done
+          docker logs nats 2>&1 | tail -15
+
+      - name: Go integration tests
+        working-directory: backend/core-api
+        run: |
+          set -o pipefail
+          go test -count=1 -v -run 'TestPGStore|TestNATSStream' ./internal/sensors 2>&1 | tee ../../go-it.log
+
+      - name: MQTT bridge and simulator tests
+        if: always()
+        working-directory: tools/sensor-sim
+        run: |
+          set -o pipefail
+          pip install -q -r requirements.txt
+          python -m pytest -v 2>&1 | tee ../../py-it.log
+
+      - name: Report failures as annotations
+        if: failure()
+        run: |
+          grep -hE -- '--- (FAIL|SKIP)|_test\.go:[0-9]+:|FAILED|Error|assert|panic' go-it.log py-it.log 2>/dev/null \
+            | head -40 | while IFS= read -r l; do echo "::error::${l}"; done
+          docker logs nats 2>&1 | grep -iE 'error|warn|denied|violation' | tail -10 \
+            | while IFS= read -r l; do echo "::warning::nats ${l}"; done

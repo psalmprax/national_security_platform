@@ -1,0 +1,227 @@
+# Use cases, channels and the real-time contract
+
+This is the reference for what the platform must handle, from an everyday street incident to a cross-border emergency, and how reports arrive: the mobile apps, SMS and USSD, and machines over MQTT. It builds on the two-network architecture: a global **public network** for general users, **government and special deployments** for official work, and a **jurisdiction exchange** between them.
+
+## Decisions taken
+
+| Decision | Choice | Why |
+| --- | --- | --- |
+| Who runs the public network | The platform operator, as a multi-region cloud: an EU region (Frankfurt) and an African region first; Americas and Asia when a pilot needs them | General users anywhere need the same app and fast routing. The public network holds no government data, so running it centrally does not breach sovereignty. |
+| Who counts as "special" | State forces and security services (sovereign tier). Also critical-infrastructure operators, humanitarian NGOs and licensed private security (dedicated or shared cloud tier) | Each is its own tenant. A non-state tenant never sees official data unless a government tenant shares a specific incident with it. |
+| Air-gapped support in v1 | Every deployment must run fully disconnected: no internet dependencies, self-hosted images, offline map tiles, store-and-forward sync | Special units and sovereign installs need it from day one. Certified one-way (data-diode) links come in v2. |
+| Second pilot | A francophone West African country, chosen with partners | It proves a second language, legal regime and identity scheme. Right-to-left scripts are proven with an Arabic test build before an RTL pilot. |
+
+## Who and what can raise an incident
+
+| Source | Channel | Examples |
+| --- | --- | --- |
+| General users | Public app, web, SMS, USSD | Citizens, travellers, community leaders, observers |
+| Officials | Official app, dashboard | Officers, commanders, analysts, agency staff |
+| Machines | MQTT (directly or through LoRaWAN / NB-IoT gateways) | Panic buttons, acoustic gunshot detectors, flood gauges, wearables, perimeter sensors |
+| Partner feeds | Server-side adapters | Meteorological warnings in CAP format, satellite fire hotspots, other countries' deployments |
+
+## Use cases
+
+Speed targets are 95th percentile. "Reporter status" means a plain update (received, verified, help on the way) returned to whoever raised it.
+
+### Everyday and local
+
+| # | Use case | Raised by | Channel | What the platform does | Target |
+| --- | --- | --- | --- | --- | --- |
+| 1 | Crime in progress (robbery, assault, break-in) | Citizen, anonymously or not | Public app, SMS | Routes to the jurisdiction, suggests the nearest patrol, returns reporter status | Dashboard 2 s |
+| 2 | Personal SOS | Person in danger | Public app (3 s hold), SMS fallback | Live location every 5 s, nearest responders by push, trusted contacts alerted, offers the local emergency number | Responders 3 s |
+| 3 | Signing in under duress | Coerced user | Either app (duress PIN) | Silent alarm with location; the app behaves normally | Dashboard 2 s |
+| 4 | Abduction witnessed | Citizen | Public app with photo | Vehicle description and photo to patrols in surrounding map cells | Responders 3 s |
+| 5 | Missing person | Family, police | Official app, dashboard | Registry entry; optional public notice in nearby cells; sightings come back as tips | Notice 30 s |
+| 6 | Fire | Citizen; smoke or heat sensor | Public app; MQTT | Fire service dispatch; nearby residents warned if it spreads | Dashboard 2 s |
+| 7 | Road crash | Citizen; vehicle crash detector | Public app; MQTT | Ambulance and police; photo evidence | Dashboard 2 s |
+| 8 | Medical emergency | Citizen | Public app | Routes to emergency medical services; first-aid guidance on screen | Dashboard 2 s |
+| 9 | Domestic or gender-based violence | Victim, witness | Public app in discreet mode | Disguised entry point, no notifications on the victim's phone, safe contact window | Dashboard 2 s |
+| 10 | Panic button in a school, bank, hospital or bus | Staff | MQTT panic button | Critical incident at the button's registered location; lockdown guidance | Dashboard 2 s |
+| 11 | Gunfire in a city | Acoustic sensors | MQTT | Detections from 2 or more sensors within 3 s and 1 km become one gunfire incident, often before any call | Dashboard 5 s |
+| 12 | Suspicious object or activity | Citizen | Public app with photo | Tip to triage; bomb-disposal routing when confirmed | Triage 2 s |
+| 13 | Report by a community leader | Traditional ruler, chief, ward head | Public app, SMS | Weighted as a trusted reporter by the country pack's hierarchy | Dashboard 2 s |
+| 14 | Officer down | Wearable (no motion, button) | MQTT, official app | Officer-down incident with last position; nearest units | Responders 3 s |
+| 15 | Hazard to the public (downed line, gas leak) | Citizen; utility sensor | Public app; MQTT | Routed to the utility's tenant and to police | Dashboard 2 s |
+
+### National
+
+| # | Use case | Raised by | Channel | What the platform does | Target |
+| --- | --- | --- | --- | --- | --- |
+| 16 | Coordinated or mass-casualty attack | Many citizens, sensors | All | SOS lane stays fast during the surge; reports grouped into one incident; multi-agency command view | SOS 2 s under surge |
+| 17 | Rural banditry and insurgency | Villagers, community leaders | SMS, USSD, offline app | Store-and-forward when out of coverage; pattern analysis across reports | Delivery on reconnect |
+| 18 | Mass abduction (for example, a school) | Citizens, panic buttons | All | Merged incident; road-block coordination; geofenced public alert | Alert 30 s |
+| 19 | Unrest and riots | Citizens, officers | Apps | Safety guidance to the public. No tracking of people at lawful assemblies (built-in limit) | Guidance 30 s |
+| 20 | River and flash floods | Water-level and rain gauges | MQTT, CAP feeds | Rising-level threshold opens a flood incident; downstream cells warned; shelters listed | Warning 30 s |
+| 21 | Earthquake or landslide | Seismic sensors, feeds | MQTT, CAP | Incident with magnitude; "I'm safe" check-ins; damage reports | Alert 30 s |
+| 22 | Wildfire | Satellite hotspots, sensors, citizens | Feeds, MQTT, app | Hotspots matched with reports; evacuation alerts | Alert 30 s |
+| 23 | Disease outbreak signal | Health workers | Official app (health tenant) | Symptom clusters, kept to the health tenant, never to the public network | Dashboard 2 s |
+| 24 | Industrial or chemical accident | Gas, chemical and radiation sensors | MQTT | Hazmat incident; shelter-in-place alert shaped by wind direction | Alert 30 s |
+| 25 | Attack on or outage of critical infrastructure | Grid, telecom and water telemetry | MQTT, adapters | Incident at the operator's tenant; linked to cyber findings | Dashboard 2 s |
+| 26 | Election day | Observers (NGO tenant), officers | Apps | Incident map per polling unit; observer reports visible to approved parties only | Dashboard 2 s |
+| 27 | Large public event | Temporary sensors, staff | MQTT, official app | Crowd-density alerts, lost children, medical points | Dashboard 2 s |
+| 28 | Escaped dangerous fugitive | Agency | Dashboard | Approved public notice with photo; sightings as tips | Alert 30 s |
+| 29 | Hijacking on roads or inland waterways | Vehicle and vessel trackers, citizens | MQTT, app | Last positions to responders; neighbouring units alerted | Responders 3 s |
+| 30 | Mass displacement | NGOs, camp managers | Official app (NGO tenant) | Camp check-ins, needs, safety incidents | Dashboard 2 s |
+| 31 | National drill | Exercise controllers | All | Exercise flag end to end: real people see "drill", nothing is dispatched for real | Same as live |
+
+### International and cross-border
+
+| # | Use case | Raised by | Channel | What the platform does | Target |
+| --- | --- | --- | --- | --- | --- |
+| 32 | Cross-border abduction or trafficking | Agency in country A | Federation | Minimum necessary data to the neighbouring country's deployment, by agreement | Partner 5 s |
+| 33 | Transnational threat intelligence | Agencies | Federation | Shared under mapped classification levels; each side keeps its own audit | Partner 5 s |
+| 34 | Pandemic early warning | Health tenants | Federation | Counts and trends only, never individual records | Daily or hourly |
+| 35 | Regional storm or cross-border flood | Meteorological agencies | CAP feeds | Alerts in each country's languages to the affected cells | Alert 30 s |
+| 36 | Citizen in trouble abroad | Traveller using the public app | Public app | SOS goes to the local jurisdiction; with consent, their own consulate is told | Local 3 s |
+| 37 | Humanitarian crisis | UN agencies, NGOs | Shared cloud | Coordination across organisations, with incidents shared deliberately | Dashboard 2 s |
+| 38 | Piracy or distress at sea | Vessels, coast guards | Tracker feeds, MQTT | Distress position to the responsible coast guards | Partner 5 s |
+| 39 | Aviation incident | Airport authority | Feeds, official app | Incident with last known position; multi-agency response | Dashboard 2 s |
+| 40 | Cross-border wildfire or smoke | Sensors, satellite | MQTT, feeds | Alerts on both sides of the border | Alert 30 s |
+| 41 | Cyberattack on several countries | CERTs, sentinel | Adapters, federation | Linked incidents; indicators shared machine to machine | Partner 5 s |
+| 42 | Mutual aid | Agency lending responders | Federation | Temporary, audited access for the visiting units to one incident | Partner 5 s |
+
+### Running the system (every scale)
+
+- **No coverage:** reports queue on the device and send on reconnect, with the time they were made.
+- **Bad networks:** small payloads, uploads that resume after a drop, SMS when there is no data.
+- **False and abusive reports:** app-integrity checks, rate limits, duplicate grouping, reporter trust scores.
+- **Lost or stolen official device:** remote wipe; credentials revoked within 30 s.
+- **People's data rights:** export and deletion of a person's own data.
+- **Accountability:** every access and decision is audited in the same transaction as the change.
+- **Built-in limits:** no facial recognition of the public. Licence-plate recognition only where a country's law allows it, and off by default.
+
+## Sensors
+
+| Sensor | Typical owner | Sends | Can raise |
+| --- | --- | --- | --- |
+| Acoustic gunshot detector | Police (urban) | Detections with confidence | Gunfire, when 2 or more agree |
+| Fixed panic button | Schools, banks, hospitals, transport | Press | Panic (critical) |
+| Wearable man-down or duress | Agencies | No-motion, button | Officer down (critical) |
+| Water-level gauge, rain gauge | Water and meteorological agencies | Readings | Flood, when a threshold is crossed (with hysteresis) |
+| Seismometer | Geological survey | Events with magnitude | Earthquake |
+| Smoke, heat, flame | Building operators | Alarms | Fire |
+| Gas, chemical, radiation | Industrial sites, civil defence | Concentrations | Hazmat (critical) |
+| Air quality | Environment agency | Readings | Air-quality advisory |
+| Perimeter intrusion (fence, PIR, radar) | Critical-infrastructure operators | Intrusions | Intrusion, when corroborated |
+| Vehicle tracker | Agency fleets | Position, speed | Updates asset positions (no incident) |
+| Vehicle crash detector | Fleets, telematics | Crash event | Road crash |
+| Infrastructure health (power, telecom, pipeline) | Operators | Outage, pressure drop | Infrastructure incident |
+| Camera analytics, events only | Operators | "Smoke", "crowd density high" | As the rule says; no video, no faces |
+
+Version 1 has rules for panic buttons, wearables, gunshot detectors, gas and radiation, smoke and heat, water level, seismic events and perimeter intrusion (below). Messages from the other sensors are verified and stored but open nothing until their rules are written.
+
+## MQTT contract, version 1
+
+### Connection
+
+- Production: MQTT 3.1.1 over TLS on port 8883 to the deployment's NATS server, which has MQTT built in. Port 1883 without TLS is for local development only.
+- Broker users (`infra/nats/nats.conf`):
+  - `devices`: MQTT only. May publish only to the sensor `events`, `telemetry` and `status` topics, and subscribe only to `config` topics.
+  - `core`: the platform's own services, over the NATS protocol.
+- Per-device credentials at the broker (through NATS auth callout or device certificates) are the next step. Today a device's own secret signs every message, so one device cannot pass itself off as another even though they share the broker login.
+
+### Topics
+
+| Topic | Direction | QoS | Purpose |
+| --- | --- | --- | --- |
+| `nsp/v1/{tenant}/sensors/{sensorId}/events` | Device → platform | 1 | Detections and alarms |
+| `nsp/v1/{tenant}/sensors/{sensorId}/telemetry` | Device → platform | 0 | Battery, signal, readings |
+| `nsp/v1/{tenant}/sensors/{sensorId}/status` | Device → platform | 1, retained | Kind `status.online` on connect; kind `status.offline` as the MQTT last will |
+| `nsp/v1/{tenant}/sensors/{sensorId}/config` | Platform → device | 1 | Status and threshold, signed with the sensor's secret; sent when an operator changes them |
+| `nsp/v1/{tenant}/users/{userId}/inbox` | Platform → official app | 1 | Assignments, status (next release) |
+| `nsp/v1/{tenant}/cells/{h3}/alerts` | Platform → public app | 1 | Public alerts by map cell (public network) |
+
+`{tenant}` is a lowercase country or organisation code. `{sensorId}` uses lowercase letters, digits, `-` and `_`. On the NATS side, `/` becomes `.`, so the events topic is the subject `nsp.v1.{tenant}.sensors.{sensorId}.events`.
+
+### Message envelope
+
+Every message on `events`, `telemetry` and `status` is:
+
+```json
+{ "p": "<base64 of the payload JSON bytes>", "s": "<hex HMAC-SHA256 of those bytes with the sensor secret>" }
+```
+
+The payload:
+
+```json
+{
+  "v": 1,
+  "eid": "2b0d6c1e-6b57-4b1f-a0a1-6d2f0f0c9e11",
+  "sid": "lagos-ikeja-ac-014",
+  "ten": "ng",
+  "ts": "2026-12-01T09:12:44.120Z",
+  "kind": "acoustic.gunshot",
+  "conf": 0.93,
+  "lat": 6.6018,
+  "lon": 3.3515,
+  "acc": 25,
+  "val": null,
+  "unit": null,
+  "seq": 4182,
+  "data": {}
+}
+```
+
+The secret is 32 random bytes, issued as 64 hex characters when the sensor is registered; the HMAC key is the decoded bytes. `tools/sensor-sim/sensorsim.py` shows the signing in a few lines of Python, and a shared test vector keeps it identical to the platform.
+
+The platform rejects a message, and removes it from the queue, when any of these holds:
+- the sensor is not registered, is not `ACTIVE`, or belongs to another tenant
+- the signature does not verify
+- `sid` or `ten` differ from the topic
+- `ts` is more than 5 minutes from server time (`events` and `telemetry`)
+- `eid` was already received (replay)
+- the envelope is over 16 KB
+
+`lat` and `lon` are optional for fixed sensors; the registered position is used. `val` and `unit` carry readings (`2.85`, `"m"`). `conf` defaults to 1 (a button press).
+
+Status messages are exempt from the 5-minute check, because the broker publishes a last will long after the device signed it at connect time. Instead a status is applied only if its `ts` is later than the last one applied. A device therefore signs `status.online` with its connect time and its last will with that time plus 1 ms.
+
+Telemetry may carry `data.battery_pct`, `data.signal_dbm` and `data.firmware`; they update the sensor's record.
+
+### Kinds and rules (version 1)
+
+| Kind | Opens | Priority | Rule |
+| --- | --- | --- | --- |
+| `panic.button` | Panic | Critical | Every press |
+| `wearable.man_down` | Officer down | Critical | Every event |
+| `acoustic.gunshot` | Gunfire | Critical | 2 or more sensors within 3 s and 1 km (each at confidence 0.5 or above), or one sensor at confidence 0.97 or above |
+| `chem.gas`, `chem.radiation` | Hazmat | Critical | Confidence 0.8 or above |
+| `fire.smoke`, `fire.heat` | Fire | Urgent | Confidence 0.8 or above |
+| `water.level` | Flood | Urgent | Reading at or above the sensor's threshold; re-arms when it falls 10% below |
+| `seismic.event` | Earthquake | Critical | Magnitude 4.5 or above |
+| `perimeter.intrusion` | Intrusion | Urgent | 2 or more sensors within 30 s and 300 m (each at confidence 0.5 or above) |
+
+Further detections within 10 minutes and 1 km of an open sensor incident of the same type are added to it as corroboration, not opened as new incidents. Events of other kinds are stored but open nothing.
+
+Sensor incidents have no reporting user, carry location source `SENSOR`, and are classified like any report (critical → SECRET, urgent → CONFIDENTIAL). Their text says they are automatic and not yet confirmed by a person. Critical ones are texted to the configured responders, as reports from people are. Each opening is written to the audit log in the same transaction, with no actor.
+
+## How it runs
+
+- NATS turns each MQTT publish into a NATS message. The `SENSORS` JetStream stream keeps `events`, `telemetry` and `status` messages (work queue, 24 h) until core-api has handled them, so nothing is lost while core-api restarts.
+- All core-api replicas share one durable consumer, so each message is handled once. A message is acknowledged once stored, removed if it can never be accepted, and retried after 2 s if the database is unavailable.
+- Each event is stored and judged in one serializable transaction. When two nearby detections arrive at the same moment on different replicas, the database makes one wait for the other, so they open one incident, not two.
+- Events are keyed by sensor and `eid` in the database, which stops replays across replicas. Telemetry and status replays are stopped in memory for 10 minutes and by the timestamp checks.
+- Registry changes (disable, new secret) reach a running replica within 30 seconds, and the replica that made the change at once.
+
+## Sensor registry API
+
+| Method and path | Permission | Purpose |
+| --- | --- | --- |
+| `GET /api/v1/sensors?tenant=ng` | `sensors.read` | Sensors with connection, last seen, battery, and ingest counters |
+| `POST /api/v1/sensors` | `sensors.manage` | Register; returns the secret once and the MQTT topics |
+| `PATCH /api/v1/sensors/{id}` | `sensors.manage` | Name, status, position, threshold; pushes the new settings to the device |
+| `POST /api/v1/sensors/{id}/rotate-secret` | `sensors.manage` | Issue a new secret; the old one stops working |
+| `GET /api/v1/sensors/{id}/events` | `sensors.read` | Recent detections and the incident each opened or joined |
+
+Device classes: acoustic, panic_button, wearable, water_level, rain_gauge, seismic, smoke, heat, gas, radiation, air_quality, perimeter, vehicle_tracker, crash_detector, infrastructure, camera_analytics.
+
+System administrators get both permissions and tactical command gets `sensors.read`; other roles can be given them under Access.
+
+## Build order
+
+1. MQTT ingestion and sensor registry in the core API (this change).
+2. Sensors in the dashboard: registry screen, sensor source shown on incidents, offline sensors in System → Network.
+3. Official app live link over MQTT: inbox, assignments, officer-down.
+4. Public app rebuild, as planned.
+5. Public network and jurisdiction exchange.

@@ -57,6 +57,9 @@ var Catalogue = []Permission{
 	{"tips.review", "Public input", "Mark tips credible or dismiss them"},
 	{"public_alerts.broadcast", "Public input", "Send public safety alerts"},
 
+	{"sensors.read", "Sensors", "See registered sensors, their state and recent detections"},
+	{"sensors.manage", "Sensors", "Register sensors, change their settings and issue their secrets"},
+
 	{"users.manage", "Administration", "Review access requests, change roles and clearances"},
 	{"roles.manage", "Administration", "Create and edit roles"},
 	{"audit.read", "Administration", "Read the audit log"},
@@ -75,6 +78,7 @@ var Defaults = map[string]struct {
 	"SYSTEM_ADMIN": {"Runs the platform: health, scans and infrastructure", []string{
 		"view.system", "view.intelligence", "alerts.read", "alerts.verify", "assets.read", "assets.manage", "assets.dispatch",
 		"missions.read", "missions.manage", "tips.read", "tips.review", "public_alerts.broadcast", "system.read", "agencies.manage",
+		"sensors.read", "sensors.manage",
 	}},
 	"SECURITY_OFFICER": {"Controls who can see what", []string{
 		"view.access", "alerts.read", "alerts.verify", "alerts.classify", "assets.read", "assets.manage", "assets.dispatch",
@@ -89,7 +93,7 @@ var Defaults = map[string]struct {
 	}},
 	"TACTICAL_COMMAND": {"Coordinates assets and missions", []string{
 		"view.tactical", "alerts.read", "alerts.verify", "assets.read", "assets.manage", "assets.dispatch",
-		"missions.read", "missions.manage", "tips.read", "tips.review", "public_alerts.broadcast",
+		"missions.read", "missions.manage", "tips.read", "tips.review", "public_alerts.broadcast", "sensors.read",
 	}},
 	"AGENCY_OFFICER": {"Runs one agency's fleet and missions", []string{
 		"view.agency", "alerts.read", "alerts.verify", "assets.agency", "assets.manage", "assets.dispatch", "missions.agency", "tips.read",

@@ -20,22 +20,32 @@ spec:
     spec:
       containers:
       - name: nats
-        image: nats:alpine
-        command: ["nats-server", "--js", "--sd=/data", "--auth", "$(NATS_TOKEN)"]
+        image: nats:2.11-alpine
+        command: ["nats-server", "-c", "/etc/nats/nats.conf"]
         env:
         - name: NATS_TOKEN
           valueFrom:
             secretKeyRef:
               name: core-api-secrets
               key: NATS_TOKEN
+        - name: NATS_DEVICE_PASSWORD
+          valueFrom:
+            secretKeyRef:
+              name: core-api-secrets
+              key: NATS_DEVICE_PASSWORD
         ports:
         - containerPort: 4222
           name: client
         - containerPort: 8222
           name: monitoring
+        - containerPort: 1883
+          name: mqtt
         volumeMounts:
         - name: nats-data
           mountPath: /data
+        - name: nats-config
+          mountPath: /etc/nats
+          readOnly: true
         livenessProbe:
           httpGet:
             path: /healthz
@@ -49,6 +59,10 @@ spec:
           limits:
             cpu: 500m
             memory: 256Mi
+      volumes:
+      - name: nats-config
+        configMap:
+          name: nats-config
   volumeClaimTemplates:
   - metadata:
       name: nats-data
@@ -73,3 +87,6 @@ spec:
   - name: monitoring
     port: 8222
     targetPort: 8222
+  - name: mqtt
+    port: 1883
+    targetPort: 1883

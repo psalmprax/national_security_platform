@@ -30,7 +30,10 @@ spec:
               name: core-api-secrets
               key: DATABASE_URL
         - name: NATS_URL
-          value: "nats://nats:4222"
+          valueFrom:
+            secretKeyRef:
+              name: core-api-secrets
+              key: NATS_URL
         livenessProbe:
           httpGet:
             path: /health

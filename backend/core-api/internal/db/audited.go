@@ -41,10 +41,16 @@ func InsertAudit(ctx context.Context, q DBTX, rec AuditRecord) error {
 }
 
 func insertAuditRaw(ctx context.Context, q DBTX, entityID uuid.UUID, action string, actorID uuid.UUID, changes []byte, classification string) error {
+	// A nil actor (an automatic action, such as a sensor opening an incident)
+	// is stored as NULL: actor_id references users.
+	var actor any = actorID
+	if actorID == uuid.Nil {
+		actor = nil
+	}
 	_, err := q.Exec(ctx, `
 		INSERT INTO audit_logs (id, entity_id, action, actor_id, timestamp, changes, classification_level)
 		VALUES ($1, $2, $3, $4, current_timestamp(), $5, $6)`,
-		uuid.New(), entityID, action, actorID, changes, classification)
+		uuid.New(), entityID, action, actor, changes, classification)
 	if err != nil {
 		return fmt.Errorf("failed to create audit log: %w", err)
 	}

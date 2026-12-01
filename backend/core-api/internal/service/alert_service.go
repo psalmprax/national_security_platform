@@ -142,24 +142,32 @@ func (s *AlertService) SubmitAlert(ctx context.Context, userID uuid.UUID, alertT
 
 	// Trigger SMS for critical alerts (Resilient Communications Failover)
 	// Notifies configured responders only, never the reporter's own phone.
-	if alert.PriorityClass == "CRITICAL" && s.sms != nil {
-		recipients := criticalAlertSMSRecipients(s.responderPhones, user.PhoneNumber)
-		if len(recipients) == 0 {
-			log.Printf("⚠️ CRITICAL alert %s: no SMS responders configured (CRITICAL_ALERT_SMS_RECIPIENTS)", alert.ID)
-		} else {
-			smsMsg := fmt.Sprintf("CRITICAL ALERT [%s] ref %s at %.3f,%.3f. Check command dashboard.",
-				alert.AlertType, alert.ID.String()[:8], alert.Latitude, alert.Longitude)
-			go func() {
-				for _, phone := range recipients {
-					if err := s.sms.SendSMS(context.Background(), phone, smsMsg); err != nil {
-						log.Printf("⚠️ Failed to send critical SMS to responder: %v", err)
-					}
-				}
-			}()
-		}
-	}
+	s.NotifyResponders(alert, user.PhoneNumber)
 
 	return alert, nil
+}
+
+// NotifyResponders texts the configured responders about a CRITICAL alert
+// (other priorities are left to the dashboard). reporterPhone, if set, is
+// never texted: the reporter may be the person in danger.
+func (s *AlertService) NotifyResponders(alert *models.Alert, reporterPhone string) {
+	if alert.PriorityClass != "CRITICAL" || s == nil || s.sms == nil {
+		return
+	}
+	recipients := criticalAlertSMSRecipients(s.responderPhones, reporterPhone)
+	if len(recipients) == 0 {
+		log.Printf("⚠️ CRITICAL alert %s: no SMS responders configured (CRITICAL_ALERT_SMS_RECIPIENTS)", alert.ID)
+		return
+	}
+	smsMsg := fmt.Sprintf("CRITICAL ALERT [%s] ref %s at %.3f,%.3f. Check command dashboard.",
+		alert.AlertType, alert.ID.String()[:8], alert.Latitude, alert.Longitude)
+	go func() {
+		for _, phone := range recipients {
+			if err := s.sms.SendSMS(context.Background(), phone, smsMsg); err != nil {
+				log.Printf("⚠️ Failed to send critical SMS to responder: %v", err)
+			}
+		}
+	}()
 }
 
 // determinePriorityClass calculates priority based on user hierarchy and alert type

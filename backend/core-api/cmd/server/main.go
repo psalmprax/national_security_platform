@@ -239,6 +239,10 @@ func main() {
 		smsService = service.NewMockSMSService()
 	}
 	alertService := service.NewAlertService(smsService)
+
+	// Field sensors over MQTT (NATS): store detections and open incidents.
+	startSensorIngest(context.Background(), alertService)
+
 	h := handlers.NewHandler(db.Pool, log.Default(), storageProvider)
 
 	// Setup Router
@@ -441,6 +445,16 @@ func main() {
 			r.Post("/api/v1/admin/roles", handleCreateRole)
 			r.Put("/api/v1/admin/roles/{name}", handleUpdateRole)
 			r.Delete("/api/v1/admin/roles/{name}", handleDeleteRole)
+		})
+
+		// Sensor registry
+		r.With(perm("sensors.read", "sensors.manage")).Get("/api/v1/sensors", handleListSensors)
+		r.With(perm("sensors.read", "sensors.manage")).Get("/api/v1/sensors/{id}/events", handleSensorEvents)
+		r.Group(func(r chi.Router) {
+			r.Use(perm("sensors.manage"))
+			r.Post("/api/v1/sensors", handleRegisterSensor)
+			r.Patch("/api/v1/sensors/{id}", handleUpdateSensor)
+			r.Post("/api/v1/sensors/{id}/rotate-secret", handleRotateSensorSecret)
 		})
 	})
 

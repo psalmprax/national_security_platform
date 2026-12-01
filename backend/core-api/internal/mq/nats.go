@@ -193,6 +193,85 @@ func SubscribeAudit(ctx context.Context, handler func(msg []byte) error) error {
 	return nil
 }
 
+// ErrDiscard marks a message that can never be processed; it is removed
+// from its stream instead of being redelivered.
+var ErrDiscard = errors.New("discard message")
+
+// SensorRetryDelay is how long a sensor message that failed for a transient
+// reason (database unavailable) waits before redelivery.
+const SensorRetryDelay = 2 * time.Second
+
+// sensorDisposition decides what happens to a sensor message after handling.
+func sensorDisposition(err error) string {
+	switch {
+	case err == nil:
+		return "ack"
+	case errors.Is(err, ErrDiscard):
+		return "term"
+	default:
+		return "retry"
+	}
+}
+
+// EnsureSensorStream creates or updates the SENSORS stream, which keeps
+// device messages (arriving over MQTT) until core-api has processed them.
+func EnsureSensorStream(ctx context.Context, subjects []string) error {
+	if JS == nil {
+		return fmt.Errorf("jetstream not initialized")
+	}
+	_, err := JS.CreateOrUpdateStream(ctx, jetstream.StreamConfig{
+		Name:        "SENSORS",
+		Description: "Device events, telemetry and status received over MQTT",
+		Subjects:    subjects,
+		Retention:   jetstream.WorkQueuePolicy,
+		Storage:     jetstream.FileStorage,
+		MaxAge:      24 * time.Hour,
+		MaxMsgSize:  64 * 1024,
+		Discard:     jetstream.DiscardOld,
+	})
+	if err != nil {
+		return fmt.Errorf("sensor stream: %w", err)
+	}
+	return nil
+}
+
+// ConsumeSensors processes the SENSORS stream with handler. Replicas share
+// one durable consumer, so each message is handled once. A message is
+// acknowledged when handler returns nil, removed when it returns an error
+// wrapping ErrDiscard, and redelivered after SensorRetryDelay otherwise.
+func ConsumeSensors(ctx context.Context, handler func(ctx context.Context, subject string, data []byte) error) (jetstream.ConsumeContext, error) {
+	if JS == nil {
+		return nil, fmt.Errorf("jetstream not initialized")
+	}
+	consumer, err := JS.CreateOrUpdateConsumer(ctx, "SENSORS", jetstream.ConsumerConfig{
+		Durable:       "SensorIngest",
+		AckPolicy:     jetstream.AckExplicitPolicy,
+		AckWait:       30 * time.Second,
+		MaxDeliver:    20,
+		MaxAckPending: 1000,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("sensor consumer: %w", err)
+	}
+	cc, err := consumer.Consume(func(msg jetstream.Msg) {
+		hctx, cancel := context.WithTimeout(ctx, 20*time.Second)
+		defer cancel()
+		switch sensorDisposition(handler(hctx, msg.Subject(), msg.Data())) {
+		case "ack":
+			_ = msg.Ack()
+		case "term":
+			_ = msg.Term()
+		default:
+			_ = msg.NakWithDelay(SensorRetryDelay)
+		}
+	})
+	if err != nil {
+		return nil, fmt.Errorf("consume sensors: %w", err)
+	}
+	log.Println("📡 Sensor ingest consuming the SENSORS stream")
+	return cc, nil
+}
+
 // Close closes the NATS connection
 func Close() {
 	if NC != nil {

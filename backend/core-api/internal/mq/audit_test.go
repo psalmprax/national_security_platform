@@ -17,3 +17,15 @@ func TestAuditMessagesAreOnlyAcknowledgedOnceStored(t *testing.T) {
 		t.Errorf("malformed entry: %s", got)
 	}
 }
+
+func TestSensorDisposition(t *testing.T) {
+	if got := sensorDisposition(nil); got != "ack" {
+		t.Fatalf("nil → %s", got)
+	}
+	if got := sensorDisposition(fmt.Errorf("bad signature: %w", ErrDiscard)); got != "term" {
+		t.Fatalf("discard → %s", got)
+	}
+	if got := sensorDisposition(errors.New("database unavailable")); got != "retry" {
+		t.Fatalf("transient → %s", got)
+	}
+}
