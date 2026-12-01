@@ -146,28 +146,7 @@ func GetUserByPhoneNumber(ctx context.Context, phoneNumber string) (*models.User
 
 // CreateAuditLog inserts a new audit log entry
 func CreateAuditLog(ctx context.Context, entityID uuid.UUID, action string, actorID uuid.UUID, changes []byte, classification string) error {
-	query := `
-		INSERT INTO audit_logs (
-			id, entity_id, action, actor_id, timestamp, changes, classification_level
-		) VALUES (
-			$1, $2, $3, $4, current_timestamp(), $5, $6
-		)
-	`
-
-	_, err := Pool.Exec(ctx, query,
-		uuid.New(),
-		entityID,
-		action,
-		actorID,
-		changes,
-		classification,
-	)
-
-	if err != nil {
-		return fmt.Errorf("failed to create audit log: %w", err)
-	}
-
-	return nil
+	return insertAuditRaw(ctx, Pool, entityID, action, actorID, changes, classification)
 }
 
 // GetAuditLogs retrieves a list of audit logs with pagination
@@ -740,6 +719,14 @@ func UpdateAssetStatus(ctx context.Context, assetID uuid.UUID, newStatus string)
 	return nil
 }
 
+// SetAssetStatus updates an asset's status using q (pool or transaction).
+func SetAssetStatus(ctx context.Context, q DBTX, assetID uuid.UUID, newStatus string) error {
+	if _, err := q.Exec(ctx, `UPDATE assets SET status = $1, updated_at = current_timestamp() WHERE id = $2`, newStatus, assetID); err != nil {
+		return fmt.Errorf("failed to update asset status: %w", err)
+	}
+	return nil
+}
+
 // AddAgencyPersonnel links a user to an agency
 // AddAgencyPersonnel records a user's membership of an agency. Memberships
 // declared by applicants are stored with active=false and only take effect
@@ -817,13 +804,13 @@ func VerifyAlert(ctx context.Context, alertID uuid.UUID) error {
 }
 
 // CreateMission inserts a new mission record
-func CreateMission(ctx context.Context, mission *models.Mission) error {
+func CreateMission(ctx context.Context, q DBTX, mission *models.Mission) error {
 	query := `
 		INSERT INTO missions (
 			id, alert_id, asset_id, commander_id, status, priority, eta_minutes, dispatch_time
 		) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
 	`
-	_, err := Pool.Exec(ctx, query,
+	_, err := q.Exec(ctx, query,
 		mission.ID, mission.AlertID, mission.AssetID, mission.CommanderID,
 		mission.Status, mission.Priority, mission.ETAMinutes, mission.DispatchTime,
 	)
@@ -870,7 +857,7 @@ var ErrConflict = errors.New("record changed concurrently; reload and retry")
 // related timestamps. It only applies if the mission is still in `from`, so two
 // people acting on the same mission cannot both succeed (e.g. an abort racing
 // an arrival); the loser gets ErrConflict.
-func UpdateMissionStatus(ctx context.Context, missionID uuid.UUID, from, to string) error {
+func UpdateMissionStatus(ctx context.Context, q DBTX, missionID uuid.UUID, from, to string) error {
 	var query string
 	switch to {
 	case "ON_SITE":
@@ -881,7 +868,7 @@ func UpdateMissionStatus(ctx context.Context, missionID uuid.UUID, from, to stri
 		query = "UPDATE missions SET status = $1, updated_at = current_timestamp() WHERE id = $2 AND status = $3"
 	}
 
-	tag, err := Pool.Exec(ctx, query, to, missionID, from)
+	tag, err := q.Exec(ctx, query, to, missionID, from)
 	if err != nil {
 		return fmt.Errorf("failed to update mission status: %w", err)
 	}
@@ -918,8 +905,8 @@ func UpdateDeviceFCMToken(ctx context.Context, userID uuid.UUID, token string) e
 
 // UpdateUserClearance changes a user's clearance from `from` to `to`, only if
 // it is still `from` (the value the caller's authority was checked against).
-func UpdateUserClearance(ctx context.Context, userID uuid.UUID, from, to string) error {
-	tag, err := Pool.Exec(ctx, `UPDATE users SET clearance_level = $1, updated_at = current_timestamp() WHERE id = $2 AND clearance_level = $3`, to, userID, from)
+func UpdateUserClearance(ctx context.Context, q DBTX, userID uuid.UUID, from, to string) error {
+	tag, err := q.Exec(ctx, `UPDATE users SET clearance_level = $1, updated_at = current_timestamp() WHERE id = $2 AND clearance_level = $3`, to, userID, from)
 	if err != nil {
 		return err
 	}
@@ -931,8 +918,8 @@ func UpdateUserClearance(ctx context.Context, userID uuid.UUID, from, to string)
 
 // UpdateAlertClassification changes an alert's classification from `from` to
 // `to`, only if it is still `from`.
-func UpdateAlertClassification(ctx context.Context, alertID uuid.UUID, from, to string) error {
-	tag, err := Pool.Exec(ctx, `UPDATE alerts SET classification_level = $1, updated_at = current_timestamp() WHERE id = $2 AND classification_level = $3`, to, alertID, from)
+func UpdateAlertClassification(ctx context.Context, q DBTX, alertID uuid.UUID, from, to string) error {
+	tag, err := q.Exec(ctx, `UPDATE alerts SET classification_level = $1, updated_at = current_timestamp() WHERE id = $2 AND classification_level = $3`, to, alertID, from)
 	if err != nil {
 		return err
 	}

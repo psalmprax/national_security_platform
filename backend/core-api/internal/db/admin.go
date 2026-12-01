@@ -14,12 +14,8 @@ var ErrNotPending = errors.New("request is not pending")
 // ApproveUser activates a pending account with the given role and clearance.
 // The agency membership the applicant declared is stored inactive at request
 // time; approval is what confirms it, in the same transaction.
-func ApproveUser(ctx context.Context, userID uuid.UUID, role, clearance string, reviewer uuid.UUID, note string) error {
-	tx, err := Pool.Begin(ctx)
-	if err != nil {
-		return err
-	}
-	defer tx.Rollback(ctx)
+// Run it inside a transaction (db.Audited) so both updates apply together.
+func ApproveUser(ctx context.Context, tx DBTX, userID uuid.UUID, role, clearance string, reviewer uuid.UUID, note string) error {
 	tag, err := tx.Exec(ctx, `
 		UPDATE users
 		SET status = 'ACTIVE', role = $2, clearance_level = $3,
@@ -31,15 +27,13 @@ func ApproveUser(ctx context.Context, userID uuid.UUID, role, clearance string, 
 	if tag.RowsAffected() == 0 {
 		return ErrNotPending
 	}
-	if _, err := tx.Exec(ctx, `UPDATE agency_personnel SET is_active = true, updated_at = now() WHERE user_id = $1`, userID); err != nil {
-		return err
-	}
-	return tx.Commit(ctx)
+	_, err = tx.Exec(ctx, `UPDATE agency_personnel SET is_active = true, updated_at = now() WHERE user_id = $1`, userID)
+	return err
 }
 
 // RejectUser declines a pending access request.
-func RejectUser(ctx context.Context, userID uuid.UUID, reviewer uuid.UUID, note string) error {
-	tag, err := Pool.Exec(ctx, `
+func RejectUser(ctx context.Context, tx DBTX, userID uuid.UUID, reviewer uuid.UUID, note string) error {
+	tag, err := tx.Exec(ctx, `
 		UPDATE users
 		SET status = 'REJECTED', reviewed_by = $2, reviewed_at = now(), review_note = NULLIF($3, ''), updated_at = now()
 		WHERE id = $1 AND status = 'PENDING'`, userID, reviewer, note)
@@ -50,14 +44,14 @@ func RejectUser(ctx context.Context, userID uuid.UUID, reviewer uuid.UUID, note 
 		return ErrNotPending
 	}
 	// Drop the unconfirmed agency membership declared with the request.
-	_, err = Pool.Exec(ctx, `DELETE FROM agency_personnel WHERE user_id = $1 AND is_active = false`, userID)
+	_, err = tx.Exec(ctx, `DELETE FROM agency_personnel WHERE user_id = $1 AND is_active = false`, userID)
 	return err
 }
 
 // SetUserRole changes an account's role from `from` to `to`, only if it is
 // still `from`. Running sessions pick it up within the session cache TTL.
-func SetUserRole(ctx context.Context, userID uuid.UUID, from, to string) error {
-	tag, err := Pool.Exec(ctx, `UPDATE users SET role = $2, updated_at = now() WHERE id = $1 AND role = $3`, userID, to, from)
+func SetUserRole(ctx context.Context, q DBTX, userID uuid.UUID, from, to string) error {
+	tag, err := q.Exec(ctx, `UPDATE users SET role = $2, updated_at = now() WHERE id = $1 AND role = $3`, userID, to, from)
 	if err != nil {
 		return err
 	}

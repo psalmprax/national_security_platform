@@ -6,7 +6,6 @@ import (
 	"net/http"
 	"strings"
 
-	"national_security_platform/backend/core-api/internal/audit"
 	"national_security_platform/backend/core-api/internal/db"
 	"national_security_platform/backend/core-api/internal/middleware"
 	"national_security_platform/backend/core-api/internal/models"
@@ -14,6 +13,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 )
 
 var clearanceLevels = []string{"UNCLASSIFIED", "RESTRICTED", "CONFIDENTIAL", "SECRET", "TOP_SECRET"}
@@ -142,7 +142,11 @@ func handleUpdateUserClearance(w http.ResponseWriter, r *http.Request) {
 		respondJSON(w, http.StatusForbidden, Response{Success: false, Message: err.Error()})
 		return
 	}
-	if err := db.UpdateUserClearance(r.Context(), id, user.ClearanceLevel, level); err != nil {
+	rec := db.AuditRecord{ActorID: callerID(r), EntityID: id, Action: "UPDATE_CLEARANCE",
+		Changes: map[string]string{"from": user.ClearanceLevel, "to": level}, Classification: "RESTRICTED"}
+	if err := db.Audited(r.Context(), rec, func(tx pgx.Tx) error {
+		return db.UpdateUserClearance(r.Context(), tx, id, user.ClearanceLevel, level)
+	}); err != nil {
 		if errors.Is(err, db.ErrConflict) {
 			respondJSON(w, http.StatusConflict, Response{Success: false, Message: "This user's clearance changed meanwhile; reload and try again"})
 			return
@@ -151,7 +155,6 @@ func handleUpdateUserClearance(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	middleware.InvalidateSession(id.String())
-	_ = audit.LogAction(r.Context(), callerID(r), id, "UPDATE_CLEARANCE", map[string]string{"from": user.ClearanceLevel, "to": level}, "RESTRICTED")
 	respondJSON(w, http.StatusOK, Response{Success: true, Message: "Clearance updated; applies within 30 seconds"})
 }
 
@@ -185,7 +188,11 @@ func handleChangeUserRole(w http.ResponseWriter, r *http.Request) {
 		respondJSON(w, http.StatusForbidden, Response{Success: false, Message: err.Error()})
 		return
 	}
-	if err := db.SetUserRole(r.Context(), id, user.Role, role); err != nil {
+	rec := db.AuditRecord{ActorID: callerID(r), EntityID: id, Action: "CHANGE_ROLE",
+		Changes: map[string]string{"from": user.Role, "to": role}, Classification: "RESTRICTED"}
+	if err := db.Audited(r.Context(), rec, func(tx pgx.Tx) error {
+		return db.SetUserRole(r.Context(), tx, id, user.Role, role)
+	}); err != nil {
 		if errors.Is(err, db.ErrConflict) {
 			respondJSON(w, http.StatusConflict, Response{Success: false, Message: "This user's role changed meanwhile; reload and try again"})
 			return
@@ -194,7 +201,6 @@ func handleChangeUserRole(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	middleware.InvalidateSession(id.String())
-	_ = audit.LogAction(r.Context(), callerID(r), id, "CHANGE_ROLE", map[string]string{"from": user.Role, "to": role}, "RESTRICTED")
 	respondJSON(w, http.StatusOK, Response{Success: true, Message: "Role changed; applies within 30 seconds"})
 }
 
@@ -235,7 +241,12 @@ func handleApproveUser(w http.ResponseWriter, r *http.Request) {
 		respondJSON(w, http.StatusNotFound, Response{Success: false, Message: "User not found"})
 		return
 	}
-	if err := db.ApproveUser(r.Context(), id, role, level, callerID(r), req.Note); err != nil {
+	rec := db.AuditRecord{ActorID: callerID(r), EntityID: id, Action: "APPROVE_ACCESS",
+		Changes:        map[string]string{"requested_role": user.Role, "role": role, "clearance": level, "note": req.Note},
+		Classification: "RESTRICTED"}
+	if err := db.Audited(r.Context(), rec, func(tx pgx.Tx) error {
+		return db.ApproveUser(r.Context(), tx, id, role, level, callerID(r), req.Note)
+	}); err != nil {
 		if errors.Is(err, db.ErrNotPending) {
 			respondJSON(w, http.StatusConflict, Response{Success: false, Message: "This request has already been decided"})
 			return
@@ -244,8 +255,6 @@ func handleApproveUser(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	middleware.InvalidateSession(id.String())
-	_ = audit.LogAction(r.Context(), callerID(r), id, "APPROVE_ACCESS",
-		map[string]string{"requested_role": user.Role, "role": role, "clearance": level, "note": req.Note}, "RESTRICTED")
 	respondJSON(w, http.StatusOK, Response{Success: true, Message: "Access approved"})
 }
 
@@ -258,7 +267,11 @@ func handleRejectUser(w http.ResponseWriter, r *http.Request) {
 		Note string `json:"note"`
 	}
 	_ = json.NewDecoder(r.Body).Decode(&req)
-	if err := db.RejectUser(r.Context(), id, callerID(r), req.Note); err != nil {
+	rec := db.AuditRecord{ActorID: callerID(r), EntityID: id, Action: "REJECT_ACCESS",
+		Changes: map[string]string{"note": req.Note}, Classification: "RESTRICTED"}
+	if err := db.Audited(r.Context(), rec, func(tx pgx.Tx) error {
+		return db.RejectUser(r.Context(), tx, id, callerID(r), req.Note)
+	}); err != nil {
 		if errors.Is(err, db.ErrNotPending) {
 			respondJSON(w, http.StatusConflict, Response{Success: false, Message: "This request has already been decided"})
 			return
@@ -267,7 +280,6 @@ func handleRejectUser(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	middleware.InvalidateSession(id.String())
-	_ = audit.LogAction(r.Context(), callerID(r), id, "REJECT_ACCESS", map[string]string{"note": req.Note}, "RESTRICTED")
 	respondJSON(w, http.StatusOK, Response{Success: true, Message: "Request rejected"})
 }
 
@@ -306,7 +318,11 @@ func handleUpdateAlertClassification(w http.ResponseWriter, r *http.Request) {
 		respondJSON(w, http.StatusForbidden, Response{Success: false, Message: "This alert is above your clearance"})
 		return
 	}
-	if err := db.UpdateAlertClassification(r.Context(), alertID, from, level); err != nil {
+	rec := db.AuditRecord{ActorID: callerID(r), EntityID: alertID, Action: "CLASSIFY_ALERT",
+		Changes: map[string]string{"from": from, "to": level}, Classification: level}
+	if err := db.Audited(r.Context(), rec, func(tx pgx.Tx) error {
+		return db.UpdateAlertClassification(r.Context(), tx, alertID, from, level)
+	}); err != nil {
 		if errors.Is(err, db.ErrConflict) {
 			respondJSON(w, http.StatusConflict, Response{Success: false, Message: "This alert was reclassified meanwhile; reload and try again"})
 			return
@@ -314,7 +330,6 @@ func handleUpdateAlertClassification(w http.ResponseWriter, r *http.Request) {
 		respondJSON(w, http.StatusInternalServerError, Response{Success: false, Message: "Failed to update classification"})
 		return
 	}
-	_ = audit.LogAction(r.Context(), callerID(r), alertID, "CLASSIFY_ALERT", map[string]string{"from": from, "to": level}, level)
 	respondJSON(w, http.StatusOK, Response{Success: true, Message: "Alert classification updated"})
 }
 
@@ -398,16 +413,16 @@ func saveRole(w http.ResponseWriter, r *http.Request, name string, create bool) 
 		}
 	}
 	actor := callerID(r).String()
-	if err := rbac.SaveRole(r.Context(), db.Pool, name, strings.TrimSpace(req.Description), perms, create, &actor); err != nil {
-		roleError(w, err)
-		return
-	}
 	action := "UPDATE_ROLE"
 	if create {
 		action = "CREATE_ROLE"
 	}
-	_ = audit.LogAction(r.Context(), callerID(r), uuid.Nil, action,
-		map[string]interface{}{"role": name, "before": before, "after": perms}, "RESTRICTED")
+	rec := db.AuditRecord{ActorID: callerID(r), EntityID: uuid.Nil, Action: action,
+		Changes: map[string]interface{}{"role": name, "before": before, "after": perms}, Classification: "RESTRICTED"}
+	if err := rbac.SaveRole(r.Context(), db.Pool, name, strings.TrimSpace(req.Description), perms, create, &actor, db.AuditInTx(rec)); err != nil {
+		roleError(w, err)
+		return
+	}
 	status := http.StatusOK
 	if create {
 		status = http.StatusCreated
@@ -431,10 +446,11 @@ func handleDeleteRole(w http.ResponseWriter, r *http.Request) {
 		roleError(w, rbac.ErrPrivilegeEscalation)
 		return
 	}
-	if err := rbac.DeleteRole(r.Context(), db.Pool, name); err != nil {
+	rec := db.AuditRecord{ActorID: callerID(r), EntityID: uuid.Nil, Action: "DELETE_ROLE",
+		Changes: map[string]string{"role": name}, Classification: "RESTRICTED"}
+	if err := rbac.DeleteRole(r.Context(), db.Pool, name, db.AuditInTx(rec)); err != nil {
 		roleError(w, err)
 		return
 	}
-	_ = audit.LogAction(r.Context(), callerID(r), uuid.Nil, "DELETE_ROLE", map[string]string{"role": name}, "RESTRICTED")
 	respondJSON(w, http.StatusOK, Response{Success: true, Message: "Role deleted"})
 }
