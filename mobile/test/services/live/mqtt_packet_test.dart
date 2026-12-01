@@ -42,13 +42,12 @@ void main() {
   });
 
   test('SUBSCRIBE asks for QoS 1 on one topic', () {
-    expect(encodeSubscribe(7, 'a/b'),
-        [0x82, 8, 0, 7, 0, 3, 0x61, 0x2f, 0x62, 1]);
+    expect(
+        encodeSubscribe(7, 'a/b'), [0x82, 8, 0, 7, 0, 3, 0x61, 0x2f, 0x62, 1]);
   });
 
   test('long passwords use a multi-byte remaining length', () {
-    final p = encodeConnect(
-        clientId: 'c', username: 'u', password: 'x' * 300);
+    final p = encodeConnect(clientId: 'c', username: 'u', password: 'x' * 300);
     // 19 bytes of header fields + 299 extra password bytes = 318
     expect(p.sublist(0, 3), [0x10, 318 % 128 | 0x80, 318 ~/ 128]);
     expect(p.length, 3 + 318);
@@ -63,8 +62,8 @@ void main() {
     ];
     final frames = <MqttFrame>[];
     for (var i = 0; i < bytes.length; i += 3) {
-      frames.addAll(d.add(
-          bytes.sublist(i, i + 3 > bytes.length ? bytes.length : i + 3)));
+      frames.addAll(
+          d.add(bytes.sublist(i, i + 3 > bytes.length ? bytes.length : i + 3)));
     }
     expect(frames.map((f) => f.type), [MqttType.connack, MqttType.publish]);
     final m = parsePublish(frames[1])!;

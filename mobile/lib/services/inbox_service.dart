@@ -7,8 +7,8 @@ import 'package:uuid/uuid.dart';
 import 'api_service.dart';
 import 'live/mqtt_link.dart';
 import 'live/transport.dart';
-import 'live/transport_stub.dart'
-    if (dart.library.io) 'live/transport_io.dart' as platform;
+import 'live/transport_stub.dart' if (dart.library.io) 'live/transport_io.dart'
+    as platform;
 
 /// One message for the signed-in user: a new assignment, or what is
 /// happening with a report they sent.

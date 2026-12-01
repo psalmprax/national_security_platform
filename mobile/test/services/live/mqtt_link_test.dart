@@ -48,8 +48,7 @@ void main() {
         clientId: 'app1',
       );
 
-  test('signs in, subscribes to the inbox and acknowledges messages',
-      () async {
+  test('signs in, subscribes to the inbox and acknowledges messages', () async {
     final received = <MqttMessage>[];
     link.messages.listen(received.add);
     await startLink();

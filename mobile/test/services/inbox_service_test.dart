@@ -113,8 +113,7 @@ void main() {
         transport: (host, port, tls) async =>
             throw StateError('must not connect'));
     await http.runWithClient(
-        () => inbox.start(token: 'session-token', duress: true),
-        () => client);
+        () => inbox.start(token: 'session-token', duress: true), () => client);
     expect(calls, 0);
     expect(inbox.messages, isEmpty);
     inbox.dispose();
