@@ -76,6 +76,8 @@ func (h *Handler) DeleteUserAccount(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Internal Server Error", http.StatusInternalServerError)
 		return
 	}
+	// Ends the session everywhere, including the app's broker connection.
+	middleware.InvalidateSession(userID.String())
 
 	w.WriteHeader(http.StatusNoContent)
 }

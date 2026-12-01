@@ -41,7 +41,8 @@ type Sensor struct {
 	CreatedAt   time.Time  `json:"created_at"`
 	UpdatedAt   time.Time  `json:"updated_at"`
 
-	Secret []byte `json:"-"`
+	Secret        []byte `json:"-"`
+	SecretVersion int    `json:"secret_version"`
 }
 
 // EventResult is what storing an event led to.
@@ -57,7 +58,8 @@ type Store interface {
 	Sensor(ctx context.Context, id string) (*Sensor, error)
 	// IngestEvent stores an accepted event and applies rule r in one
 	// transaction. A repeated (sensor, eid) is reported as Duplicate.
-	IngestEvent(ctx context.Context, s *Sensor, d Detection, p *Payload, r *Rule) (*EventResult, error)
+	// raw is the envelope exactly as received, kept as evidence.
+	IngestEvent(ctx context.Context, s *Sensor, d Detection, p *Payload, r *Rule, raw []byte) (*EventResult, error)
 	// RecordTelemetry updates the sensor's last-seen state.
 	RecordTelemetry(ctx context.Context, s *Sensor, p *Payload, t Telemetry) error
 	// RecordStatus applies a status message if it is newer than the last one.
@@ -98,6 +100,7 @@ type Ingestor struct {
 	mu       sync.Mutex
 	accepted map[string]int64
 	rejected map[string]int64
+	pending  map[string]int64 // not yet flushed to the shared totals
 	opened   atomic.Int64
 	attached atomic.Int64
 	dups     atomic.Int64
@@ -148,9 +151,19 @@ func (in *Ingestor) sensor(ctx context.Context, id string) (*Sensor, error) {
 // with, an error wrapping ErrReject when it can never be accepted, and any
 // other error when it should be retried (database unavailable).
 func (in *Ingestor) Handle(ctx context.Context, subject string, data []byte) error {
+	start := time.Now()
 	err := in.handle(ctx, subject, data)
-	in.count(err)
+	channel := channelOf(subject)
+	in.count(channel, err)
+	processingSeconds.WithLabelValues(channel).Observe(time.Since(start).Seconds())
 	return err
+}
+
+func channelOf(subject string) string {
+	if a, err := ParseSubject(subject); err == nil {
+		return a.Channel
+	}
+	return "invalid"
 }
 
 func (in *Ingestor) handle(ctx context.Context, subject string, data []byte) error {
@@ -172,7 +185,7 @@ func (in *Ingestor) handle(ctx context.Context, subject string, data []byte) err
 		return reject("inactive", "sensor %s is %s", s.ID, s.Status)
 	}
 	now := in.Now()
-	p, err := Open(data, addr, s.Secret, now, addr.Channel != ChannelStatus)
+	p, err := Open(data, addr, s.Secret, now, MaxAge(addr.Channel))
 	if err != nil {
 		return err
 	}
@@ -218,7 +231,7 @@ func (in *Ingestor) handle(ctx context.Context, subject string, data []byte) err
 	if r, ok := Rules[p.Kind]; ok {
 		rule = &r
 	}
-	res, err := in.Store.IngestEvent(ctx, s, d, p, rule)
+	res, err := in.Store.IngestEvent(ctx, s, d, p, rule, data)
 	if err != nil {
 		return fmt.Errorf("store event: %w", err)
 	}
@@ -228,28 +241,75 @@ func (in *Ingestor) handle(ctx context.Context, subject string, data []byte) err
 		return reject("replay", "event %s already stored", p.EID)
 	case res.Alert != nil:
 		in.opened.Add(1)
+		in.bump("opened")
+		incidentsTotal.WithLabelValues(res.Alert.AlertType).Inc()
 		log.Printf("📡 Sensor incident %s opened: %s from %s (%s)", res.Alert.ID, res.Alert.AlertType, s.ID, res.Decision.Reason)
 		if in.Opened != nil {
 			in.Opened(ctx, res.Alert)
 		}
 	case res.Decision.Action == ActionAttach:
 		in.attached.Add(1)
+		in.bump("attached")
+	}
+	if delay := now.Sub(p.TS); delay > 0 {
+		eventDelaySeconds.Observe(delay.Seconds())
 	}
 	return nil
 }
 
-func (in *Ingestor) count(err error) {
+func (in *Ingestor) count(channel string, err error) {
 	in.lastAt.Store(in.Now().UnixMilli())
 	in.mu.Lock()
 	defer in.mu.Unlock()
+	if in.pending == nil {
+		in.pending = map[string]int64{}
+	}
 	switch {
 	case err == nil:
 		in.accepted["ok"]++
+		in.pending["accepted"]++
+		messagesTotal.WithLabelValues(channel, "accepted").Inc()
 	case errors.Is(err, ErrReject):
-		in.rejected[RejectReason(err)]++
+		reason := RejectReason(err)
+		in.rejected[reason]++
+		in.pending["rejected:"+reason]++
+		messagesTotal.WithLabelValues(channel, "rejected_"+reason).Inc()
 	default:
 		in.rejected["retry"]++
+		in.pending["retry"]++
+		messagesTotal.WithLabelValues(channel, "retry").Inc()
 	}
+}
+
+// FlushCounts hands the counts gathered since the last flush to sink (which
+// adds them to the shared totals in the database) so every replica's work
+// shows on the dashboard. Counts are kept for the next flush if sink fails.
+func (in *Ingestor) FlushCounts(ctx context.Context, sink func(context.Context, map[string]int64) error) error {
+	in.mu.Lock()
+	batch := in.pending
+	in.pending = map[string]int64{}
+	in.mu.Unlock()
+	if len(batch) == 0 {
+		return nil
+	}
+	if err := sink(ctx, batch); err != nil {
+		in.mu.Lock()
+		for k, v := range batch {
+			in.pending[k] += v
+		}
+		in.mu.Unlock()
+		return err
+	}
+	return nil
+}
+
+func (in *Ingestor) bump(key string) {
+	in.mu.Lock()
+	if in.pending == nil {
+		in.pending = map[string]int64{}
+	}
+	in.pending[key]++
+	in.mu.Unlock()
 }
 
 // Stats returns a snapshot of the counters.
@@ -272,7 +332,8 @@ func (in *Ingestor) Stats() Stats {
 }
 
 // IncidentText is the stored (then encrypted) description of a sensor incident.
-func IncidentText(r *Rule, s *Sensor, d Detection, members []Detection) string {
+// delay is how long the detection took to reach the platform.
+func IncidentText(r *Rule, s *Sensor, d Detection, members []Detection, delay time.Duration) string {
 	ids := []string{s.ID}
 	seen := map[string]bool{s.ID: true}
 	maxConf := d.Conf
@@ -295,7 +356,18 @@ func IncidentText(r *Rule, s *Sensor, d Detection, members []Detection) string {
 			text += fmt.Sprintf(" against threshold %.2f", *s.Threshold)
 		}
 	}
-	return text + fmt.Sprintf(". Highest confidence %.2f. Automatic sensor report; not yet confirmed by a person.", maxConf)
+	text += fmt.Sprintf(". Highest confidence %.2f.", maxConf)
+	if delay > MaxSkew {
+		text += fmt.Sprintf(" Detected %s before it reached the platform (the sensor was out of coverage).", humanDuration(delay))
+	}
+	return text + " Automatic sensor report; not yet confirmed by a person."
+}
+
+func humanDuration(d time.Duration) string {
+	if d >= time.Hour {
+		return fmt.Sprintf("%d h %d min", int(d.Hours()), int(d.Minutes())%60)
+	}
+	return fmt.Sprintf("%d min", int(d.Minutes()))
 }
 
 func joinIDs(ids []string) string {

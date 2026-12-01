@@ -1,0 +1,15 @@
+# Certificate for the MQTT listener, issued by cert-manager into the secret
+# nats-mqtt-tls (tls.crt, tls.key) that the NATS pod mounts. Replace the
+# issuer and DNS name with your own; MQTT_PUBLIC_HOST must match the name.
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: nats-mqtt
+  namespace: national-security
+spec:
+  secretName: nats-mqtt-tls
+  dnsNames:
+  - mqtt.example.gov
+  issuerRef:
+    name: letsencrypt-production
+    kind: ClusterIssuer

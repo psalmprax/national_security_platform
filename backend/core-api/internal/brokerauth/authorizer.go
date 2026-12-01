@@ -130,7 +130,8 @@ func (a *Authorizer) authorizeSensor(ctx context.Context, id, pass string) (*Gra
 			sensors.Subject(s.Tenant, id, sensors.ChannelTelemetry),
 			sensors.Subject(s.Tenant, id, sensors.ChannelStatus),
 		},
-		Sub:     []string{sensors.Subject(s.Tenant, id, sensors.ChannelConfig)},
+		// Its settings, and the time for sensors without a clock of their own.
+		Sub:     []string{sensors.Subject(s.Tenant, id, sensors.ChannelConfig), fmt.Sprintf("nsp.v1.%s.time", s.Tenant)},
 		Expires: now.Add(SensorSessionTTL),
 	}, nil
 }

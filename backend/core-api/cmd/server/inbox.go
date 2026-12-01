@@ -2,15 +2,19 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"log"
 	"net/http"
 	"os"
 	"strconv"
+	"strings"
 
 	"national_security_platform/backend/core-api/internal/brokerauth"
 	"national_security_platform/backend/core-api/internal/db"
 	"national_security_platform/backend/core-api/internal/inbox"
 	"national_security_platform/backend/core-api/internal/mq"
+	"national_security_platform/backend/core-api/internal/push"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
@@ -19,16 +23,58 @@ import (
 var notifier *inbox.Notifier
 
 func startInbox() {
-	tenant := os.Getenv("NSP_TENANT")
-	if tenant == "" {
-		tenant = "ng"
-	}
-	notifier = &inbox.Notifier{Pool: db.Pool, Tenant: tenant, Publish: func(subject string, data []byte) error {
+	notifier = &inbox.Notifier{Pool: db.Pool, Tenant: tenant(), Publish: func(subject string, data []byte) error {
 		if mq.NC == nil {
 			return errors.New("NATS unavailable")
 		}
 		return mq.NC.Publish(subject, data)
 	}}
+	// Push notifications wake phones whose app is closed.
+	sender, err := push.FromEnv()
+	switch {
+	case err != nil:
+		log.Printf("⚠️ Push notifications off: %v", err)
+	case sender == nil:
+		log.Printf("ℹ️ Push notifications off (no FCM service account); apps receive messages while open")
+	default:
+		p := &push.Notifier{Pool: db.Pool, Sender: sender}
+		notifier.Push = p.Notify
+		log.Printf("🔔 Push notifications on (Firebase project %s)", sender.ProjectID)
+	}
+}
+
+// PUT /api/v1/me/language {"language":"fr"} — language of the caller's messages.
+func handleSetLanguage(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Language string `json:"language"`
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<10)).Decode(&req); err != nil || !inbox.SupportedLanguage(req.Language) {
+		respondJSON(w, http.StatusBadRequest, Response{Success: false, Message: "Supported languages: " + strings.Join(inbox.Languages(), ", ")})
+		return
+	}
+	lang := strings.ToLower(req.Language)[:2]
+	if _, err := db.Pool.Exec(r.Context(), `UPDATE users SET preferred_language = $2, updated_at = now() WHERE id = $1`, callerID(r), lang); err != nil {
+		respondJSON(w, http.StatusInternalServerError, Response{Success: false, Message: "Failed to save language"})
+		return
+	}
+	respondJSON(w, http.StatusOK, Response{Success: true})
+}
+
+// DELETE /api/v1/auth/device-token {"token":"…"} — stop push to this phone
+// (sign-out, or the app entering duress mode).
+func handleRemoveDeviceToken(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Token string `json:"token"`
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 8<<10)).Decode(&req); err != nil || req.Token == "" {
+		respondJSON(w, http.StatusBadRequest, Response{Success: false, Message: "Invalid request"})
+		return
+	}
+	if err := push.Unregister(r.Context(), db.Pool, callerID(r), req.Token); err != nil {
+		respondJSON(w, http.StatusInternalServerError, Response{Success: false, Message: "Failed to remove token"})
+		return
+	}
+	respondJSON(w, http.StatusOK, Response{Success: true})
 }
 
 // notify runs an inbox fan-out after the response is written.

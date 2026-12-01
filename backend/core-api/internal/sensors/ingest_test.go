@@ -52,7 +52,7 @@ func (m *memStore) Sensor(_ context.Context, id string) (*Sensor, error) {
 	return &c, nil
 }
 
-func (m *memStore) IngestEvent(_ context.Context, s *Sensor, d Detection, p *Payload, r *Rule) (*EventResult, error) {
+func (m *memStore) IngestEvent(_ context.Context, s *Sensor, d Detection, p *Payload, r *Rule, _ []byte) (*EventResult, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if m.fail != nil {
@@ -80,7 +80,7 @@ func (m *memStore) IngestEvent(_ context.Context, s *Sensor, d Detection, p *Pay
 			d.AlertID = &id
 		case ActionOpen:
 			a := &models.Alert{ID: uuid.New(), AlertType: r.AlertType, PriorityClass: r.Priority, Latitude: d.Lat, Longitude: d.Lon, LocationSource: "SENSOR"}
-			text := IncidentText(r, s, d, res.Decision.Members)
+			text := IncidentText(r, s, d, res.Decision.Members, 0)
 			a.ContentText = &text
 			m.alerts = append(m.alerts, a)
 			res.Alert = a
@@ -190,6 +190,20 @@ func TestTwoAcousticSensorsOpenOneGunfireIncident(t *testing.T) {
 	st := h.in.Stats()
 	if st.Opened != 1 || st.Attached != 1 || st.Accepted["ok"] != 3 {
 		t.Fatalf("stats = %+v", st)
+	}
+	var flushed map[string]int64
+	if err := h.in.FlushCounts(context.Background(), func(_ context.Context, c map[string]int64) error { flushed = c; return nil }); err != nil {
+		t.Fatal(err)
+	}
+	if flushed["accepted"] != 3 || flushed["opened"] != 1 || flushed["attached"] != 1 {
+		t.Fatalf("flushed = %v", flushed)
+	}
+	// A failed flush keeps the counts for next time.
+	_ = h.send("lagos-ac-404", ChannelEvents, map[string]any{"kind": "panic.button"})
+	_ = h.in.FlushCounts(context.Background(), func(context.Context, map[string]int64) error { return errors.New("db down") })
+	_ = h.in.FlushCounts(context.Background(), func(_ context.Context, c map[string]int64) error { flushed = c; return nil })
+	if flushed["rejected:unknown_sensor"] != 1 {
+		t.Fatalf("after a failed flush = %v", flushed)
 	}
 }
 
@@ -339,7 +353,13 @@ func TestIncidentTextNamesSensorsNotSecrets(t *testing.T) {
 	r := Rules["water.level"]
 	d := det("lagos-wl-001", "water.level", 0, 0, 1)
 	d.Value = f(3.4)
-	text := IncidentText(&r, s, d, nil)
+	text := IncidentText(&r, s, d, nil, 0)
+	if strings.Contains(text, "out of coverage") {
+		t.Fatal("a prompt detection was described as delayed")
+	}
+	if late := IncidentText(&r, s, d, nil, 2*time.Hour+14*time.Minute); !strings.Contains(late, "Detected 2 h 14 min before it reached the platform") {
+		t.Fatalf("late detection text = %q", late)
+	}
 	for _, want := range []string{"Water above flood threshold", "lagos-wl-001", "3.40", "threshold 3.00", "not yet confirmed"} {
 		if !strings.Contains(text, want) {
 			t.Errorf("text %q lacks %q", text, want)

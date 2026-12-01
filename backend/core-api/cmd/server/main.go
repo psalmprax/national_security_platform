@@ -26,6 +26,7 @@ import (
 	"national_security_platform/backend/core-api/internal/models"
 	"national_security_platform/backend/core-api/internal/mq"
 	"national_security_platform/backend/core-api/internal/netstatus"
+	"national_security_platform/backend/core-api/internal/push"
 	"national_security_platform/backend/core-api/internal/rbac"
 	"national_security_platform/backend/core-api/internal/security"
 	"national_security_platform/backend/core-api/internal/service"
@@ -240,9 +241,10 @@ func main() {
 	}
 	alertService := service.NewAlertService(smsService)
 
-	// Field sensors over MQTT (NATS): store detections and open incidents.
-	startSensorIngest(context.Background(), alertService)
+	// Messages for app users, then field sensors over MQTT (NATS).
 	startInbox()
+	startSensorIngest(context.Background(), alertService, intelClient)
+	handlers.OnIncidentCreated = func(id uuid.UUID) { notify(func(ctx context.Context) { notifier.NewIncident(ctx, id) }) }
 
 	h := handlers.NewHandler(db.Pool, log.Default(), storageProvider)
 
@@ -324,6 +326,8 @@ func main() {
 	})
 
 	r.Post("/api/v1/auth/login", handleLogin)
+	// Server time for sensors without a reliable clock (no sign-in needed).
+	r.Get("/api/v1/time", handleTime)
 	r.Post("/api/v1/auth/dashboard-login", handleDashboardLogin)
 	r.Post("/api/v1/auth/request-access", handleRequestAccess)
 	r.Post("/api/v1/auth/logout", handleLogout)
@@ -352,6 +356,8 @@ func main() {
 		// The caller's own messages (assignments, report status) and how to
 		// receive them live.
 		r.Get("/api/v1/inbox", handleListInbox)
+		r.Put("/api/v1/me/language", handleSetLanguage)
+		r.Delete("/api/v1/auth/device-token", handleRemoveDeviceToken)
 		r.Get("/api/v1/inbox/live", handleInboxLive)
 		r.Post("/api/v1/inbox/{id}/read", handleReadInbox)
 
@@ -456,6 +462,7 @@ func main() {
 		// Sensor registry
 		r.With(perm("sensors.read", "sensors.manage")).Get("/api/v1/sensors", handleListSensors)
 		r.With(perm("sensors.read", "sensors.manage")).Get("/api/v1/sensors/{id}/events", handleSensorEvents)
+		r.With(perm("sensors.read", "sensors.manage")).Get("/api/v1/sensors/{id}/events/{eventID}/proof", handleSensorEventProof)
 		r.Group(func(r chi.Router) {
 			r.Use(perm("sensors.manage"))
 			r.Post("/api/v1/sensors", handleRegisterSensor)
@@ -730,6 +737,7 @@ func handleSubmitAlert(w http.ResponseWriter, r *http.Request, alertService *ser
 	if intelClient != nil {
 		go intelClient.AnalyzeAlert(context.Background(), alert.ID.String(), req.Content, "en")
 	}
+	notify(func(ctx context.Context) { notifier.NewIncident(ctx, alert.ID) })
 
 	respondJSON(w, http.StatusCreated, Response{Success: true, Message: "Alert submitted successfully", TrackingID: alert.ID.String()})
 }
@@ -1004,7 +1012,8 @@ func handleVerifyNIN(w http.ResponseWriter, r *http.Request, sms service.SMSServ
 
 func handleUpdateDeviceToken(w http.ResponseWriter, r *http.Request) {
 	var req struct {
-		Token string `json:"token"`
+		Token    string `json:"token"`
+		Platform string `json:"platform"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		respondJSON(w, http.StatusBadRequest, Response{Success: false, Message: "Invalid request"})
@@ -1014,10 +1023,16 @@ func handleUpdateDeviceToken(w http.ResponseWriter, r *http.Request) {
 	userIDStr, _ := r.Context().Value(middleware.UserIDKey).(string)
 	userID, _ := uuid.Parse(userIDStr)
 
-	if err := db.UpdateDeviceFCMToken(r.Context(), userID, req.Token); err != nil {
+	if err := push.Register(r.Context(), db.Pool, userID, req.Token, req.Platform); err != nil {
+		if errors.Is(err, push.ErrBadToken) {
+			respondJSON(w, http.StatusBadRequest, Response{Success: false, Message: "Invalid token"})
+			return
+		}
 		respondJSON(w, http.StatusInternalServerError, Response{Success: false, Message: "Failed to update token"})
 		return
 	}
+	// Kept for the device record of onboarded phones.
+	_ = db.UpdateDeviceFCMToken(r.Context(), userID, req.Token)
 
 	respondJSON(w, http.StatusOK, Response{Success: true, Message: "Device token updated"})
 }

@@ -12,6 +12,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"sort"
 	"strings"
 	"sync"
 	"testing"
@@ -48,7 +49,7 @@ func requireDB(t *testing.T) *PGStore {
 		}
 		t.Fatalf("database: %s", msg)
 	}
-	return &PGStore{Pool: db.Pool}
+	return &PGStore{Pool: db.Pool, Tenant: "ng"}
 }
 
 func uniq(prefix string) string { return fmt.Sprintf("%s-%d", prefix, time.Now().UnixNano()%1e12) }
@@ -85,11 +86,18 @@ func ingest(t *testing.T, st *PGStore, s *Sensor, eid, kind string, at time.Time
 	if rule, ok := Rules[kind]; ok {
 		r = &rule
 	}
-	res, err := st.IngestEvent(context.Background(), s, d, p, r)
+	res, err := st.IngestEvent(context.Background(), s, d, p, r, signedEnvelope(s, p))
 	if err != nil {
 		t.Fatalf("ingest %s: %v", eid, err)
 	}
 	return res
+}
+
+// signedEnvelope signs p as the sensor would.
+func signedEnvelope(s *Sensor, p *Payload) []byte {
+	body, _ := json.Marshal(p)
+	raw, _ := json.Marshal(Sign(body, s.Secret))
+	return raw
 }
 
 func TestPGStoreGunfireLifecycle(t *testing.T) {
@@ -176,7 +184,7 @@ func TestPGStoreSimultaneousDetectionsOpenOneIncident(t *testing.T) {
 			at, conf := now.Add(time.Duration(i)*100*time.Millisecond), 0.9
 			p := &Payload{V: 1, EID: "sim", SID: s.ID, Ten: s.Tenant, TS: at, Kind: rule.Kind, Conf: &conf}
 			d := Detection{SensorID: s.ID, EventID: "sim", Kind: rule.Kind, At: at, Lat: *s.Latitude, Lon: *s.Longitude, Conf: conf}
-			results[i], errs[i] = st.IngestEvent(context.Background(), s, d, p, &rule)
+			results[i], errs[i] = st.IngestEvent(context.Background(), s, d, p, &rule, signedEnvelope(s, p))
 		}(i, s)
 	}
 	wg.Wait()
@@ -227,14 +235,25 @@ func TestPGStoreThresholdRegistryAndStatus(t *testing.T) {
 		t.Fatalf("duplicate ID: %v", err)
 	}
 
+	proof, err := st.Prove(ctx, wl.ID, "w1")
+	if err != nil || !proof.Verified || proof.SecretVersion != 1 {
+		t.Fatalf("proof before rotation = %+v, %v", proof, err)
+	}
 	old := wl.Secret
 	secret, err := st.RotateSecret(ctx, wl.ID, uuid.Nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	fresh, _ := st.Sensor(ctx, wl.ID)
-	if hex.EncodeToString(fresh.Secret) != secret || hex.EncodeToString(old) == secret {
+	if hex.EncodeToString(fresh.Secret) != secret || hex.EncodeToString(old) == secret || fresh.SecretVersion != 2 {
 		t.Fatal("secret not rotated")
+	}
+	// Events signed with the old secret still prove after rotation.
+	if proof, err := st.Prove(ctx, wl.ID, "w1"); err != nil || !proof.Verified || proof.SecretVersion != 1 {
+		t.Fatalf("proof after rotation = %+v, %v", proof, err)
+	}
+	if _, _, err := st.Register(ctx, Registration{ID: uniq("it-gh"), Tenant: "gh", DeviceClass: "acoustic", Name: "Accra"}, uuid.Nil); err == nil {
+		t.Fatal("registered a sensor for another tenant")
 	}
 
 	t1 := time.Now().UTC()
@@ -292,11 +311,15 @@ func TestNATSStreamToIngestor(t *testing.T) {
 		opened = append(opened, a)
 		mu.Unlock()
 	})
-	cc, err := mq.ConsumeSensors(ctx, in.Handle)
+	ccs, err := mq.ConsumeSensors(ctx, mq.SensorConsumers(EventSubjects, RoutineSubjects), in.Handle)
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer cc.Stop()
+	defer func() {
+		for _, cc := range ccs {
+			cc.Stop()
+		}
+	}()
 
 	body, _ := json.Marshal(map[string]any{"v": 1, "eid": uniq("nats"), "sid": "nats-pb-001", "ten": "ng", "ts": time.Now().UTC(), "kind": "panic.button"})
 	good, _ := json.Marshal(Sign(body, testSecret))
@@ -340,4 +363,179 @@ func TestNATSStreamToIngestor(t *testing.T) {
 		time.Sleep(50 * time.Millisecond)
 	}
 	t.Fatal("messages left in the SENSORS stream: rejected or processed messages must be removed")
+}
+
+func TestPGStoreAttentionAndSharedCounts(t *testing.T) {
+	st := requireDB(t)
+	ctx := context.Background()
+	s := register(t, st, uniq("it-att"), "panic_button", 0.3, nil)
+	low := 9
+	if err := st.RecordTelemetry(ctx, s, &Payload{}, Telemetry{BatteryPct: &low}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.RecordStatus(ctx, s, "OFFLINE", time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	claim := func() map[string]bool {
+		got := map[string]bool{}
+		list, err := st.ClaimAttention(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, a := range list {
+			if a.SensorID == s.ID {
+				got[a.Reason] = true
+			}
+		}
+		return got
+	}
+	if got := claim(); !got["offline"] || !got["battery"] {
+		t.Fatalf("first claim = %v, want offline and battery", got)
+	}
+	if got := claim(); len(got) != 0 {
+		t.Fatalf("second claim = %v: each problem must be reported once", got)
+	}
+	// Back online with a charged battery, then offline again: reported again.
+	full := 95
+	_, _ = st.RecordStatus(ctx, s, "ONLINE", time.Now().Add(time.Second))
+	_ = st.RecordTelemetry(ctx, s, &Payload{}, Telemetry{BatteryPct: &full})
+	_, _ = st.RecordStatus(ctx, s, "OFFLINE", time.Now().Add(2*time.Second))
+	if got := claim(); !got["offline"] || got["battery"] {
+		t.Fatalf("after recovery = %v", got)
+	}
+
+	before, err := st.IngestSummary(ctx, time.Now().Add(-time.Hour))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := st.AddCounts(ctx, map[string]int64{"accepted": 5, "rejected:signature": 2, "opened": 1}); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.AddCounts(ctx, map[string]int64{"accepted": 3}); err != nil { // another replica
+		t.Fatal(err)
+	}
+	after, err := st.IngestSummary(ctx, time.Now().Add(-time.Hour))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if after.Accepted-before.Accepted != 8 || after.Rejected["signature"]-before.Rejected["signature"] != 2 || after.Opened-before.Opened != 1 {
+		t.Fatalf("summary before %+v after %+v", before, after)
+	}
+}
+
+// TestEventLatencyUnderTelemetryLoad floods the stream with telemetry and
+// checks that panic presses are still handled within the 2-second budget:
+// events have their own consumer and workers, so routine traffic cannot
+// queue in front of them. Needs both the database and NATS.
+func TestEventLatencyUnderTelemetryLoad(t *testing.T) {
+	st := requireDB(t)
+	url := os.Getenv("NSP_TEST_NATS_URL")
+	if url == "" {
+		t.Skip("NSP_TEST_NATS_URL not set")
+	}
+	os.Setenv("NATS_URL", url)
+	if err := mq.InitNATS(); err != nil {
+		t.Fatal(err)
+	}
+	defer mq.Close()
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	if err := mq.EnsureSensorStream(ctx, StreamSubjects); err != nil {
+		t.Fatal(err)
+	}
+	button := register(t, st, uniq("load-pb"), "panic_button", 1.0, nil)
+	chatty := register(t, st, uniq("load-tm"), "air_quality", 1.1, nil)
+
+	var mu sync.Mutex
+	done := map[string]time.Time{}
+	in := NewIngestor(st, nil)
+	handler := func(ctx context.Context, subject string, data []byte) error {
+		err := in.Handle(ctx, subject, data)
+		mu.Lock()
+		done[string(data)] = time.Now()
+		mu.Unlock()
+		return err
+	}
+	ccs, err := mq.ConsumeSensors(ctx, mq.SensorConsumers(EventSubjects, RoutineSubjects), handler)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		for _, cc := range ccs {
+			cc.Stop()
+		}
+	}()
+
+	msg := func(s *Sensor, kind string, n int) []byte {
+		body, _ := json.Marshal(map[string]any{"v": 1, "eid": fmt.Sprintf("%s-%d", kind, n), "sid": s.ID, "ten": "ng", "ts": time.Now().UTC(), "kind": kind})
+		raw, _ := json.Marshal(Sign(body, s.Secret))
+		return raw
+	}
+	const telemetry, presses = 3000, 20
+	sent := map[string]time.Time{}
+	var events [][]byte
+	for i := 0; i < telemetry; i++ {
+		raw := msg(chatty, "device.health", i)
+		sent[string(raw)] = time.Now()
+		if err := mq.NC.Publish(Subject("ng", chatty.ID, ChannelTelemetry), raw); err != nil {
+			t.Fatal(err)
+		}
+		if i%(telemetry/presses) == telemetry/presses/2 {
+			raw := msg(button, "panic.button", i)
+			sent[string(raw)] = time.Now()
+			events = append(events, raw)
+			if err := mq.NC.Publish(Subject("ng", button.ID, ChannelEvents), raw); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	_ = mq.NC.Flush()
+
+	deadline := time.Now().Add(60 * time.Second)
+	for time.Now().Before(deadline) {
+		mu.Lock()
+		n := len(done)
+		mu.Unlock()
+		if n >= len(sent) {
+			break
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	var eventLat, teleLat []time.Duration
+	for raw, at := range sent {
+		d, ok := done[raw]
+		if !ok {
+			continue
+		}
+		if containsBytes(events, raw) {
+			eventLat = append(eventLat, d.Sub(at))
+		} else {
+			teleLat = append(teleLat, d.Sub(at))
+		}
+	}
+	if len(eventLat) != len(events) {
+		t.Fatalf("handled %d of %d panic presses (and %d of %d telemetry)", len(eventLat), len(events), len(teleLat), telemetry)
+	}
+	p := func(l []time.Duration, q float64) time.Duration {
+		sort.Slice(l, func(i, j int) bool { return l[i] < l[j] })
+		return l[int(float64(len(l)-1)*q)]
+	}
+	t.Logf("panic presses: p50 %s, p95 %s, max %s", p(eventLat, .5), p(eventLat, .95), p(eventLat, 1))
+	if len(teleLat) > 0 {
+		t.Logf("telemetry (%d handled): p50 %s, p95 %s, max %s", len(teleLat), p(teleLat, .5), p(teleLat, .95), p(teleLat, 1))
+	}
+	if got := p(eventLat, .95); got > 2*time.Second {
+		t.Fatalf("panic presses p95 %s, budget 2 s", got)
+	}
+}
+
+func containsBytes(list [][]byte, b string) bool {
+	for _, x := range list {
+		if string(x) == b {
+			return true
+		}
+	}
+	return false
 }

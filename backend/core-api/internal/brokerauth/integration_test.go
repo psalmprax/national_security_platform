@@ -11,6 +11,8 @@ package brokerauth
 import (
 	"bufio"
 	"context"
+	"crypto/tls"
+	"crypto/x509"
 	"encoding/binary"
 	"encoding/hex"
 	"fmt"
@@ -84,10 +86,28 @@ func (m *mqttConn) read() (byte, []byte, error) {
 	return h, body, err
 }
 
+// dialBroker opens TCP, or TLS when NSP_TEST_MQTT_CA names the CA that
+// signed the broker's certificate (the production listener).
+func dialBroker() (net.Conn, error) {
+	addr := os.Getenv("NSP_TEST_MQTT_ADDR")
+	ca := os.Getenv("NSP_TEST_MQTT_CA")
+	if ca == "" {
+		return net.DialTimeout("tcp", addr, 5*time.Second)
+	}
+	pemBytes, err := os.ReadFile(ca)
+	if err != nil {
+		return nil, err
+	}
+	pool := x509.NewCertPool()
+	pool.AppendCertsFromPEM(pemBytes)
+	host := strings.Split(addr, ":")[0]
+	return tls.DialWithDialer(&net.Dialer{Timeout: 5 * time.Second}, "tcp", addr, &tls.Config{RootCAs: pool, ServerName: host, MinVersion: tls.VersionTLS12})
+}
+
 // mqttDial connects and returns the CONNACK return code (0 = accepted).
 func mqttDial(t *testing.T, clientID, user, pass string) (*mqttConn, byte, error) {
 	t.Helper()
-	c, err := net.DialTimeout("tcp", os.Getenv("NSP_TEST_MQTT_ADDR"), 5*time.Second)
+	c, err := dialBroker()
 	if err != nil {
 		t.Fatalf("dial MQTT: %v", err)
 	}
@@ -320,10 +340,43 @@ func TestBrokerGivesEachClientItsOwnTopics(t *testing.T) {
 		break
 	}
 
+	// A sensor may read the platform's time.
+	tm, rc, err := mqttDial(t, "it-time", "lagos-pb-001", SensorPassword(secretBytes(t), "ng", "lagos-pb-001", time.Now()))
+	if err != nil || rc != 0 {
+		t.Fatalf("sensor login for time: rc=%d err=%v", rc, err)
+	}
+	if q, err := tm.subscribe("nsp/v1/ng/time"); err != nil || q == 0x80 {
+		t.Fatalf("time subscription: qos=%#x err=%v", q, err)
+	}
+
+	// Withdrawing a sensor drops its open connection at once.
+	if sysURL := os.Getenv("NSP_TEST_SYS_URL"); sysURL != "" {
+		sys, err := nats.Connect(sysURL)
+		if err != nil {
+			t.Fatalf("system user: %v", err)
+		}
+		defer sys.Close()
+		if err := svc.ListenForKicks(core, sys); err != nil {
+			t.Fatal(err)
+		}
+		_ = core.Flush()
+		svc.Kick(core, SensorKey("lagos-pb-001"))
+		_ = tm.c.SetReadDeadline(time.Now().Add(5 * time.Second))
+		if _, _, err := tm.read(); err == nil {
+			t.Fatal("the withdrawn sensor's connection is still open")
+		} else if ne, ok := err.(net.Error); ok && ne.Timeout() {
+			t.Fatalf("the withdrawn sensor's connection is still open after 5 s (kicks %v)", svc.Stats())
+		}
+	}
+	tm.c.Close()
+
 	// The simulator (paho-mqtt) signs in and reports like a device.
 	if sim := os.Getenv("NSP_TEST_SIMULATOR"); sim != "" {
-		cmd := exec.Command("python3", sim, "--host", host, "--sensor", "it-sim-001", "--secret", hex.EncodeToString(simSecret),
-			"--lat", "6.6", "--lon", "3.35", "press")
+		args := []string{sim, "--host", host, "--sensor", "it-sim-001", "--secret", hex.EncodeToString(simSecret)}
+		if ca := os.Getenv("NSP_TEST_MQTT_CA"); ca != "" {
+			args = append(args, "--port", strings.Split(os.Getenv("NSP_TEST_MQTT_ADDR"), ":")[1], "--tls", "--ca", ca)
+		}
+		cmd := exec.Command("python3", append(args, "--lat", "6.6", "--lon", "3.35", "press")...)
 		out, err := cmd.CombinedOutput()
 		if err != nil {
 			t.Fatalf("simulator: %v\n%s", err, out)

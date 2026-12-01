@@ -1,0 +1,1 @@
+DELETE FROM agency_alert_types WHERE alert_type IN ('GUNFIRE', 'PANIC', 'OFFICER_DOWN', 'INTRUSION', 'SOS', 'DURESS', 'HAZMAT', 'EARTHQUAKE');

@@ -235,41 +235,82 @@ func EnsureSensorStream(ctx context.Context, subjects []string) error {
 	return nil
 }
 
+// SensorConsumer is one durable consumer of the SENSORS stream.
+type SensorConsumer struct {
+	Name    string
+	Filters []string
+	Workers int // messages handled at once
+}
+
+// SensorConsumers keeps events apart from telemetry and status, so a flood
+// of routine readings (or a slow database) never delays a panic press or a
+// gunshot. Events are handled in parallel: concurrent detections are made
+// consistent by the database transaction, not by ordering.
+func SensorConsumers(events, routine []string) []SensorConsumer {
+	return []SensorConsumer{
+		{Name: "SensorEvents", Filters: events, Workers: 16},
+		{Name: "SensorRoutine", Filters: routine, Workers: 4},
+	}
+}
+
 // ConsumeSensors processes the SENSORS stream with handler. Replicas share
-// one durable consumer, so each message is handled once. A message is
+// each durable consumer, so a message is handled once. A message is
 // acknowledged when handler returns nil, removed when it returns an error
 // wrapping ErrDiscard, and redelivered after SensorRetryDelay otherwise.
-func ConsumeSensors(ctx context.Context, handler func(ctx context.Context, subject string, data []byte) error) (jetstream.ConsumeContext, error) {
+func ConsumeSensors(ctx context.Context, consumers []SensorConsumer, handler func(ctx context.Context, subject string, data []byte) error) ([]jetstream.ConsumeContext, error) {
 	if JS == nil {
 		return nil, fmt.Errorf("jetstream not initialized")
 	}
-	consumer, err := JS.CreateOrUpdateConsumer(ctx, "SENSORS", jetstream.ConsumerConfig{
-		Durable:       "SensorIngest",
-		AckPolicy:     jetstream.AckExplicitPolicy,
-		AckWait:       30 * time.Second,
-		MaxDeliver:    20,
-		MaxAckPending: 1000,
-	})
-	if err != nil {
-		return nil, fmt.Errorf("sensor consumer: %w", err)
+	// The first version used one unfiltered consumer; a work-queue stream
+	// does not allow it beside filtered ones.
+	if err := JS.DeleteConsumer(ctx, "SENSORS", "SensorIngest"); err != nil && !errors.Is(err, jetstream.ErrConsumerNotFound) {
+		log.Printf("⚠️ Could not remove the old SensorIngest consumer: %v", err)
 	}
-	cc, err := consumer.Consume(func(msg jetstream.Msg) {
-		hctx, cancel := context.WithTimeout(ctx, 20*time.Second)
-		defer cancel()
-		switch sensorDisposition(handler(hctx, msg.Subject(), msg.Data())) {
-		case "ack":
-			_ = msg.Ack()
-		case "term":
-			_ = msg.Term()
-		default:
-			_ = msg.NakWithDelay(SensorRetryDelay)
+	var running []jetstream.ConsumeContext
+	for _, sc := range consumers {
+		consumer, err := JS.CreateOrUpdateConsumer(ctx, "SENSORS", jetstream.ConsumerConfig{
+			Durable:        sc.Name,
+			FilterSubjects: sc.Filters,
+			AckPolicy:      jetstream.AckExplicitPolicy,
+			AckWait:        30 * time.Second,
+			MaxDeliver:     20,
+			MaxAckPending:  sc.Workers * 50,
+		})
+		if err != nil {
+			stopAll(running)
+			return nil, fmt.Errorf("sensor consumer %s: %w", sc.Name, err)
 		}
-	})
-	if err != nil {
-		return nil, fmt.Errorf("consume sensors: %w", err)
+		slots := make(chan struct{}, sc.Workers)
+		cc, err := consumer.Consume(func(msg jetstream.Msg) {
+			slots <- struct{}{}
+			go func() {
+				defer func() { <-slots }()
+				hctx, cancel := context.WithTimeout(ctx, 20*time.Second)
+				defer cancel()
+				switch sensorDisposition(handler(hctx, msg.Subject(), msg.Data())) {
+				case "ack":
+					_ = msg.Ack()
+				case "term":
+					_ = msg.Term()
+				default:
+					_ = msg.NakWithDelay(SensorRetryDelay)
+				}
+			}()
+		})
+		if err != nil {
+			stopAll(running)
+			return nil, fmt.Errorf("consume sensors (%s): %w", sc.Name, err)
+		}
+		running = append(running, cc)
 	}
-	log.Println("📡 Sensor ingest consuming the SENSORS stream")
-	return cc, nil
+	log.Printf("📡 Sensor ingest consuming the SENSORS stream (%d consumers)", len(running))
+	return running, nil
+}
+
+func stopAll(ccs []jetstream.ConsumeContext) {
+	for _, cc := range ccs {
+		cc.Stop()
+	}
 }
 
 // Close closes the NATS connection

@@ -14,6 +14,14 @@ services:
       # Development key only; core-api refuses it when ENV=production.
       - NATS_CALLOUT_SEED=${NATS_CALLOUT_SEED:-SAAANITFRWLKVHQBYWTUB6H22ZSFMMVWAKLFTNA3UEBDTDDUIWWZV5VAV4}
       - NSP_TENANT=${NSP_TENANT:-ng}
+      - NATS_SYS_URL=nats://sys:${NATS_SYS_PASSWORD:-nats_sys_change_immediately}@nats:4222
+      # Where the app opens its live link. 10.0.2.2 is the host machine as
+      # seen from the Android emulator; plain 1883 is for development only.
+      - MQTT_PUBLIC_HOST=${MQTT_PUBLIC_HOST:-10.0.2.2}
+      - MQTT_PUBLIC_PORT=${MQTT_PUBLIC_PORT:-1883}
+      - MQTT_PUBLIC_TLS=${MQTT_PUBLIC_TLS:-false}
+      # Push notifications (optional): a Firebase service account JSON.
+      - FCM_SERVICE_ACCOUNT_FILE=${FCM_SERVICE_ACCOUNT_FILE:-}
       - INTELLIGENCE_SERVICE_URL=intelligence-service:50051
       - JWT_SECRET=${JWT_SECRET}
       - MASTER_ENCRYPTION_KEY=${MASTER_ENCRYPTION_KEY}
@@ -134,6 +142,7 @@ services:
     environment:
       - NATS_TOKEN=${NATS_TOKEN:-nats_token_change_immediately}
       - NATS_AUTH_PASSWORD=${NATS_AUTH_PASSWORD:-nats_auth_change_immediately}
+      - NATS_SYS_PASSWORD=${NATS_SYS_PASSWORD:-nats_sys_change_immediately}
       # Development key only; core-api refuses it when ENV=production.
       - NATS_CALLOUT_ISSUER=${NATS_CALLOUT_ISSUER:-ABNRODBD5AWQ542WVHZFTWFJMGOOZXCDHOK3R3FSMEEUUGDK2XF2GP36}
     ports:
@@ -143,6 +152,8 @@ services:
     volumes:
       - nats_data:/data
       - ./infra/nats/nats.conf:/etc/nats/nats.conf:ro
+      # Plain MQTT for local development; production mounts mqtt-tls.conf.
+      - ./infra/nats/mqtt-dev.conf:/etc/nats/mqtt.conf:ro
     networks:
       - national-security-net
 

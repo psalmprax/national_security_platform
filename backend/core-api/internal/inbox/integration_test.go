@@ -75,11 +75,16 @@ func TestInboxMessagesForMissionsAndReports(t *testing.T) {
 
 	var mu sync.Mutex
 	pushed := map[string]int{}
+	phones := map[uuid.UUID][]string{}
 	n := &Notifier{Pool: db.Pool, Tenant: "ng", Publish: func(subject string, data []byte) error {
 		mu.Lock()
 		pushed[subject]++
 		mu.Unlock()
 		return nil
+	}, Push: func(_ context.Context, user uuid.UUID, title, body string) {
+		mu.Lock()
+		phones[user] = append(phones[user], title)
+		mu.Unlock()
 	}}
 
 	robbery := alert("ROBBERY")
@@ -133,5 +138,51 @@ func TestInboxMessagesForMissionsAndReports(t *testing.T) {
 	unread, _ := n.List(ctx, reporter, 50, true)
 	if len(unread) != 2 {
 		t.Fatalf("unread = %d, want 2", len(unread))
+	}
+	// Phones are woken with a generic notice, never the incident itself.
+	if len(phones[reporter]) != 3 || phones[reporter][0] != "New message" {
+		t.Fatalf("push to reporter = %v", phones[reporter])
+	}
+
+	// A French-speaking officer gets their messages in French.
+	mustExec(t, `UPDATE users SET preferred_language = 'fr' WHERE id = $1`, officer)
+	n.MissionStatus(ctx, m1, commander, "COMPLETED")
+	officerMsgs, _ = n.List(ctx, officer, 1, false)
+	if !strings.Contains(officerMsgs[0].Body, "est maintenant COMPLETED") {
+		t.Fatalf("French message = %+v", officerMsgs[0])
+	}
+
+	// A critical gunfire incident reaches the police (agency type POLICE has
+	// GUNFIRE since migration 000040), but not routine incidents.
+	gunfire := uuid.New()
+	mustExec(t, `INSERT INTO alerts (id, user_id, status, priority_class, location, alert_type)
+		VALUES ($1, NULL, 'PENDING', 'CRITICAL', ST_SetSRID(ST_MakePoint(3.35, 6.6), 4326), 'GUNFIRE')`, gunfire)
+	routine := alert("ROBBERY")
+	mustExec(t, `UPDATE alerts SET priority_class = 'ROUTINE' WHERE id = $1`, routine)
+	var agencyType string
+	_ = db.Pool.QueryRow(ctx, `SELECT upper(type) FROM agencies WHERE id = $1`, agency).Scan(&agencyType)
+	n.NewIncident(ctx, gunfire)
+	n.NewIncident(ctx, routine)
+	latest, _ := n.List(ctx, commander, 1, false)
+	if agencyType == "POLICE" {
+		if latest[0].Kind != KindIncident || latest[0].Status != "CRITICAL" || *latest[0].AlertID != gunfire {
+			t.Fatalf("commander's latest message = %+v", latest[0])
+		}
+	}
+	for _, m := range latest {
+		if m.AlertID != nil && *m.AlertID == routine {
+			t.Fatal("a routine incident was pushed to agencies")
+		}
+	}
+
+	// Sensor problems go to sensor managers (system administrators).
+	mustExec(t, `INSERT INTO rbac_roles (name, description, is_system) VALUES ('SYSTEM_ADMIN', '', true) ON CONFLICT DO NOTHING`)
+	mustExec(t, `INSERT INTO rbac_role_permissions (role_name, permission) VALUES ('SYSTEM_ADMIN', 'sensors.manage') ON CONFLICT DO NOTHING`)
+	admin := newUser(t, "SYSTEM_ADMIN")
+	mustExec(t, `UPDATE users SET status = 'ACTIVE' WHERE id = $1`, admin)
+	n.SensorProblems(ctx, []SensorProblem{{SensorID: "kogi-wl-001", Name: "Niger at Lokoja", Reason: "battery", Battery: 12}})
+	adminMsgs, _ := n.List(ctx, admin, 5, false)
+	if len(adminMsgs) != 1 || adminMsgs[0].Body != "The battery of sensor Niger at Lokoja (kogi-wl-001) is at 12%." {
+		t.Fatalf("sensor manager inbox = %+v", adminMsgs)
 	}
 }

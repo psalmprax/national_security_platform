@@ -35,7 +35,7 @@ func TestSignMatchesCrossLanguageVector(t *testing.T) {
 	}
 	raw, _ := json.Marshal(env)
 	now := time.Date(2026, 12, 1, 9, 13, 0, 0, time.UTC)
-	p, err := Open(raw, Address{Tenant: "ng", SensorID: "lagos-pb-001", Channel: ChannelEvents}, vectorSecret(t), now, true)
+	p, err := Open(raw, Address{Tenant: "ng", SensorID: "lagos-pb-001", Channel: ChannelEvents}, vectorSecret(t), now, MaxEventAge)
 	if err != nil {
 		t.Fatalf("Open: %v", err)
 	}
@@ -105,7 +105,7 @@ func TestOpenRejects(t *testing.T) {
 		{"wrong secret", envelope(t, []byte("another-secret-another-secret-00"), basePayload(now)), secret, "signature"},
 		{"other sensor", envelope(t, secret, with("sid", "lagos-ac-015")), secret, "mismatch"},
 		{"other tenant", envelope(t, secret, with("ten", "gh")), secret, "mismatch"},
-		{"stale", envelope(t, secret, with("ts", now.Add(-6*time.Minute).Format(time.RFC3339))), secret, "stale"},
+		{"stale", envelope(t, secret, with("ts", now.Add(-25*time.Hour).Format(time.RFC3339))), secret, "stale"},
 		{"future", envelope(t, secret, with("ts", now.Add(6*time.Minute).Format(time.RFC3339))), secret, "stale"},
 		{"version", envelope(t, secret, with("v", 2)), secret, "payload"},
 		{"no eid", envelope(t, secret, with("eid", nil)), secret, "payload"},
@@ -116,7 +116,7 @@ func TestOpenRejects(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			_, err := Open(c.raw, addr, c.secret, now, true)
+			_, err := Open(c.raw, addr, c.secret, now, MaxEventAge)
 			if !errors.Is(err, ErrReject) {
 				t.Fatalf("err = %v, want rejection", err)
 			}
@@ -130,17 +130,22 @@ func TestOpenRejects(t *testing.T) {
 	}
 }
 
-func TestOpenStatusSkipsSkewCheck(t *testing.T) {
+func TestMessageAgeLimitsByChannel(t *testing.T) {
 	secret := []byte("0123456789abcdef0123456789abcdef")
 	now := time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC)
 	p := basePayload(now.Add(-3 * time.Hour)) // a last will signed at connect time
 	p["kind"] = "status.offline"
 	raw := envelope(t, secret, p)
 	addr := Address{Tenant: "ng", SensorID: "lagos-ac-014", Channel: ChannelStatus}
-	if _, err := Open(raw, addr, secret, now, false); err != nil {
-		t.Fatalf("status without skew check: %v", err)
+	if _, err := Open(raw, addr, secret, now, MaxAge(ChannelStatus)); err != nil {
+		t.Fatalf("status without age check: %v", err)
 	}
-	if _, err := Open(raw, addr, secret, now, true); RejectReason(err) != "stale" {
-		t.Fatalf("with skew check: %v", err)
+	if _, err := Open(raw, addr, secret, now, MaxAge(ChannelTelemetry)); RejectReason(err) != "stale" {
+		t.Fatalf("telemetry three hours old: %v", err)
+	}
+	// An event stored by a sensor without coverage and sent hours later is accepted.
+	p["kind"] = "panic.button"
+	if _, err := Open(envelope(t, secret, p), Address{Tenant: "ng", SensorID: "lagos-ac-014", Channel: ChannelEvents}, secret, now, MaxAge(ChannelEvents)); err != nil {
+		t.Fatalf("event three hours old: %v", err)
 	}
 }

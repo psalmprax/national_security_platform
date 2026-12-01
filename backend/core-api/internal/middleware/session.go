@@ -70,7 +70,14 @@ func currentSession(ctx context.Context, userID string) (SessionState, error) {
 // (other instances pick it up within SessionCacheTTL).
 func InvalidateSession(userID string) {
 	sessions.Delete(userID)
+	if OnSessionChanged != nil {
+		OnSessionChanged(userID)
+	}
 }
+
+// OnSessionChanged is called after a user's role, clearance or status
+// changed (set by main to drop a withdrawn user's broker connection).
+var OnSessionChanged func(userID string)
 
 // StillAuthorised re-checks a long-lived request (the live event stream)
 // against the user's current state. It returns the clearance to apply now,

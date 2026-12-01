@@ -40,7 +40,7 @@ jobs:
           JWT_SECRET: ci_test_secret
 
   sensor-integration:
-    name: Sensor ingest and broker logins against NATS (MQTT) and CockroachDB
+    name: Sensors, broker logins and inbox against NATS (MQTT over TLS) and CockroachDB, end to end
     runs-on: ubuntu-latest
     env:
       MASTER_ENCRYPTION_KEY: MTIzNDU2Nzg5MDEyMzQ1Njc4OTAxMjM0NTY3ODkwMTI=
@@ -48,7 +48,8 @@ jobs:
       NSP_TEST_DATABASE_URL: postgresql://root@localhost:26257/defaultdb?sslmode=disable
       NSP_TEST_NATS_URL: nats://core:ci_core_password@localhost:4222
       NSP_TEST_AUTH_URL: nats://auth:ci_auth_password@localhost:4222
-      NSP_TEST_MQTT_ADDR: localhost:1883
+      NSP_TEST_SYS_URL: nats://sys:ci_sys_password@localhost:4222
+      NSP_TEST_MQTT_ADDR: localhost:8883
     steps:
       - uses: actions/checkout@v4
 
@@ -66,23 +67,31 @@ jobs:
       - name: Install the simulator's dependencies
         run: pip install -q -r tools/sensor-sim/requirements.txt
 
-      - name: Create a callout key pair for this run
-        working-directory: backend/core-api
+      - name: Create a callout key pair and a TLS certificate for this run
         run: |
-          go run ./cmd/nats-callout-key > ../../callout.env
-          ISSUER=$(grep NATS_CALLOUT_ISSUER ../../callout.env | cut -d= -f2)
-          SEED=$(grep NATS_CALLOUT_SEED ../../callout.env | cut -d= -f2)
+          (cd backend/core-api && go run ./cmd/nats-callout-key) > callout.env
+          ISSUER=$(grep NATS_CALLOUT_ISSUER callout.env | cut -d= -f2)
+          SEED=$(grep NATS_CALLOUT_SEED callout.env | cut -d= -f2)
           echo "::add-mask::${SEED}"
           echo "NATS_CALLOUT_ISSUER=${ISSUER}" >> "$GITHUB_ENV"
           echo "NSP_TEST_CALLOUT_SEED=${SEED}" >> "$GITHUB_ENV"
-          rm ../../callout.env
+          rm callout.env
+          mkdir -p ci-tls && cd ci-tls
+          openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj "/CN=NSP CI CA" -keyout ca.key -out ca.crt 2>/dev/null
+          openssl req -newkey rsa:2048 -nodes -subj "/CN=localhost" -keyout tls.key -out tls.csr 2>/dev/null
+          printf "subjectAltName=DNS:localhost,IP:127.0.0.1\n" > san.ext
+          openssl x509 -req -in tls.csr -CA ca.crt -CAkey ca.key -CAcreateserial -days 1 -extfile san.ext -out tls.crt 2>/dev/null
+          chmod 644 tls.key
+          echo "NSP_TEST_MQTT_CA=$PWD/ca.crt" >> "$GITHUB_ENV"
 
-      - name: Start NATS with the platform config (JetStream, MQTT, auth callout)
+      - name: Start NATS with the production config (JetStream, MQTT over TLS, auth callout)
         run: |
-          docker run -d --name nats -p 4222:4222 -p 1883:1883 -p 8222:8222 \
-            -e NATS_TOKEN=ci_core_password -e NATS_AUTH_PASSWORD=ci_auth_password \
+          docker run -d --name nats -p 4222:4222 -p 8883:8883 -p 8222:8222 \
+            -e NATS_TOKEN=ci_core_password -e NATS_AUTH_PASSWORD=ci_auth_password -e NATS_SYS_PASSWORD=ci_sys_password \
             -e NATS_CALLOUT_ISSUER="${NATS_CALLOUT_ISSUER}" \
             -v "$PWD/infra/nats/nats.conf:/etc/nats/nats.conf:ro" \
+            -v "$PWD/infra/nats/mqtt-tls.conf:/etc/nats/mqtt.conf:ro" \
+            -v "$PWD/ci-tls:/etc/nats/tls:ro" \
             nats:2.11-alpine -c /etc/nats/nats.conf
 
       - name: Start CockroachDB
@@ -102,10 +111,29 @@ jobs:
           NSP_TEST_SIMULATOR: ${{ github.workspace }}/tools/sensor-sim/sensorsim.py
         run: |
           set -o pipefail
-          go test -p 1 -count=1 -v -run 'TestPGStore|TestNATSStream|TestBroker|TestInbox' ./internal/sensors ./internal/brokerauth ./internal/inbox 2>&1 | tee ../../go-it.log
+          go test -p 1 -count=1 -v -run 'TestPGStore|TestNATSStream|TestBroker|TestInbox|TestEventLatency' ./internal/sensors ./internal/brokerauth ./internal/inbox 2>&1 | tee ../../go-it.log
+
+      - name: Run core-api end to end with the simulator
+        if: ${{ !cancelled() }}
+        run: |
+          set -o pipefail
+          (cd backend/core-api && go build -o /tmp/core-api ./cmd/server)
+          export DATABASE_URL="$NSP_TEST_DATABASE_URL" NATS_URL="$NSP_TEST_NATS_URL" NATS_AUTH_URL="$NSP_TEST_AUTH_URL" \
+                 NATS_SYS_URL="$NSP_TEST_SYS_URL" NATS_CALLOUT_SEED="$NSP_TEST_CALLOUT_SEED" NSP_TENANT=ng \
+                 MQTT_PUBLIC_HOST=localhost MQTT_PUBLIC_PORT=8883 MQTT_PUBLIC_TLS=true PORT=8080 GRPC_PORT=50061
+          /tmp/core-api > core-api.log 2>&1 &
+          for i in $(seq 1 60); do curl -sf http://localhost:8080/health >/dev/null && break; sleep 1; done
+          USER_ID=$(python3 -c 'import uuid; print(uuid.uuid4())')
+          docker exec crdb ./cockroach sql --insecure -e "
+            INSERT INTO users (id, phone_number, full_name, role, clearance_level, status)
+            VALUES ('${USER_ID}', '+999000${RANDOM}', 'E2E administrator', 'SYSTEM_ADMIN', 'TOP_SECRET', 'ACTIVE');
+            INSERT INTO agency_personnel (user_id, agency_id, is_active)
+            SELECT '${USER_ID}', id, true FROM agencies WHERE upper(type) = 'POLICE' LIMIT 1;"
+          API=http://localhost:8080 E2E_USER_ID="${USER_ID}" MQTT_HOST=localhost MQTT_PORT=8883 MQTT_CA="$NSP_TEST_MQTT_CA" \
+            python tools/e2e/sensor_e2e.py 2>&1 | tee e2e.log
 
       - name: Simulator tests
-        if: always()
+        if: ${{ !cancelled() }}
         working-directory: tools/sensor-sim
         run: |
           set -o pipefail
@@ -114,7 +142,8 @@ jobs:
       - name: Report failures as annotations
         if: failure()
         run: |
-          grep -hE -- '--- (FAIL|SKIP)|_test\.go:[0-9]+:|FAILED|Error|assert|panic|no Go files|cannot find' go-it.log py-it.log 2>/dev/null \
+          grep -hE -- '--- (FAIL|SKIP)|_test\.go:[0-9]+:|FAILED|^FAIL |Error|assert|panic|no Go files|cannot find' go-it.log py-it.log e2e.log 2>/dev/null \
             | head -40 | while IFS= read -r l; do echo "::error::${l}"; done
-          docker logs nats 2>&1 | grep -iE 'error|warn|denied|violation|callout' | tail -12 \
+          grep -iE 'error|fatal|refused|⚠️' core-api.log 2>/dev/null | tail -15 | while IFS= read -r l; do echo "::warning::core-api ${l}"; done
+          docker logs nats 2>&1 | grep -iE 'error|warn|denied|violation|callout|tls' | tail -12 \
             | while IFS= read -r l; do echo "::warning::nats ${l}"; done

@@ -83,7 +83,7 @@ class Device:
         # Each sensor has its own broker login: its ID and a fresh password.
         self.client.username_pw_set(sensor_id, connect_password(secret, self.tenant, sensor_id))
         if args.tls:
-            self.client.tls_set()
+            self.client.tls_set(ca_certs=args.ca)
         # Last will: signed now with a timestamp just after "online", so the
         # platform orders it correctly when the broker publishes it later.
         will_ts = (datetime.now(timezone.utc) + timedelta(milliseconds=1)).strftime("%Y-%m-%dT%H:%M:%S.%f")[:-3] + "Z"
@@ -124,6 +124,7 @@ def main(argv=None) -> int:
     ap.add_argument("--host", default="localhost")
     ap.add_argument("--port", type=int, default=1883)
     ap.add_argument("--tls", action="store_true", help="connect with TLS (production port 8883)")
+    ap.add_argument("--ca", help="CA certificate to trust for --tls (default: the system's)")
     ap.add_argument("--tenant", default="ng")
     ap.add_argument("--sensor", required=True)
     ap.add_argument("--secret", required=True, help="the sensor's secret (hex), shown once at registration")

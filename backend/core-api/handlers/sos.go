@@ -30,6 +30,10 @@ type SOSResponse struct {
 }
 
 // CreateSOSAlert triggers a CRITICAL priority alert and broadcasts to nearby users
+// OnIncidentCreated is called after an incident is stored (set by main to
+// notify the responding agencies).
+var OnIncidentCreated func(alertID uuid.UUID)
+
 func (h *Handler) CreateSOSAlert(w http.ResponseWriter, r *http.Request) {
 	var req SOSRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
@@ -92,6 +96,13 @@ func (h *Handler) CreateSOSAlert(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		h.logger.Printf("Error broadcasting SOS: %v", err)
 		// Don't fail the request
+	}
+
+	// Tell the agencies that respond to SOS.
+	if OnIncidentCreated != nil {
+		if id, err := uuid.Parse(alertID); err == nil {
+			go OnIncidentCreated(id)
+		}
 	}
 
 	// Notify Emergency Contacts

@@ -38,8 +38,28 @@ const (
 // SubjectRoot is the NATS form of the MQTT topic root nsp/v1.
 const SubjectRoot = "nsp.v1"
 
-// MaxSkew is how far a message's timestamp may be from server time.
+// MaxSkew is how far ahead of server time a message may be, and how old a
+// telemetry message may be.
 const MaxSkew = 5 * time.Minute
+
+// MaxEventAge is how old an event may be when it arrives. Sensors without
+// coverage store events and send them later; replays are stopped by the
+// database key (sensor, eid), not by age, so a long window is safe as long
+// as stored events are kept longer than this (see migration 000039).
+const MaxEventAge = 24 * time.Hour
+
+// MaxAge returns how old a message on channel may be (0: no limit, for
+// status messages, which are ordered by timestamp instead).
+func MaxAge(channel string) time.Duration {
+	switch channel {
+	case ChannelEvents:
+		return MaxEventAge
+	case ChannelStatus:
+		return 0
+	default:
+		return MaxSkew
+	}
+}
 
 // MaxMessageBytes bounds a single envelope.
 const MaxMessageBytes = 16 * 1024
@@ -68,12 +88,16 @@ func Subject(tenant, sensorID, channel string) string {
 	return fmt.Sprintf("%s.%s.sensors.%s.%s", SubjectRoot, tenant, sensorID, channel)
 }
 
-// StreamSubjects are the subjects the SENSORS stream captures.
-var StreamSubjects = []string{
-	SubjectRoot + ".*.sensors.*." + ChannelEvents,
-	SubjectRoot + ".*.sensors.*." + ChannelTelemetry,
-	SubjectRoot + ".*.sensors.*." + ChannelStatus,
-}
+// EventSubjects and RoutineSubjects split the SENSORS stream between its
+// two consumers; StreamSubjects is all of them.
+var (
+	EventSubjects   = []string{SubjectRoot + ".*.sensors.*." + ChannelEvents}
+	RoutineSubjects = []string{
+		SubjectRoot + ".*.sensors.*." + ChannelTelemetry,
+		SubjectRoot + ".*.sensors.*." + ChannelStatus,
+	}
+	StreamSubjects = append(append([]string{}, EventSubjects...), RoutineSubjects...)
+)
 
 // ParseSubject splits nsp.v1.{tenant}.sensors.{sensorId}.{channel}.
 func ParseSubject(subject string) (Address, error) {
@@ -162,11 +186,12 @@ func RejectReason(err error) string {
 	return ""
 }
 
-// Open verifies an envelope from addr and returns its payload. checkSkew is
-// false only for status messages: a last-will "offline" is signed when the
-// device connects and published by the broker later, so status messages are
-// ordered by timestamp instead (see Store.RecordStatus).
-func Open(raw []byte, addr Address, secret []byte, now time.Time, checkSkew bool) (*Payload, error) {
+// Open verifies an envelope from addr and returns its payload. maxAge is
+// how old the payload may be (0: any age). Status messages have no limit: a
+// last-will "offline" is signed when the device connects and published by
+// the broker later, so status messages are ordered by timestamp instead (see
+// Store.RecordStatus). Nothing may be more than MaxSkew in the future.
+func Open(raw []byte, addr Address, secret []byte, now time.Time, maxAge time.Duration) (*Payload, error) {
 	if len(raw) > MaxMessageBytes {
 		return nil, reject("too_large", "%d bytes", len(raw))
 	}
@@ -205,9 +230,13 @@ func Open(raw []byte, addr Address, secret []byte, now time.Time, checkSkew bool
 	if p.TS.IsZero() {
 		return nil, reject("payload", "ts is required")
 	}
-	if checkSkew {
-		if d := now.Sub(p.TS); d > MaxSkew || d < -MaxSkew {
-			return nil, reject("stale", "ts %s is %s from server time", p.TS.Format(time.RFC3339), d.Round(time.Second))
+	if maxAge > 0 {
+		d := now.Sub(p.TS)
+		if d < -MaxSkew {
+			return nil, reject("stale", "ts %s is %s ahead of server time", p.TS.Format(time.RFC3339), (-d).Round(time.Second))
+		}
+		if d > maxAge {
+			return nil, reject("stale", "ts %s is %s old (limit %s)", p.TS.Format(time.RFC3339), d.Round(time.Second), maxAge)
 		}
 	}
 	if !kindRe.MatchString(p.Kind) {

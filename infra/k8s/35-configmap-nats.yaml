@@ -1,4 +1,4 @@
-# Generated from infra/nats/nats.conf; keep the two in step.
+# Generated from infra/nats/nats.conf and infra/nats/mqtt-tls.conf; keep them in step.
 apiVersion: v1
 kind: ConfigMap
 metadata:
@@ -12,6 +12,8 @@ data:
     # Environment:
     #   NATS_TOKEN            password of the "core" user (platform services)
     #   NATS_AUTH_PASSWORD    password of the "auth" user (core-api's login service)
+    #   NATS_SYS_PASSWORD     password of the "sys" user (core-api drops clients
+    #                         whose access was withdrawn)
     #   NATS_CALLOUT_ISSUER   public key that signs broker logins
     #                         (go run ./cmd/nats-callout-key in backend/core-api)
     #
@@ -31,16 +33,10 @@ data:
       store_dir: /data
     }
 
-    mqtt {
-      # 1883 without TLS is for local development. In production, mount a
-      # certificate and switch to 8883 with TLS:
-      #   port: 8883
-      #   tls { cert_file: "/etc/nats/tls/server.crt", key_file: "/etc/nats/tls/server.key" }
-      port: 1883
-      # A client that stops acknowledging QoS 1 messages gets them again after this.
-      ack_wait: "30s"
-      max_ack_pending: 100
-    }
+    # MQTT listener: mqtt.conf next to this file. Deployments mount one of
+    #   mqtt-tls.conf  production: TLS on 8883 (certificate in /etc/nats/tls)
+    #   mqtt-dev.conf  local development only: plain 1883
+    include ./mqtt.conf
 
     accounts {
       # Platform services, sensors and app users. Logins from the callout are
@@ -53,7 +49,10 @@ data:
       AUTH {
         users: [ { user: auth, password: $NATS_AUTH_PASSWORD } ]
       }
-      SYS {}
+      # Lets core-api drop a client whose access was withdrawn.
+      SYS {
+        users: [ { user: sys, password: $NATS_SYS_PASSWORD } ]
+      }
     }
     system_account: SYS
 
@@ -62,6 +61,20 @@ data:
       auth_callout {
         issuer: $NATS_CALLOUT_ISSUER
         account: AUTH
-        auth_users: [ core, auth ]
+        auth_users: [ core, auth, sys ]
       }
+    }
+  mqtt.conf: |
+    # Production MQTT: TLS only, on 8883. Mount the certificate and key at
+    # /etc/nats/tls (Kubernetes: secret nats-mqtt-tls; see infra/k8s).
+    mqtt {
+      port: 8883
+      tls {
+        cert_file: "/etc/nats/tls/tls.crt"
+        key_file: "/etc/nats/tls/tls.key"
+        timeout: 5
+      }
+      # A client that stops acknowledging QoS 1 messages gets them again after this.
+      ack_wait: "30s"
+      max_ack_pending: 100
     }

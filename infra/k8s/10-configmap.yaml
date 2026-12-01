@@ -8,3 +8,10 @@ data:
   GRPC_PORT: "50051"
   ENV: "production"
   VAULT_ADDR: "http://vault:8200"
+  NSP_TENANT: "ng"
+  # The app's live link: the public name of the MQTT load balancer (TLS).
+  MQTT_PUBLIC_HOST: "mqtt.example.gov"
+  MQTT_PUBLIC_PORT: "8883"
+  MQTT_PUBLIC_TLS: "true"
+  # Push notifications: mount a Firebase service account JSON here (optional).
+  FCM_SERVICE_ACCOUNT_FILE: "/etc/nsp/fcm/service-account.json"

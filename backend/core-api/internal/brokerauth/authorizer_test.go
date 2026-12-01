@@ -76,7 +76,7 @@ func TestSensorLoginGrantsOnlyItsOwnTopics(t *testing.T) {
 		t.Fatal(err)
 	}
 	wantPub := []string{"nsp.v1.ng.sensors.lagos-pb-001.events", "nsp.v1.ng.sensors.lagos-pb-001.telemetry", "nsp.v1.ng.sensors.lagos-pb-001.status"}
-	if strings.Join(g.Pub, ",") != strings.Join(wantPub, ",") || len(g.Sub) != 1 || g.Sub[0] != "nsp.v1.ng.sensors.lagos-pb-001.config" {
+	if strings.Join(g.Pub, ",") != strings.Join(wantPub, ",") || strings.Join(g.Sub, ",") != "nsp.v1.ng.sensors.lagos-pb-001.config,nsp.v1.ng.time" {
 		t.Fatalf("grant = %+v", g)
 	}
 	if !g.Expires.Equal(now0.Add(SensorSessionTTL)) {

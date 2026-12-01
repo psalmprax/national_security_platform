@@ -33,6 +33,11 @@ spec:
             secretKeyRef:
               name: core-api-secrets
               key: NATS_AUTH_PASSWORD
+        - name: NATS_SYS_PASSWORD
+          valueFrom:
+            secretKeyRef:
+              name: core-api-secrets
+              key: NATS_SYS_PASSWORD
         - name: NATS_CALLOUT_ISSUER
           valueFrom:
             secretKeyRef:
@@ -43,13 +48,16 @@ spec:
           name: client
         - containerPort: 8222
           name: monitoring
-        - containerPort: 1883
-          name: mqtt
+        - containerPort: 8883
+          name: mqtt-tls
         volumeMounts:
         - name: nats-data
           mountPath: /data
         - name: nats-config
           mountPath: /etc/nats
+          readOnly: true
+        - name: mqtt-tls
+          mountPath: /etc/nats/tls
           readOnly: true
         livenessProbe:
           httpGet:
@@ -68,6 +76,11 @@ spec:
       - name: nats-config
         configMap:
           name: nats-config
+      # Certificate for MQTT over TLS (tls.crt, tls.key), e.g. issued by
+      # cert-manager: see 38-certificate-mqtt.yaml.
+      - name: mqtt-tls
+        secret:
+          secretName: nats-mqtt-tls
   volumeClaimTemplates:
   - metadata:
       name: nats-data
@@ -92,6 +105,19 @@ spec:
   - name: monitoring
     port: 8222
     targetPort: 8222
-  - name: mqtt
-    port: 1883
-    targetPort: 1883
+---
+# MQTT for sensors and phones outside the cluster: TLS only. Restrict the
+# source ranges to the networks your devices use where you can.
+apiVersion: v1
+kind: Service
+metadata:
+  name: nats-mqtt
+  namespace: national-security
+spec:
+  type: LoadBalancer
+  selector:
+    app: nats
+  ports:
+  - name: mqtt-tls
+    port: 8883
+    targetPort: 8883

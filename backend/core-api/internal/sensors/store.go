@@ -3,6 +3,7 @@ package sensors
 import (
 	"context"
 	"crypto/rand"
+	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -24,17 +25,20 @@ import (
 // PGStore keeps sensors and their events in CockroachDB.
 type PGStore struct {
 	Pool *pgxpool.Pool
+	// Tenant is the deployment's own tenant code (NSP_TENANT). Sensors can
+	// only be registered for it.
+	Tenant string
 }
 
 const sensorColumns = `id, tenant, device_class, name, latitude, longitude, status, threshold, armed,
-	connection, last_seen_at, battery_pct, signal_dbm, firmware, created_at, updated_at`
+	connection, last_seen_at, battery_pct, signal_dbm, firmware, created_at, updated_at, secret_version`
 
 type rowScanner interface{ Scan(dest ...any) error }
 
 func scanSensor(row rowScanner, secretEnc *string) (*Sensor, error) {
 	s := &Sensor{}
 	dest := []any{&s.ID, &s.Tenant, &s.DeviceClass, &s.Name, &s.Latitude, &s.Longitude, &s.Status, &s.Threshold, &s.Armed,
-		&s.Connection, &s.LastSeenAt, &s.BatteryPct, &s.SignalDBM, &s.Firmware, &s.CreatedAt, &s.UpdatedAt}
+		&s.Connection, &s.LastSeenAt, &s.BatteryPct, &s.SignalDBM, &s.Firmware, &s.CreatedAt, &s.UpdatedAt, &s.SecretVersion}
 	if secretEnc != nil {
 		dest = append(dest, secretEnc)
 	}
@@ -85,7 +89,7 @@ func (st *PGStore) retryTx(ctx context.Context, fn func(tx pgx.Tx) error) error 
 }
 
 // IngestEvent implements Store.
-func (st *PGStore) IngestEvent(ctx context.Context, s *Sensor, d Detection, p *Payload, r *Rule) (*EventResult, error) {
+func (st *PGStore) IngestEvent(ctx context.Context, s *Sensor, d Detection, p *Payload, r *Rule, raw []byte) (*EventResult, error) {
 	var res *EventResult
 	err := st.retryTx(ctx, func(tx pgx.Tx) error {
 		res = &EventResult{Decision: Decision{Action: ActionStore, Reason: "no rule for this kind"}}
@@ -94,10 +98,10 @@ func (st *PGStore) IngestEvent(ctx context.Context, s *Sensor, d Detection, p *P
 			data = p.Data
 		}
 		tag, err := tx.Exec(ctx, `
-			INSERT INTO sensor_events (sensor_id, event_id, tenant, kind, observed_at, confidence, latitude, longitude, value, unit, seq, data)
-			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
+			INSERT INTO sensor_events (sensor_id, event_id, tenant, kind, observed_at, confidence, latitude, longitude, value, unit, seq, data, envelope, secret_version)
+			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
 			ON CONFLICT (sensor_id, event_id) DO NOTHING`,
-			s.ID, p.EID, s.Tenant, p.Kind, p.TS, d.Conf, d.Lat, d.Lon, p.Val, p.Unit, p.Seq, data)
+			s.ID, p.EID, s.Tenant, p.Kind, p.TS, d.Conf, d.Lat, d.Lon, p.Val, p.Unit, p.Seq, data, string(raw), s.SecretVersion)
 		if err != nil {
 			return fmt.Errorf("insert event: %w", err)
 		}
@@ -111,7 +115,7 @@ func (st *PGStore) IngestEvent(ctx context.Context, s *Sensor, d Detection, p *P
 			return fmt.Errorf("read sensor state: %w", err)
 		}
 		armed := NextArmed(state.Armed, state.Threshold, d.Value)
-		if _, err := tx.Exec(ctx, `UPDATE sensors SET armed = $2, last_seen_at = greatest(COALESCE(last_seen_at, $3), $3), updated_at = now() WHERE id = $1`, s.ID, armed, time.Now()); err != nil {
+		if _, err := tx.Exec(ctx, `UPDATE sensors SET armed = $2, last_seen_at = greatest(COALESCE(last_seen_at, $3), $3), offline_notified_at = NULL, updated_at = now() WHERE id = $1`, s.ID, armed, time.Now()); err != nil {
 			return fmt.Errorf("update sensor: %w", err)
 		}
 		if r == nil {
@@ -131,7 +135,7 @@ func (st *PGStore) IngestEvent(ctx context.Context, s *Sensor, d Detection, p *P
 		case ActionOpen:
 			sCopy := *s
 			sCopy.Threshold = state.Threshold
-			alert, err := openIncident(ctx, tx, r, &sCopy, d, dec.Members)
+			alert, err := openIncident(ctx, tx, r, &sCopy, d, dec.Members, raw)
 			if err != nil {
 				return err
 			}
@@ -173,8 +177,8 @@ func recentDetections(ctx context.Context, tx pgx.Tx, tenant string, r Rule, d D
 	return out, rows.Err()
 }
 
-func openIncident(ctx context.Context, tx pgx.Tx, r *Rule, s *Sensor, d Detection, members []Detection) (*models.Alert, error) {
-	enc, err := security.Encrypt(IncidentText(r, s, d, members))
+func openIncident(ctx context.Context, tx pgx.Tx, r *Rule, s *Sensor, d Detection, members []Detection, raw []byte) (*models.Alert, error) {
+	enc, err := security.Encrypt(IncidentText(r, s, d, members, time.Since(d.At)))
 	if err != nil {
 		return nil, fmt.Errorf("encrypt incident text: %w", err)
 	}
@@ -220,6 +224,9 @@ func openIncident(ctx context.Context, tx pgx.Tx, r *Rule, s *Sensor, d Detectio
 		Changes: map[string]any{
 			"rule": r.Kind, "alert_type": r.AlertType, "priority": r.Priority,
 			"sensors": sensorIDs, "event_id": d.EventID, "tenant": s.Tenant,
+			// Hash of the signed message as received: ties this record to
+			// the stored envelope, which the proof endpoint re-verifies.
+			"envelope_sha256": fmt.Sprintf("%x", sha256.Sum256(raw)), "secret_version": s.SecretVersion,
 		},
 		Classification: "RESTRICTED",
 	})
@@ -237,6 +244,8 @@ func (st *PGStore) RecordTelemetry(ctx context.Context, s *Sensor, p *Payload, t
 			battery_pct = COALESCE($3, battery_pct),
 			signal_dbm = COALESCE($4, signal_dbm),
 			firmware = COALESCE($5, firmware),
+			offline_notified_at = NULL,
+			battery_notified_at = CASE WHEN COALESCE($3, battery_pct, 100) >= 30 THEN NULL ELSE battery_notified_at END,
 			updated_at = now()
 		WHERE id = $1`, s.ID, time.Now(), clampPct(t.BatteryPct), t.SignalDBM, t.Firmware)
 	return err
@@ -259,12 +268,12 @@ func clampPct(p *int) *int {
 // RecordStatus implements Store. Only a status newer than the last one is
 // applied, so a replayed old "online" cannot hide a sensor that went offline.
 func (st *PGStore) RecordStatus(ctx context.Context, s *Sensor, connection string, at time.Time) (bool, error) {
-	seen := "last_seen_at"
+	seen, notified := "last_seen_at", "offline_notified_at"
 	if connection == "ONLINE" {
-		seen = "greatest(COALESCE(last_seen_at, now()), now())"
+		seen, notified = "greatest(COALESCE(last_seen_at, now()), now())", "NULL"
 	}
 	tag, err := st.Pool.Exec(ctx, `
-		UPDATE sensors SET connection = $2, status_at = $3, last_seen_at = `+seen+`, updated_at = now()
+		UPDATE sensors SET connection = $2, status_at = $3, last_seen_at = `+seen+`, offline_notified_at = `+notified+`, updated_at = now()
 		WHERE id = $1 AND (status_at IS NULL OR status_at < $3)`, s.ID, connection, at)
 	if err != nil {
 		return false, err
@@ -346,6 +355,12 @@ func validPosition(lat, lon *float64) error {
 
 // Register stores a new sensor and returns it with its secret (shown once).
 func (st *PGStore) Register(ctx context.Context, reg Registration, actor uuid.UUID) (*Sensor, string, error) {
+	if reg.Tenant == "" {
+		reg.Tenant = st.Tenant
+	}
+	if st.Tenant != "" && reg.Tenant != st.Tenant {
+		return nil, "", invalid(fmt.Sprintf("this deployment serves tenant %q; register %q sensors in that tenant's deployment", st.Tenant, reg.Tenant))
+	}
 	if err := reg.Validate(); err != nil {
 		return nil, "", err
 	}
@@ -450,12 +465,19 @@ func (st *PGStore) RotateSecret(ctx context.Context, id string, actor uuid.UUID)
 		return "", err
 	}
 	err = st.retryTx(ctx, func(tx pgx.Tx) error {
-		tag, err := tx.Exec(ctx, `UPDATE sensors SET secret_enc = $2, updated_at = now() WHERE id = $1`, id, enc)
+		// Keep the old secret (still encrypted) so events it signed can be
+		// re-verified later; it no longer works for new messages.
+		tag, err := tx.Exec(ctx, `
+			INSERT INTO sensor_secret_history (sensor_id, version, secret_enc, created_at, retired_at)
+			SELECT id, secret_version, secret_enc, updated_at, now() FROM sensors WHERE id = $1`, id)
 		if err != nil {
 			return err
 		}
 		if tag.RowsAffected() == 0 {
 			return ErrUnknownSensor
+		}
+		if _, err := tx.Exec(ctx, `UPDATE sensors SET secret_enc = $2, secret_version = secret_version + 1, updated_at = now() WHERE id = $1`, id, enc); err != nil {
+			return err
 		}
 		return db.InsertAudit(ctx, tx, db.AuditRecord{
 			ActorID: actor, EntityID: EntityID(id), Action: "ROTATE_SENSOR_SECRET",
@@ -530,4 +552,178 @@ func nullUUID(id uuid.UUID) any {
 		return nil
 	}
 	return id
+}
+
+// Proof is a stored event's signed message and whether it still verifies
+// under the secret the sensor held when it sent it.
+type Proof struct {
+	SensorID       string `json:"sensor_id"`
+	EventID        string `json:"event_id"`
+	Envelope       string `json:"envelope"`
+	EnvelopeSHA256 string `json:"envelope_sha256"`
+	SecretVersion  int    `json:"secret_version"`
+	Verified       bool   `json:"verified"`
+	Detail         string `json:"detail"`
+}
+
+// ErrNoEnvelope is returned for events stored before envelopes were kept.
+var ErrNoEnvelope = errors.New("this event was stored without its signed message")
+
+// Prove re-verifies a stored event's signature.
+func (st *PGStore) Prove(ctx context.Context, sensorID, eventID string) (*Proof, error) {
+	var env *string
+	var version *int
+	var tenant string
+	err := st.Pool.QueryRow(ctx, `SELECT envelope, secret_version, tenant FROM sensor_events WHERE sensor_id = $1 AND event_id = $2`, sensorID, eventID).Scan(&env, &version, &tenant)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, ErrUnknownSensor
+	}
+	if err != nil {
+		return nil, err
+	}
+	if env == nil || version == nil {
+		return nil, ErrNoEnvelope
+	}
+	p := &Proof{SensorID: sensorID, EventID: eventID, Envelope: *env, SecretVersion: *version,
+		EnvelopeSHA256: fmt.Sprintf("%x", sha256.Sum256([]byte(*env)))}
+	var enc string
+	err = st.Pool.QueryRow(ctx, `
+		SELECT secret_enc FROM sensors WHERE id = $1 AND secret_version = $2
+		UNION ALL
+		SELECT secret_enc FROM sensor_secret_history WHERE sensor_id = $1 AND version = $2
+		LIMIT 1`, sensorID, *version).Scan(&enc)
+	if err != nil {
+		p.Detail = "the secret that signed this event is no longer held"
+		return p, nil
+	}
+	hexSecret, err := security.Decrypt(enc)
+	if err != nil {
+		return nil, err
+	}
+	secret, err := hex.DecodeString(hexSecret)
+	if err != nil {
+		return nil, err
+	}
+	payload, err := Open([]byte(*env), Address{Tenant: tenant, SensorID: sensorID, Channel: ChannelEvents}, secret, time.Now(), 0)
+	switch {
+	case err != nil:
+		p.Detail = err.Error()
+	case payload.EID != eventID:
+		p.Detail = "the signed message names another event"
+	default:
+		p.Verified = true
+		p.Detail = fmt.Sprintf("signed by sensor %s with secret version %d", sensorID, *version)
+	}
+	return p, nil
+}
+
+// AddCounts adds one replica's ingest counts to the shared hourly totals.
+func (st *PGStore) AddCounts(ctx context.Context, counts map[string]int64) error {
+	bucket := time.Now().UTC().Truncate(time.Hour)
+	for k, n := range counts {
+		if _, err := st.Pool.Exec(ctx, `
+			INSERT INTO sensor_ingest_counts (bucket, key, n) VALUES ($1, $2, $3)
+			ON CONFLICT (bucket, key) DO UPDATE SET n = sensor_ingest_counts.n + excluded.n`, bucket, k, n); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// Summary is the last 24 hours across all replicas.
+type Summary struct {
+	Since      time.Time        `json:"since"`
+	Accepted   int64            `json:"accepted"`
+	Rejected   map[string]int64 `json:"rejected"`
+	Retried    int64            `json:"retried"`
+	Opened     int64            `json:"incidents_opened"`
+	Attached   int64            `json:"detections_attached"`
+	Detections int64            `json:"detections"`
+}
+
+// IngestSummary totals the shared counts since since.
+func (st *PGStore) IngestSummary(ctx context.Context, since time.Time) (*Summary, error) {
+	sum := &Summary{Since: since, Rejected: map[string]int64{}}
+	rows, err := st.Pool.Query(ctx, `SELECT key, sum(n)::INT8 FROM sensor_ingest_counts WHERE bucket >= $1 GROUP BY key`, since.Truncate(time.Hour))
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var k string
+		var n int64
+		if err := rows.Scan(&k, &n); err != nil {
+			return nil, err
+		}
+		switch {
+		case k == "accepted":
+			sum.Accepted = n
+		case k == "retry":
+			sum.Retried = n
+		case k == "opened":
+			sum.Opened = n
+		case k == "attached":
+			sum.Attached = n
+		case strings.HasPrefix(k, "rejected:"):
+			sum.Rejected[strings.TrimPrefix(k, "rejected:")] = n
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	err = st.Pool.QueryRow(ctx, `SELECT count(*) FROM sensor_events WHERE received_at >= $1`, since).Scan(&sum.Detections)
+	return sum, err
+}
+
+// Attention is a sensor someone should look at, reported once until it
+// recovers.
+type Attention struct {
+	SensorID string
+	Name     string
+	Reason   string // offline, silent, battery
+	Battery  *int
+}
+
+// SilentAfter is how long an online sensor may send nothing before it counts
+// as silent (the dashboard uses the same rule).
+const SilentAfter = 30 * time.Minute
+
+// ClaimAttention marks and returns sensors that went offline or silent, or
+// whose battery fell below 20%, since they were last reported. Each is
+// returned to one caller only, however many replicas ask.
+func (st *PGStore) ClaimAttention(ctx context.Context) ([]Attention, error) {
+	var out []Attention
+	rows, err := st.Pool.Query(ctx, `
+		UPDATE sensors SET offline_notified_at = now()
+		WHERE status = 'ACTIVE' AND offline_notified_at IS NULL AND last_seen_at IS NOT NULL
+		  AND (connection = 'OFFLINE' OR last_seen_at < $1)
+		RETURNING id, name, CASE WHEN connection = 'OFFLINE' THEN 'offline' ELSE 'silent' END, battery_pct`, time.Now().Add(-SilentAfter))
+	if err != nil {
+		return nil, err
+	}
+	for rows.Next() {
+		var a Attention
+		if err := rows.Scan(&a.SensorID, &a.Name, &a.Reason, &a.Battery); err != nil {
+			rows.Close()
+			return nil, err
+		}
+		out = append(out, a)
+	}
+	rows.Close()
+	rows, err = st.Pool.Query(ctx, `
+		UPDATE sensors SET battery_notified_at = now()
+		WHERE status = 'ACTIVE' AND battery_notified_at IS NULL AND battery_pct < 20
+		RETURNING id, name, 'battery', battery_pct`)
+	if err != nil {
+		return out, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var a Attention
+		if err := rows.Scan(&a.SensorID, &a.Name, &a.Reason, &a.Battery); err != nil {
+			return out, err
+		}
+		out = append(out, a)
+	}
+	return out, rows.Err()
 }

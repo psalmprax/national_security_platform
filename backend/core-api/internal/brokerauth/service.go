@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log"
 	"os"
+	"strings"
 	"sync/atomic"
 	"time"
 
@@ -33,6 +34,7 @@ type Service struct {
 
 	allowed atomic.Int64
 	denied  atomic.Int64
+	live    sessions
 }
 
 // Stats counts decisions since start.
@@ -51,11 +53,22 @@ func (s *Service) Handle(ctx context.Context, data []byte) ([]byte, error) {
 	ctx, cancel := context.WithTimeout(ctx, 1500*time.Millisecond)
 	defer cancel()
 	grant, denial := s.Authz.Authorize(ctx, &req.Nats)
+	kind := "sensor"
+	if strings.HasPrefix(req.Nats.Connect.Username, UserPrefix) {
+		kind = "user"
+	}
 	if denial != nil {
 		s.denied.Add(1)
+		loginsTotal.WithLabelValues(kind, "denied").Inc()
 		log.Printf("🔒 Broker login refused (%s from %s): %v", req.Nats.Connect.Username, req.Nats.Client.Host, denial)
 	} else {
 		s.allowed.Add(1)
+		loginsTotal.WithLabelValues(kind, "allowed").Inc()
+		key := SensorKey(req.Nats.Connect.Username)
+		if kind == "user" {
+			key = UserKey(strings.TrimPrefix(req.Nats.Connect.Username, UserPrefix))
+		}
+		s.live.add(key, req.Nats.Server.ID, req.Nats.Client.ID, grant.Expires)
 	}
 	resp, err := SignedResponse(req, grant, denial, s.Account, s.Key, s.Authz.Now())
 	if err != nil {
@@ -131,7 +144,7 @@ func SessionUser(ctx context.Context, token string) (uuid.UUID, time.Time, error
 
 // StartFromEnv connects as the callout user and starts answering. It
 // returns the service, or nil when the callout is not configured.
-func StartFromEnv(ctx context.Context, lookup func(context.Context, string) (*sensors.Sensor, error)) (*Service, error) {
+func StartFromEnv(ctx context.Context, core *nats.Conn, lookup func(context.Context, string) (*sensors.Sensor, error)) (*Service, error) {
 	cfg, ok := ConfigFromEnv()
 	if !ok {
 		return nil, nil
@@ -159,6 +172,20 @@ func StartFromEnv(ctx context.Context, lookup func(context.Context, string) (*se
 	if err := svc.Start(ctx, nc); err != nil {
 		nc.Close()
 		return nil, err
+	}
+	// Dropping clients needs the system account (NATS_SYS_URL); without it,
+	// a withdrawn client keeps its connection until its login expires.
+	if core != nil {
+		var sys *nats.Conn
+		if u := os.Getenv("NATS_SYS_URL"); u != "" {
+			if sys, err = nats.Connect(u, nats.Name("core-api broker kicks"), nats.MaxReconnects(-1)); err != nil {
+				log.Printf("⚠️ NATS_SYS_URL: %v (withdrawn clients stay connected until their login expires)", err)
+				sys = nil
+			}
+		}
+		if err := svc.ListenForKicks(core, sys); err != nil {
+			log.Printf("⚠️ Broker kicks not available: %v", err)
+		}
 	}
 	log.Printf("🔐 Broker auth callout answering for tenant %s (account %s)", cfg.Tenant, cfg.Account)
 	return svc, nil
