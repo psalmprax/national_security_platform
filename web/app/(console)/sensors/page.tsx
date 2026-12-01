@@ -4,10 +4,11 @@ import React, { useMemo, useState } from 'react';
 import Link from 'next/link';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
-import { BatteryLow, Copy, KeyRound, Pencil, Plus, RadioTower, ShieldAlert, TriangleAlert } from 'lucide-react';
+import { BatteryLow, Copy, KeyRound, Pencil, Plus, RadioTower, ShieldAlert, TriangleAlert, Waypoints } from 'lucide-react';
 import { useAuth } from '@/lib/AuthContext';
 import { can, canAccess } from '@/lib/roles';
-import { qk, request, useSensorEvents, useSensors } from '@/lib/queries';
+import { qk, request, useAssets, useSensorEvents, useSensors } from '@/lib/queries';
+import { GeofencesDrawer } from '@/components/ops/GeofencesDrawer';
 import {
     HEALTH_LABEL,
     HEALTH_TONE,
@@ -20,6 +21,7 @@ import {
     SENSOR_ID_PATTERN,
     sensorHealth,
     THRESHOLD_CLASSES,
+    TRACKER_CLASSES,
 } from '@/lib/sensors';
 import { formatDateTime, formatNumber, humanize, timeAgo } from '@/lib/format';
 import { Workspace } from '@/components/shell/Workspace';
@@ -49,6 +51,7 @@ export default function SensorsPage() {
     const [selected, setSelected] = useState<string | null>(null);
     const [registering, setRegistering] = useState(false);
     const [credentials, setCredentials] = useState<SensorCredentials | null>(null);
+    const [zones, setZones] = useState(false);
     const canManage = can(permissions, 'manageSensors');
 
     const sensors = useMemo(() => registry.data?.sensors ?? [], [registry.data]);
@@ -122,11 +125,16 @@ export default function SensorsPage() {
                     title="Sensors"
                     description="Panic buttons, gunshot detectors, flood gauges and other devices that report over MQTT. Their detections open incidents automatically."
                     actions={
-                        canManage && (
-                            <Button variant="primary" icon={<Plus className="h-4 w-4" />} onClick={() => setRegistering(true)}>
-                                Register sensor
+                        <>
+                            <Button variant="secondary" icon={<Waypoints className="h-4 w-4" />} onClick={() => setZones(true)}>
+                                Geofences
                             </Button>
-                        )
+                            {canManage && (
+                                <Button variant="primary" icon={<Plus className="h-4 w-4" />} onClick={() => setRegistering(true)}>
+                                    Register sensor
+                                </Button>
+                            )}
+                        </>
                     }
                 />
             }
@@ -201,6 +209,7 @@ export default function SensorsPage() {
                 }}
             />
             <SecretDialog credentials={credentials} onClose={() => setCredentials(null)} />
+            <GeofencesDrawer open={zones} onClose={() => setZones(false)} canManage={canManage} />
         </Workspace>
     );
 }
@@ -377,14 +386,23 @@ function SensorDrawer({
     const events = useSensorEvents(sensor?.id);
     const [editing, setEditing] = useState(false);
     const [confirmRotate, setConfirmRotate] = useState(false);
-    const [form, setForm] = useState({ name: '', status: 'ACTIVE', threshold: '' });
+    const [form, setForm] = useState({ name: '', status: 'ACTIVE', threshold: '', asset: '' });
+    const isTracker = !!sensor && TRACKER_CLASSES.has(sensor.device_class);
+    // The vehicles and vessels a tracker can be fitted to; without access to
+    // the fleet the asset's ID is typed instead.
+    const assets = useAssets({ enabled: editing && isTracker, retry: false });
 
     const save = useMutation({
         mutationFn: () => {
             const threshold = num(form.threshold);
             return request<Sensor>(`/api/v1/sensors/${encodeURIComponent(sensor!.id)}`, {
                 method: 'PATCH',
-                body: JSON.stringify({ name: form.name.trim(), status: form.status, ...(threshold !== null && !Number.isNaN(threshold) ? { threshold } : {}) }),
+                body: JSON.stringify({
+                    name: form.name.trim(),
+                    status: form.status,
+                    ...(threshold !== null && !Number.isNaN(threshold) ? { threshold } : {}),
+                    ...(isTracker && form.asset !== (sensor!.asset_id ?? '') ? { asset_id: form.asset.trim() } : {}),
+                }),
             });
         },
         onSuccess: () => {
@@ -429,7 +447,7 @@ function SensorDrawer({
                                 variant="secondary"
                                 icon={<Pencil className="h-3.5 w-3.5" />}
                                 onClick={() => {
-                                    setForm({ name: sensor.name, status: sensor.status, threshold: sensor.threshold?.toString() ?? '' });
+                                    setForm({ name: sensor.name, status: sensor.status, threshold: sensor.threshold?.toString() ?? '', asset: sensor.asset_id ?? '' });
                                     setEditing(true);
                                 }}
                             >
@@ -467,6 +485,11 @@ function SensorDrawer({
                             </Field>
                         )}
                         {sensor.firmware && <Field label="Firmware">{sensor.firmware}</Field>}
+                        {TRACKER_CLASSES.has(sensor.device_class) && (
+                            <Field label="Fitted to" mono className="col-span-2">
+                                {sensor.asset_id ?? 'No vehicle or vessel linked'}
+                            </Field>
+                        )}
                     </dl>
 
                     <div>
@@ -542,6 +565,23 @@ function SensorDrawer({
                     {(THRESHOLD_CLASSES.has(sensor.device_class) || sensor.threshold != null) && (
                         <FormField label="Alarm threshold" htmlFor="ethr" hint="Changing it re-arms the sensor and is sent to the device.">
                             <Input id="ethr" inputMode="decimal" value={form.threshold} onChange={(e) => setForm({ ...form, threshold: e.target.value })} />
+                        </FormField>
+                    )}
+                    {isTracker && (
+                        <FormField label="Fitted to" htmlFor="easset" hint="The vehicle or vessel this tracker moves on the map.">
+                            {assets.isSuccess ? (
+                                <Select id="easset" value={form.asset} onChange={(e) => setForm({ ...form, asset: e.target.value })}>
+                                    <option value="">None</option>
+                                    {assets.data.map((a) => (
+                                        <option key={a.id} value={a.id}>
+                                            {a.call_sign ? `${a.call_sign} · ` : ''}
+                                            {a.name}
+                                        </option>
+                                    ))}
+                                </Select>
+                            ) : (
+                                <Input id="easset" placeholder="Asset ID" value={form.asset} onChange={(e) => setForm({ ...form, asset: e.target.value })} />
+                            )}
                         </FormField>
                     )}
                 </div>

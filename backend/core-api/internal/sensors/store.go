@@ -31,14 +31,14 @@ type PGStore struct {
 }
 
 const sensorColumns = `id, tenant, device_class, name, latitude, longitude, status, threshold, armed,
-	connection, last_seen_at, battery_pct, signal_dbm, firmware, created_at, updated_at, secret_version`
+	connection, last_seen_at, battery_pct, signal_dbm, firmware, asset_id, created_at, updated_at, secret_version`
 
 type rowScanner interface{ Scan(dest ...any) error }
 
 func scanSensor(row rowScanner, secretEnc *string) (*Sensor, error) {
 	s := &Sensor{}
 	dest := []any{&s.ID, &s.Tenant, &s.DeviceClass, &s.Name, &s.Latitude, &s.Longitude, &s.Status, &s.Threshold, &s.Armed,
-		&s.Connection, &s.LastSeenAt, &s.BatteryPct, &s.SignalDBM, &s.Firmware, &s.CreatedAt, &s.UpdatedAt, &s.SecretVersion}
+		&s.Connection, &s.LastSeenAt, &s.BatteryPct, &s.SignalDBM, &s.Firmware, &s.AssetID, &s.CreatedAt, &s.UpdatedAt, &s.SecretVersion}
 	if secretEnc != nil {
 		dest = append(dest, secretEnc)
 	}
@@ -114,9 +114,32 @@ func (st *PGStore) IngestEvent(ctx context.Context, s *Sensor, d Detection, p *P
 		if err := tx.QueryRow(ctx, `SELECT threshold, armed FROM sensors WHERE id = $1 FOR UPDATE`, s.ID).Scan(&state.Threshold, &state.Armed); err != nil {
 			return fmt.Errorf("read sensor state: %w", err)
 		}
-		armed := NextArmed(state.Armed, state.Threshold, d.Value)
+		level := state.Threshold
+		if level == nil && r != nil && r.Threshold && r.Level > 0 {
+			l := r.Level
+			level = &l
+		}
+		armed := NextArmed(state.Armed, level, d.Value)
 		if _, err := tx.Exec(ctx, `UPDATE sensors SET armed = $2, last_seen_at = greatest(COALESCE(last_seen_at, $3), $3), offline_notified_at = NULL, updated_at = now() WHERE id = $1`, s.ID, armed, time.Now()); err != nil {
 			return fmt.Errorf("update sensor: %w", err)
+		}
+		if strings.HasPrefix(d.Kind, "tracker.") || strings.HasPrefix(d.Kind, "crash.") {
+			// A tracker moves the vehicle or vessel it is fitted to.
+			if _, err := tx.Exec(ctx, `
+				UPDATE assets SET location = ST_SetSRID(ST_MakePoint($2, $3), 4326), last_updated_at = now()
+				WHERE id = (SELECT asset_id FROM sensors WHERE id = $1)`, s.ID, d.Lon, d.Lat); err != nil {
+				return fmt.Errorf("move asset: %w", err)
+			}
+		}
+		if d.Kind == "tracker.position" {
+			alert, dec, err := checkGeofences(ctx, tx, s, d, raw)
+			if err != nil {
+				return err
+			}
+			if alert != nil {
+				res.Alert, res.Decision = alert, dec
+			}
+			return nil
 		}
 		if r == nil {
 			return nil
@@ -147,6 +170,62 @@ func (st *PGStore) IngestEvent(ctx context.Context, s *Sensor, d Detection, p *P
 		return nil, err
 	}
 	return res, nil
+}
+
+// checkGeofences records which of the tenant's geofences a tracker is in
+// and opens an incident for each breach (GeofenceBreach). Several zones
+// broken by one position open one incident, named after the first.
+func checkGeofences(ctx context.Context, tx pgx.Tx, s *Sensor, d Detection, raw []byte) (*models.Alert, Decision, error) {
+	rows, err := tx.Query(ctx, `
+		SELECT g.id, g.name, g.kind,
+		       ST_Contains(g.area, ST_SetSRID(ST_MakePoint($3, $4), 4326)),
+		       p.inside
+		FROM geofences g
+		LEFT JOIN geofence_presence p ON p.geofence_id = g.id AND p.sensor_id = $2
+		WHERE g.tenant = $1 AND g.active AND (g.sensor_ids IS NULL OR $2 = ANY(g.sensor_ids))
+		ORDER BY g.name`, s.Tenant, s.ID, d.Lon, d.Lat)
+	if err != nil {
+		return nil, Decision{}, fmt.Errorf("query geofences: %w", err)
+	}
+	type zone struct {
+		id         uuid.UUID
+		name, kind string
+		inside     bool
+		wasInside  *bool
+	}
+	var zones []zone
+	for rows.Next() {
+		var z zone
+		if err := rows.Scan(&z.id, &z.name, &z.kind, &z.inside, &z.wasInside); err != nil {
+			rows.Close()
+			return nil, Decision{}, err
+		}
+		zones = append(zones, z)
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return nil, Decision{}, err
+	}
+	var breached []zone
+	for _, z := range zones {
+		if GeofenceBreach(z.kind, z.inside, z.wasInside) {
+			breached = append(breached, z)
+		}
+		if _, err := tx.Exec(ctx, `
+			UPSERT INTO geofence_presence (sensor_id, geofence_id, inside, updated_at)
+			VALUES ($1, $2, $3, now())`, s.ID, z.id, z.inside); err != nil {
+			return nil, Decision{}, fmt.Errorf("record geofence presence: %w", err)
+		}
+	}
+	if len(breached) == 0 {
+		return nil, Decision{Action: ActionStore, Reason: "within its geofences"}, nil
+	}
+	rule := GeofenceRule(breached[0].name, breached[0].kind)
+	alert, err := openIncident(ctx, tx, &rule, s, d, nil, raw)
+	if err != nil {
+		return nil, Decision{}, err
+	}
+	return alert, Decision{Action: ActionOpen, Reason: "geofence " + breached[0].name}, nil
 }
 
 func recentDetections(ctx context.Context, tx pgx.Tx, tenant string, r Rule, d Detection) ([]Detection, error) {
@@ -301,6 +380,8 @@ type Registration struct {
 	Latitude    *float64 `json:"latitude"`
 	Longitude   *float64 `json:"longitude"`
 	Threshold   *float64 `json:"threshold"`
+	// AssetID links a tracker to the vehicle or vessel it is fitted to.
+	AssetID *uuid.UUID `json:"asset_id"`
 }
 
 // DeviceClasses are the sensor types the registry accepts.
@@ -375,11 +456,11 @@ func (st *PGStore) Register(ctx context.Context, reg Registration, actor uuid.UU
 	var s *Sensor
 	err = st.retryTx(ctx, func(tx pgx.Tx) error {
 		row := tx.QueryRow(ctx, `
-			INSERT INTO sensors (id, tenant, device_class, name, latitude, longitude, threshold, secret_enc, created_by)
-			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+			INSERT INTO sensors (id, tenant, device_class, name, latitude, longitude, threshold, secret_enc, created_by, asset_id)
+			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
 			ON CONFLICT (id) DO NOTHING
 			RETURNING `+sensorColumns,
-			reg.ID, reg.Tenant, reg.DeviceClass, reg.Name, reg.Latitude, reg.Longitude, reg.Threshold, enc, nullUUID(actor))
+			reg.ID, reg.Tenant, reg.DeviceClass, reg.Name, reg.Latitude, reg.Longitude, reg.Threshold, enc, nullUUID(actor), reg.AssetID)
 		var err error
 		s, err = scanSensor(row, nil)
 		if errors.Is(err, pgx.ErrNoRows) {
@@ -407,6 +488,8 @@ type Update struct {
 	Latitude  *float64 `json:"latitude"`
 	Longitude *float64 `json:"longitude"`
 	Threshold *float64 `json:"threshold"`
+	// AssetID links a tracker to a vehicle or vessel; "" unlinks it.
+	AssetID *string `json:"asset_id"`
 }
 
 // Apply changes a sensor and records who did it.
@@ -424,6 +507,11 @@ func (st *PGStore) Apply(ctx context.Context, id string, u Update, actor uuid.UU
 	if err := validPosition(u.Latitude, u.Longitude); err != nil {
 		return nil, err
 	}
+	if u.AssetID != nil && *u.AssetID != "" {
+		if _, err := uuid.Parse(*u.AssetID); err != nil {
+			return nil, invalid("asset_id must be an asset's ID")
+		}
+	}
 	var s *Sensor
 	err := st.retryTx(ctx, func(tx pgx.Tx) error {
 		row := tx.QueryRow(ctx, `
@@ -434,9 +522,10 @@ func (st *PGStore) Apply(ctx context.Context, id string, u Update, actor uuid.UU
 				longitude = COALESCE($5, longitude),
 				threshold = COALESCE($6, threshold),
 				armed = CASE WHEN $6 IS NULL THEN armed ELSE true END,
+				asset_id = CASE WHEN $7::STRING IS NULL THEN asset_id WHEN $7::STRING = '' THEN NULL ELSE $7::STRING::UUID END,
 				updated_at = now()
 			WHERE id = $1
-			RETURNING `+sensorColumns, id, u.Name, u.Status, u.Latitude, u.Longitude, u.Threshold)
+			RETURNING `+sensorColumns, id, u.Name, u.Status, u.Latitude, u.Longitude, u.Threshold, u.AssetID)
 		var err error
 		s, err = scanSensor(row, nil)
 		if errors.Is(err, pgx.ErrNoRows) {

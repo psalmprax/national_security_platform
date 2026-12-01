@@ -1,4 +1,4 @@
-import { healthCounts, needsAttention, rejectedTotal, Sensor, SENSOR_ID_PATTERN, sensorHealth, SILENT_AFTER_MS } from '../sensors';
+import { geofenceBody, healthCounts, needsAttention, rejectedTotal, Sensor, SENSOR_ID_PATTERN, sensorHealth, SILENT_AFTER_MS } from '../sensors';
 
 const now = Date.parse('2026-12-01T12:00:00Z');
 const base: Sensor = {
@@ -56,4 +56,31 @@ it('accepts the same sensor IDs as the API', () => {
     expect(SENSOR_ID_PATTERN.test('lagos-ac-014')).toBe(true);
     expect(SENSOR_ID_PATTERN.test('Lagos AC')).toBe(false);
     expect(SENSOR_ID_PATTERN.test('ab')).toBe(false);
+});
+
+describe('geofenceBody', () => {
+    const base = { name: ' Apapa port ', kind: 'KEEP_OUT' as const, shape: 'circle' as const, lat: '6.44', lon: '3.36', radius: '500', geojson: '', sensors: '' };
+
+    it('builds a circle for every tracker', () => {
+        expect(geofenceBody(base)).toEqual({ body: { name: 'Apapa port', kind: 'KEEP_OUT', circle: { lat: 6.44, lon: 3.36, radius_m: 500 } } });
+    });
+
+    it('limits a zone to chosen trackers', () => {
+        expect(geofenceBody({ ...base, sensors: 'trk-1, trk-2,' }).body?.sensor_ids).toEqual(['trk-1', 'trk-2']);
+    });
+
+    it('says what is wrong', () => {
+        expect(geofenceBody({ ...base, name: ' ' }).error).toMatch(/name/);
+        expect(geofenceBody({ ...base, lat: '' }).error).toMatch(/latitude/);
+        expect(geofenceBody({ ...base, lat: '95' }).error).toMatch(/latitude/);
+        expect(geofenceBody({ ...base, radius: '2' }).error).toMatch(/10 m/);
+        expect(geofenceBody({ ...base, shape: 'polygon', geojson: '{nope' }).error).toMatch(/GeoJSON/);
+        expect(geofenceBody({ ...base, shape: 'polygon', geojson: '{"type":"Point","coordinates":[0,0]}' }).error).toMatch(/Polygon/);
+    });
+
+    it('accepts a polygon or a feature holding one', () => {
+        const poly = { type: 'Polygon', coordinates: [[[3, 6], [4, 6], [4, 7], [3, 6]]] };
+        expect(geofenceBody({ ...base, shape: 'polygon', geojson: JSON.stringify(poly) }).body?.area).toEqual(poly);
+        expect(geofenceBody({ ...base, shape: 'polygon', geojson: JSON.stringify({ type: 'Feature', geometry: poly }) }).body?.area).toEqual(poly);
+    });
 });

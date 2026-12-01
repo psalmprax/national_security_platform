@@ -38,6 +38,7 @@ type Sensor struct {
 	BatteryPct  *int       `json:"battery_pct,omitempty"`
 	SignalDBM   *int       `json:"signal_dbm,omitempty"`
 	Firmware    *string    `json:"firmware,omitempty"`
+	AssetID     *uuid.UUID `json:"asset_id,omitempty"` // vehicle or vessel a tracker is fitted to
 	CreatedAt   time.Time  `json:"created_at"`
 	UpdatedAt   time.Time  `json:"updated_at"`
 
@@ -218,7 +219,21 @@ func (in *Ingestor) handle(ctx context.Context, subject string, data []byte) err
 	}
 
 	// Events.
+	if why, refused := Refused(p.Kind); refused {
+		return reject("refused", "%s", why)
+	}
 	d := Detection{SensorID: s.ID, EventID: p.EID, Kind: p.Kind, At: p.TS, Conf: p.Confidence(), Value: p.Val}
+	if p.Val != nil {
+		unit := ""
+		if p.Unit != nil {
+			unit = *p.Unit
+		}
+		v, ok := NormalizeUnit(p.Kind, *p.Val, unit)
+		if !ok {
+			return reject("payload", "unit %q is not understood for %s (expected %s)", unit, p.Kind, Rules[p.Kind].Unit)
+		}
+		d.Value = &v
+	}
 	switch {
 	case p.Lat != nil:
 		d.Lat, d.Lon = *p.Lat, *p.Lon

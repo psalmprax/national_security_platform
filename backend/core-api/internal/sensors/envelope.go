@@ -67,7 +67,7 @@ const MaxMessageBytes = 16 * 1024
 var (
 	tenantRe = regexp.MustCompile(`^[a-z][a-z0-9-]{1,15}$`)
 	sensorRe = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{2,63}$`)
-	kindRe   = regexp.MustCompile(`^[a-z]+(\.[a-z_]+){0,3}$`)
+	kindRe   = regexp.MustCompile(`^[a-z]+(\.[a-z0-9_]+){0,3}$`)
 )
 
 // ValidTenant reports whether s is an acceptable tenant code.

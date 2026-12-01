@@ -223,6 +223,16 @@ func TestRejectedMessagesAreDiscardedNotRetried(t *testing.T) {
 			raw, _ := json.Marshal(Sign(body, []byte("not-the-sensor-secret-not-the-se")))
 			return h.in.Handle(context.Background(), Subject("ng", "lagos-ac-001", ChannelEvents), raw)
 		},
+		"face recognition": func() error {
+			return h.send("lagos-ac-001", ChannelEvents, map[string]any{"kind": "camera.face_match", "conf": 0.99})
+		},
+		"plates while recognition is off": func() error {
+			t.Setenv("NSP_LPR", "")
+			return h.send("lagos-ac-001", ChannelEvents, map[string]any{"kind": "camera.plate_match", "conf": 0.99, "data": map[string]any{"plate": "ABC123"}})
+		},
+		"unit that cannot be converted": func() error {
+			return h.send("lagos-ac-001", ChannelEvents, map[string]any{"kind": "air.pm25", "val": 3, "unit": "ppm"})
+		},
 		"wrong tenant in topic": func() error {
 			body, _ := json.Marshal(map[string]any{"v": 1, "eid": "x2", "sid": "lagos-ac-001", "ten": "gh", "ts": h.now, "kind": "panic.button"})
 			raw, _ := json.Marshal(Sign(body, testSecret))

@@ -102,14 +102,14 @@ Speed targets are 95th percentile. "Reporter status" means a plain update (recei
 | Seismometer | Geological survey | Events with magnitude | Earthquake |
 | Smoke, heat, flame | Building operators | Alarms | Fire |
 | Gas, chemical, radiation | Industrial sites, civil defence | Concentrations | Hazmat (critical) |
-| Air quality | Environment agency | Readings | Air-quality advisory |
+| Air quality | Environment agency | Readings (PM2.5, PM10, O3, NO2, SO2, CO) | Air-quality incident after an hour at a very unhealthy level |
 | Perimeter intrusion (fence, PIR, radar) | Critical-infrastructure operators | Intrusions | Intrusion, when corroborated |
-| Vehicle tracker | Agency fleets | Position, speed | Updates asset positions (no incident) |
+| Vehicle or vessel tracker | Agency fleets, transport operators | Position, panic, tamper | Moves the vehicle on the map; geofence breach, panic, tamper |
 | Vehicle crash detector | Fleets, telematics | Crash event | Road crash |
 | Infrastructure health (power, telecom, pipeline) | Operators | Outage, pressure drop | Infrastructure incident |
-| Camera analytics, events only | Operators | "Smoke", "crowd density high" | As the rule says; no video, no faces |
+| Camera analytics, events only | Operators | Fire, smoke, weapon, intrusion, crowd density | As the rule says; no video, no faces |
 
-Version 1 has rules for panic buttons, wearables, gunshot detectors, gas and radiation, smoke and heat, water level, seismic events and perimeter intrusion (below). Messages from the other sensors are verified and stored but open nothing until their rules are written.
+Every sensor above has rules (below) except infrastructure health, whose messages are verified and stored but open nothing yet.
 
 ## MQTT contract, version 1
 
@@ -198,6 +198,20 @@ Telemetry may carry `data.battery_pct`, `data.signal_dbm` and `data.firmware`; t
 | `water.level` | Flood | Urgent | Reading at or above the sensor's threshold; re-arms when it falls 10% below |
 | `seismic.event` | Earthquake | Critical | Magnitude 4.5 or above |
 | `perimeter.intrusion` | Intrusion | Urgent | 2 or more sensors within 30 s and 300 m (each at confidence 0.5 or above) |
+| `tracker.position` | Geofence breach | Urgent | Moves the vehicle or vessel the tracker is fitted to. Leaving a keep-in zone, or entering a keep-out zone, opens one incident per breach, not one per position |
+| `tracker.panic` | Panic | Critical | Every press |
+| `tracker.tamper` | Tracker tamper | Urgent | Confidence 0.8 or above (power cut, jamming, removal) |
+| `crash.impact` | Road crash | Urgent | Confidence 0.8 or above |
+| `air.pm25`, `air.pm10`, `air.o3`, `air.no2`, `air.so2`, `air.co` | Air quality | Urgent | Every reading for an hour at or above the start of the US AQI "Very Unhealthy" band (PM2.5 125.5 µg/m³, PM10 355 µg/m³, O3 205 ppb, NO2 650 ppb, SO2 305 ppb, CO 15.5 ppm), or the sensor's own threshold. A gap of more than 30 minutes restarts the hour. Readings in µg/m³, mg/m³, ppm or ppb are converted (gases at 25 °C). Later readings join the episode for 3 hours |
+| `camera.fire`, `camera.smoke` | Fire | Urgent | 2 detections within 20 s (consecutive frames count), each at confidence 0.8 or above, or one at 0.95 |
+| `camera.weapon` | Weapon | Critical | 2 detections within 10 s at 0.85 or above, or one at 0.97 |
+| `camera.intrusion` | Intrusion | Urgent | 2 detections within 30 s at 0.7 or above |
+| `camera.crowd_density` | Crowd | Urgent | Persons per m² at or above the sensor's threshold, or 5; re-arms 10% below |
+| `camera.plate_match` | Watchlist vehicle | Urgent | Only where the law allows licence-plate recognition and `NSP_LPR=on`; otherwise these events are refused and not stored |
+
+Events whose kind starts with `camera.face` are always refused and never stored: the platform does no face recognition. Kinds are lower-case words separated by dots; segments after the first may contain digits (`air.pm25`).
+
+Geofences are managed under Sensors → Geofences (`GET/POST /api/v1/geofences`, `DELETE /api/v1/geofences/{id}`): a GeoJSON polygon or a circle, keep-in or keep-out, for every tracker or chosen ones. A tracker is linked to its vehicle or vessel with `asset_id` when it is registered or edited.
 
 Further detections within 10 minutes and 1 km of an open sensor incident of the same type are added to it as corroboration, not opened as new incidents. Events of other kinds are stored but open nothing.
 

@@ -22,8 +22,8 @@ import (
 	"national_security_platform/backend/core-api/internal/config"
 	"national_security_platform/backend/core-api/internal/db"
 	"national_security_platform/backend/core-api/internal/geo"
-	"national_security_platform/backend/core-api/internal/identity"
 	igrpc "national_security_platform/backend/core-api/internal/grpc"
+	"national_security_platform/backend/core-api/internal/identity"
 	"national_security_platform/backend/core-api/internal/middleware"
 	"national_security_platform/backend/core-api/internal/models"
 	"national_security_platform/backend/core-api/internal/mq"
@@ -461,11 +461,14 @@ func main() {
 		r.With(perm("sensors.read", "sensors.manage")).Get("/api/v1/sensors", handleListSensors)
 		r.With(perm("sensors.read", "sensors.manage")).Get("/api/v1/sensors/{id}/events", handleSensorEvents)
 		r.With(perm("sensors.read", "sensors.manage")).Get("/api/v1/sensors/{id}/events/{eventID}/proof", handleSensorEventProof)
+		r.With(perm("sensors.read", "sensors.manage")).Get("/api/v1/geofences", handleListGeofences)
 		r.Group(func(r chi.Router) {
 			r.Use(perm("sensors.manage"))
 			r.Post("/api/v1/sensors", handleRegisterSensor)
 			r.Patch("/api/v1/sensors/{id}", handleUpdateSensor)
 			r.Post("/api/v1/sensors/{id}/rotate-secret", handleRotateSensorSecret)
+			r.Post("/api/v1/geofences", handleCreateGeofence)
+			r.Delete("/api/v1/geofences/{id}", handleDeleteGeofence)
 		})
 	})
 

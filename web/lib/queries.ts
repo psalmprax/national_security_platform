@@ -26,7 +26,7 @@ import {
     formatLabel,
     normalizeAlert,
 } from './api';
-import { SensorEvent, SensorRegistry } from './sensors';
+import { Geofence, SensorEvent, SensorRegistry } from './sensors';
 
 export class ApiError extends Error {
     constructor(public status: number, message: string) {
@@ -114,6 +114,7 @@ export const qk = {
     related: (id: string) => ['related', id] as const,
     sensors: ['sensors'] as const,
     sensorEvents: (id: string) => ['sensors', id, 'events'] as const,
+    geofences: ['geofences'] as const,
 };
 
 export function useAlerts(opts?: Opts<Alert[]>) {
@@ -516,6 +517,14 @@ export function useSensors(opts?: Opts<SensorRegistry>) {
             };
         },
         refetchInterval: 15_000,
+        ...opts,
+    });
+}
+
+export function useGeofences(opts?: Opts<Geofence[]>) {
+    return useQuery<Geofence[], ApiError>({
+        queryKey: qk.geofences,
+        queryFn: async () => ensureArray<Geofence>((await request<any>('/api/v1/geofences'))?.geofences),
         ...opts,
     });
 }

@@ -18,8 +18,22 @@ export interface Sensor {
     battery_pct?: number | null;
     signal_dbm?: number | null;
     firmware?: string | null;
+    /** The vehicle or vessel a tracker is fitted to. */
+    asset_id?: string | null;
     created_at: string;
     updated_at: string;
+}
+
+/** A zone trackers must stay in (KEEP_IN) or out of (KEEP_OUT). */
+export interface Geofence {
+    id: string;
+    tenant: string;
+    name: string;
+    kind: 'KEEP_IN' | 'KEEP_OUT';
+    area: unknown;
+    sensor_ids?: string[] | null;
+    active: boolean;
+    created_at: string;
 }
 
 export interface SensorIngestStats {
@@ -139,4 +153,47 @@ export const SENSOR_ID_PATTERN = /^[a-z0-9][a-z0-9_-]{2,63}$/;
 export const TENANT_PATTERN = /^[a-z][a-z0-9-]{1,15}$/;
 
 /** Classes whose readings are compared with a threshold. */
-export const THRESHOLD_CLASSES = new Set(['water_level', 'rain_gauge', 'air_quality']);
+export const THRESHOLD_CLASSES = new Set(['water_level', 'rain_gauge', 'air_quality', 'camera_analytics']);
+
+/** Sensor types fitted to a vehicle or vessel, which they move on the map. */
+export const TRACKER_CLASSES = new Set(['vehicle_tracker', 'crash_detector']);
+
+/** Builds the request body for a new geofence from the form, or says what is wrong. */
+export function geofenceBody(form: GeofenceForm): { body?: Record<string, unknown>; error?: string } {
+    const name = form.name.trim();
+    if (!name) return { error: 'Give the zone a name' };
+    const sensor_ids = form.sensors
+        .split(',')
+        .map((s) => s.trim())
+        .filter(Boolean);
+    const base = { name, kind: form.kind, ...(sensor_ids.length ? { sensor_ids } : {}) };
+    if (form.shape === 'circle') {
+        const lat = Number(form.lat);
+        const lon = Number(form.lon);
+        const radius_m = Number(form.radius);
+        if (!form.lat.trim() || !form.lon.trim() || !Number.isFinite(lat) || !Number.isFinite(lon) || Math.abs(lat) > 90 || Math.abs(lon) > 180) {
+            return { error: 'Centre must be a latitude and longitude' };
+        }
+        if (!Number.isFinite(radius_m) || radius_m < 10) return { error: 'Radius must be at least 10 m' };
+        return { body: { ...base, circle: { lat, lon, radius_m } } };
+    }
+    try {
+        const g = JSON.parse(form.geojson);
+        const area = g?.type === 'Feature' ? g.geometry : g;
+        if (area?.type !== 'Polygon' && area?.type !== 'MultiPolygon') return { error: 'Paste a GeoJSON Polygon or MultiPolygon' };
+        return { body: { ...base, area } };
+    } catch {
+        return { error: 'That is not valid GeoJSON' };
+    }
+}
+
+export interface GeofenceForm {
+    name: string;
+    kind: Geofence['kind'];
+    shape: 'circle' | 'polygon';
+    lat: string;
+    lon: string;
+    radius: string;
+    geojson: string;
+    sensors: string;
+}

@@ -166,6 +166,8 @@ func sensorError(w http.ResponseWriter, err error, action string) {
 		respondJSON(w, http.StatusConflict, Response{Success: false, Message: err.Error()})
 	case errors.Is(err, sensors.ErrUnknownSensor):
 		respondJSON(w, http.StatusNotFound, Response{Success: false, Message: "Sensor not found"})
+	case errors.Is(err, sensors.ErrUnknownGeofence):
+		respondJSON(w, http.StatusNotFound, Response{Success: false, Message: "Geofence not found"})
 	default:
 		log.Printf("sensor %s failed: %v", action, err)
 		respondJSON(w, http.StatusInternalServerError, Response{Success: false, Message: "Failed to " + action})
@@ -307,4 +309,43 @@ func pushSensorConfig(ctx context.Context, id string) {
 	if err := mq.NC.Publish(sensors.Subject(s.Tenant, s.ID, sensors.ChannelConfig), env); err != nil {
 		log.Printf("sensor config for %s not sent: %v", id, err)
 	}
+}
+
+// GET /api/v1/geofences
+func handleListGeofences(w http.ResponseWriter, r *http.Request) {
+	list, err := sensorStore.Geofences(r.Context(), tenant())
+	if err != nil {
+		sensorError(w, err, "load geofences")
+		return
+	}
+	respondJSON(w, http.StatusOK, map[string]any{"geofences": list})
+}
+
+// POST /api/v1/geofences
+func handleCreateGeofence(w http.ResponseWriter, r *http.Request) {
+	var in sensors.GeofenceInput
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20)).Decode(&in); err != nil {
+		respondJSON(w, http.StatusBadRequest, Response{Success: false, Message: "Invalid request"})
+		return
+	}
+	g, err := sensorStore.CreateGeofence(r.Context(), in, callerID(r))
+	if err != nil {
+		sensorError(w, err, "create geofence")
+		return
+	}
+	respondJSON(w, http.StatusCreated, g)
+}
+
+// DELETE /api/v1/geofences/{id}
+func handleDeleteGeofence(w http.ResponseWriter, r *http.Request) {
+	id, err := uuid.Parse(chi.URLParam(r, "id"))
+	if err != nil {
+		respondJSON(w, http.StatusNotFound, Response{Success: false, Message: "Geofence not found"})
+		return
+	}
+	if err := sensorStore.DeleteGeofence(r.Context(), id, callerID(r)); err != nil {
+		sensorError(w, err, "delete geofence")
+		return
+	}
+	respondJSON(w, http.StatusOK, Response{Success: true, Message: "Geofence removed"})
 }
