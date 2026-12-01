@@ -7,7 +7,7 @@ import 'transport.dart';
 /// Connection state of the live link, for the UI.
 enum LiveState { off, connecting, connected, waiting, refused }
 
-/// Keeps one MQTT subscription open: connects, subscribes, answers pings,
+/// Keeps an MQTT subscription open: connects, subscribes, answers pings,
 /// and reconnects with backoff when the network drops. A refused login
 /// (expired session, account suspended) stops it until [start] is called
 /// again with fresh credentials.
@@ -33,7 +33,7 @@ class MqttLink {
   bool _tls = true;
   String _username = '';
   String _password = '';
-  String _topic = '';
+  List<String> _topics = const [];
   String _clientId = '';
 
   LiveTransport? _transport;
@@ -58,6 +58,7 @@ class MqttLink {
     required String password,
     required String topic,
     required String clientId,
+    List<String> extraTopics = const [],
   }) async {
     await stop();
     _host = host;
@@ -65,7 +66,9 @@ class MqttLink {
     _tls = tls;
     _username = username;
     _password = password;
-    _topic = topic;
+    // The first topic is the one the link exists for (the user's inbox);
+    // extra ones (public warnings) are welcome but not required.
+    _topics = [topic, ...extraTopics];
     _clientId = clientId;
     _running = true;
     _attempt = 0;
@@ -124,7 +127,7 @@ class MqttLink {
         _attempt = 0;
         lastError = null;
         _packetId = _packetId % 65535 + 1;
-        _transport?.add(encodeSubscribe(_packetId, _topic));
+        _transport?.add(encodeSubscribeMany(_packetId, _topics));
         _ping?.cancel();
         _ping = Timer.periodic(keepAlive * 0.8, (_) {
           _transport?.add(encodePingreq());

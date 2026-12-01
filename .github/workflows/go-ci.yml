@@ -113,7 +113,7 @@ jobs:
           NSP_TEST_SIMULATOR: ${{ github.workspace }}/tools/sensor-sim/sensorsim.py
         run: |
           set -o pipefail
-          go test -p 1 -count=1 -v -run 'TestPGStore|TestNATSStream|TestBroker|TestInbox|TestEventLatency|TestCountryAreas|TestDemoDataRemoval' ./internal/sensors ./internal/brokerauth ./internal/inbox ./internal/geo ./internal/demodata 2>&1 | tee ../../go-it.log
+          go test -p 1 -count=1 -v -run 'TestPGStore|TestNATSStream|TestBroker|TestInbox|TestEventLatency|TestCountryAreas|TestDemoDataRemoval|TestWarnings' ./internal/sensors ./internal/brokerauth ./internal/inbox ./internal/geo ./internal/demodata ./internal/warnings 2>&1 | tee ../../go-it.log
 
       - name: Run core-api end to end with the simulator
         if: ${{ !cancelled() }}

@@ -72,12 +72,20 @@ class InboxService extends ChangeNotifier {
   LiveState _live = LiveState.off;
   bool _hadLink = false;
 
+  /// Receives public warnings arriving on the same link.
+  void Function(Map<String, dynamic>)? onWarning;
+  String? _warningsTopic;
+
   InboxService(this._api, {TransportFactory? transport})
       : _link = MqttLink(transport ?? platform.connectTransport) {
     _messagesSub = _link.messages.listen((m) {
       try {
         final data = jsonDecode(utf8.decode(m.payload));
-        if (data is Map<String, dynamic>) {
+        if (data is Map<String, dynamic> &&
+            _warningsTopic != null &&
+            m.topic == _warningsTopic) {
+          onWarning?.call(data);
+        } else if (data is Map<String, dynamic>) {
           final msg = InboxMessage.fromJson(data);
           if (msg != null) receive(msg);
         }
@@ -124,6 +132,8 @@ class InboxService extends ChangeNotifier {
     final host = live?['host'];
     final topic = live?['topic'];
     final username = live?['username'];
+    final warnings = live?['warnings_topic'];
+    _warningsTopic = warnings is String ? warnings : null;
     if (platform.liveLinkSupported &&
         live?['enabled'] == true &&
         host is String &&
@@ -137,6 +147,7 @@ class InboxService extends ChangeNotifier {
         password: token,
         topic: topic,
         clientId: _clientId,
+        extraTopics: [if (_warningsTopic != null) _warningsTopic!],
       );
     } else {
       // No live link here (web build, or not configured): poll instead.

@@ -12,6 +12,7 @@ import '../services/sync_service.dart';
 import '../services/auth_service.dart';
 import '../services/ads_service.dart';
 import 'inbox_screen.dart';
+import 'warnings_screen.dart';
 import 'settings_screen.dart';
 
 class PanicScreen extends StatefulWidget {
@@ -180,6 +181,7 @@ class _PanicScreenState extends State<PanicScreen> {
                   ),
                 ],
               ),
+              const WarningsButton(),
               const InboxButton(),
               IconButton(
                 icon:

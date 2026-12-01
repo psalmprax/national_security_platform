@@ -26,7 +26,8 @@ import urllib.request
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 os.environ.setdefault("API", "http://localhost:8081")
 
-from sensor_e2e_lib import call, check  # noqa: E402
+from sensor_e2e_lib import call, check, raw  # noqa: E402
+import xml.etree.ElementTree as ET  # noqa: E402
 
 country = os.environ.get("COUNTRY", "GH")
 lat, lon = (float(v) for v in os.environ.get("INSIDE", "5.56,-0.20").split(","))
@@ -183,4 +184,56 @@ if sms_id:
     us = by_prefix.get(ussd_id, {})
     check(us.get("alert_type") == "MEDICAL" and us.get("lga_name") == district["name"],
           f"the USSD report is placed in the chosen district ({us.get('alert_type')}, {us.get('lga_name')})")
+# Public warnings: issued for one district, shown as "here" to phones in
+# it, published as CAP 1.2, and CAP from another agency received.
+CAP = "{urn:oasis:names:tc:emergency:cap:1.2}"
+ATOM = "{http://www.w3.org/2005/Atom}"
+centre = next(a for a in l2["areas"] if a["id"] == district["id"]).get("center")
+status, wn = call("POST", "/api/v1/warnings", {"event": "Flooding", "category": "Met", "severity": "Severe", "urgency": "Immediate",
+                                               "certainty": "Observed", "response_type": "Avoid", "headline": "Flooding: keep away from the river",
+                                               "instruction": "Do not cross flooded roads.", "areas": [district["id"]], "expires_in_hours": 6})
+check(status == 201 and wn.get("area_desc") == district["name"], f"a warning is issued for a district ({status}: {str(wn)[:200]})")
+status, act = call("GET", f"/api/v1/warnings/active?lat={centre[1]}&lon={centre[0]}", auth=False)
+mine = next((x for x in act.get("warnings", []) if x["id"] == wn["id"]), None)
+check(mine is not None and mine.get("here") is True and act.get("topic") == "nsp/v1/gh/warnings",
+      f"a phone in the district sees the warning as its own, without signing in ({mine and mine.get('here')}, {act.get('topic')})")
+status, act = call("GET", f"/api/v1/warnings/active?lat={across_lat}&lon={across_lon}", auth=False)
+check(any(x["id"] == wn["id"] and x.get("here") is False for x in act["warnings"]), "a phone elsewhere sees it as somewhere else")
+status, feed = raw("GET", "/api/v1/cap/alerts", auth=False)
+links = [l.get("href") for l in ET.fromstring(feed).iter(ATOM + "link")]
+check(status == 200 and any(h and h.endswith("/" + wn["id"]) for h in links), "the warning is in the deployment's CAP feed")
+status, doc = raw("GET", f"/api/v1/cap/alerts/{wn['id']}", auth=False)
+root = ET.fromstring(doc)
+check(status == 200 and root.tag == CAP + "alert" and root.findtext(CAP + "msgType") == "Alert"
+      and root.find(f"{CAP}info/{CAP}area/{CAP}polygon") is not None and root.findtext(f"{CAP}info/{CAP}responseType") == "Avoid",
+      "the warning is valid CAP 1.2 with its area as polygons")
+
+lat0, lon0 = centre[1], centre[0]
+ring = f"{lat0-0.05},{lon0-0.05} {lat0-0.05},{lon0+0.05} {lat0+0.05},{lon0+0.05} {lat0+0.05},{lon0-0.05} {lat0-0.05},{lon0-0.05}"
+sent = time.strftime("%Y-%m-%dT%H:%M:%S-00:00", time.gmtime())
+
+
+def met(identifier, polygon):
+    return f"""<?xml version="1.0" encoding="UTF-8"?>
+<alert xmlns="urn:oasis:names:tc:emergency:cap:1.2"><identifier>{identifier}</identifier><sender>met-{stamp}@example.gov</sender>
+<sent>{sent}</sent><status>Actual</status><msgType>Alert</msgType><scope>Public</scope>
+<info><category>Met</category><event>Thunderstorm</event><urgency>Expected</urgency><severity>Moderate</severity><certainty>Likely</certainty>
+<headline>Thunderstorms this afternoon</headline><area><areaDesc>Around the capital</areaDesc><polygon>{polygon}</polygon></area></info></alert>""".encode()
+
+
+status, r = raw("POST", "/api/v1/cap/ingest", met(f"MET-{stamp}-1", ring), "application/common-alerting-protocol+xml")
+check(status == 201, f"a CAP warning from another agency for this country is received ({status}: {r[:200]})")
+status, r = raw("POST", "/api/v1/cap/ingest", met(f"MET-{stamp}-1", ring), "application/common-alerting-protocol+xml")
+check(status == 200, f"the same CAP message twice is kept once ({status})")
+status, r = raw("POST", "/api/v1/cap/ingest", met(f"MET-{stamp}-2", "48.1,11.5 48.1,11.6 48.2,11.6 48.2,11.5 48.1,11.5"), "application/xml")
+check(status == 422, f"a CAP warning for another country is not kept ({status})")
+status, r = raw("POST", "/api/v1/cap/ingest", b"<alert>not cap</alert>", "application/xml")
+check(status == 400, f"a document that is not CAP 1.2 is refused ({status})")
+
+status, r = call("POST", f"/api/v1/warnings/{wn['id']}/cancel")
+check(status == 200, f"the warning is withdrawn ({status})")
+status, act = call("GET", "/api/v1/warnings/active", auth=False)
+check(all(x["id"] != wn["id"] for x in act["warnings"]), "a withdrawn warning is no longer in force")
+status, doc = raw("GET", f"/api/v1/cap/alerts/{wn['id']}/cancel", auth=False)
+check(status == 200 and ET.fromstring(doc).findtext(CAP + "msgType") == "Cancel", "the withdrawal is published as a CAP Cancel")
 print("country end to end: all checks passed")

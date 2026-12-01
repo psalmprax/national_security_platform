@@ -18,9 +18,10 @@ import { useSelectedAlert } from '@/components/incidents/AlertDrawer';
 import { MissionBoard } from '@/components/ops/MissionBoard';
 import { FleetList, fleetSummary } from '@/components/ops/FleetList';
 import { PublicAlertDialog } from '@/components/ops/PublicAlertDialog';
+import { WarningsPanel } from '@/components/ops/WarningsPanel';
 
 type QFilter = 'priority' | 'all';
-type Side = 'missions' | 'fleet';
+type Side = 'missions' | 'fleet' | 'warnings';
 
 function TacticalView() {
     const { permissions } = useAuth();
@@ -148,11 +149,14 @@ function TacticalView() {
                                     items={[
                                         { id: 'missions', label: 'Missions', count: missions.data?.length },
                                         { id: 'fleet', label: 'Fleet', count: assets.data?.length },
+                                        { id: 'warnings', label: 'Warnings' },
                                     ]}
                                 />
                             </div>
                             <div className="min-h-0 flex-1 overflow-y-auto">
-                                {side === 'missions' ? (
+                                {side === 'warnings' ? (
+                                    <WarningsPanel canIssue={can(permissions, 'broadcastPublicAlert')} onNew={() => setBroadcast(true)} />
+                                ) : side === 'missions' ? (
                                     !can(permissions, 'viewMissions') ? (
                                         <EmptyState title="Missions are not available to your role" />
                                     ) : missions.isError ? (

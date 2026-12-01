@@ -108,7 +108,7 @@ func TestSensorLoginRefusals(t *testing.T) {
 	}
 }
 
-func TestAppUserLoginGrantsOnlyTheirInbox(t *testing.T) {
+func TestAppUserLoginGrantsOnlyTheirInboxAndPublicWarnings(t *testing.T) {
 	f := newFixture(t)
 	alice, bob := uuid.New(), uuid.New()
 	f.users["alice-token"] = alice
@@ -117,7 +117,8 @@ func TestAppUserLoginGrantsOnlyTheirInbox(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(g.Sub) != 1 || g.Sub[0] != "nsp.v1.ng.users."+alice.String()+".inbox" || len(g.Pub) != 1 || !strings.HasSuffix(g.Pub[0], alice.String()+".presence") {
+	if len(g.Sub) != 2 || g.Sub[0] != "nsp.v1.ng.users."+alice.String()+".inbox" || g.Sub[1] != "nsp.v1.ng.warnings" ||
+		len(g.Pub) != 1 || !strings.HasSuffix(g.Pub[0], alice.String()+".presence") {
 		t.Fatalf("grant = %+v", g)
 	}
 	if !g.Expires.Equal(f.expiry) {

@@ -15,6 +15,7 @@ import (
 	"national_security_platform/backend/core-api/internal/inbox"
 	"national_security_platform/backend/core-api/internal/mq"
 	"national_security_platform/backend/core-api/internal/push"
+	"national_security_platform/backend/core-api/internal/warnings"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
@@ -137,5 +138,8 @@ func handleInboxLive(w http.ResponseWriter, r *http.Request) {
 		"tls":      tls,
 		"username": brokerauth.UserPrefix + id.String(),
 		"topic":    inbox.Topic(notifier.Tenant, id),
+		// Public warnings for the whole country; the app shows first those
+		// for where the phone is.
+		"warnings_topic": warnings.Topic(notifier.Tenant),
 	})
 }

@@ -16,6 +16,7 @@ import 'services/subscription_service.dart';
 import 'services/device_position.dart';
 import 'services/duress_reporter.dart';
 import 'services/deployment_service.dart';
+import 'services/warnings_service.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -54,6 +55,12 @@ void main() async {
   // Messages for the signed-in user: live over MQTT while the app is open,
   // push notifications while it is closed.
   final inboxService = InboxService(apiService);
+  // Public warnings for the country, live on the same link; those for where
+  // the phone is come first.
+  final warningsService =
+      WarningsService(apiService, position: DevicePosition().current);
+  inboxService.onWarning = warningsService.receive;
+  warningsService.load();
   final pushService = PushService(apiService);
   String? inboxToken;
   void followSession() {
@@ -82,7 +89,10 @@ void main() async {
   authService.addListener(followSession);
   followSession();
   // Catch up when the app returns to the foreground.
-  AppLifecycleListener(onResume: inboxService.resume);
+  AppLifecycleListener(onResume: () {
+    inboxService.resume();
+    warningsService.load();
+  });
 
   runApp(
     MultiProvider(
@@ -94,6 +104,7 @@ void main() async {
         Provider<SyncService>.value(value: syncService),
         ChangeNotifierProvider<SettingsService>.value(value: settingsService),
         ChangeNotifierProvider<InboxService>.value(value: inboxService),
+        ChangeNotifierProvider<WarningsService>.value(value: warningsService),
         ChangeNotifierProvider<DeploymentService>.value(
             value: deploymentService),
       ],

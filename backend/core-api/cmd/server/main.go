@@ -239,6 +239,7 @@ func main() {
 	startInbox()
 	startSensorIngest(context.Background(), alertService, intelClient)
 	startInbound(alertService, smsService, intelClient)
+	startWarnings(ctx)
 	handlers.OnIncidentCreated = func(id uuid.UUID) { notify(func(ctx context.Context) { notifier.NewIncident(ctx, id) }) }
 
 	h := handlers.NewHandler(db.Pool, log.Default(), storageProvider)
@@ -334,6 +335,8 @@ func main() {
 	handlers.RegisterAnonymousTipRoutes(r, h) // Anonymous tip submission is public
 	// Reports by SMS and USSD, from the SMS gateway (token or signature).
 	registerInboundRoutes(r)
+	// Public warnings in force, and this deployment's CAP feed (public).
+	registerPublicWarningRoutes(r)
 
 	// Logging & telemetry
 	r.Post("/api/v1/logs", handlers.HandleLog)
@@ -386,7 +389,12 @@ func main() {
 
 		// Feature routes. Each registers its own permission guards (route-level
 		// RequirePermission or HasPermission checks inside the handler).
-		handlers.RegisterPublicAlertRoutes(r, h)
+		r.With(perm("public_alerts.broadcast")).Post("/api/v1/public-alerts", handleLegacyPublicAlert)
+		r.Get("/api/v1/public-alerts", handleListWarnings)
+		r.Get("/api/v1/warnings", handleListWarnings)
+		r.With(perm("public_alerts.broadcast")).Post("/api/v1/warnings", handleIssueWarning)
+		r.With(perm("public_alerts.broadcast")).Post("/api/v1/warnings/{id}/cancel", handleCancelWarning)
+		r.With(perm("public_alerts.broadcast")).Post("/api/v1/cap/ingest", handleCAPIngest)
 		handlers.RegisterSafetyScoreRoutes(r, h)
 		handlers.RegisterAdminTipRoutes(r, h)
 		handlers.RegisterSOSRoutes(r, h)

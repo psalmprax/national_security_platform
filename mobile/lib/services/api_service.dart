@@ -290,6 +290,27 @@ class ApiService {
     }
   }
 
+  /// Public warnings in force (no sign-in needed); with a position, each
+  /// says whether the position is in its area.
+  Future<List<Map<String, dynamic>>?> fetchActiveWarnings(
+      {double? latitude, double? longitude}) async {
+    try {
+      final q = latitude != null && longitude != null
+          ? '?lat=$latitude&lon=$longitude'
+          : '';
+      final response =
+          await http.get(Uri.parse('$_baseUrl/api/v1/warnings/active$q'));
+      if (response.statusCode != 200) return null;
+      final data = jsonDecode(response.body);
+      final list = data is Map ? data['warnings'] : null;
+      if (list is! List) return null;
+      return list.whereType<Map<String, dynamic>>().toList();
+    } catch (e) {
+      debugPrint('Warnings error: $e');
+      return null;
+    }
+  }
+
   Future<bool> markInboxRead(String id, String token) async {
     try {
       final response = await http.post(

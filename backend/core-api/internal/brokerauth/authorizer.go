@@ -153,9 +153,10 @@ func (a *Authorizer) authorizeUser(ctx context.Context, idText, token string) (*
 		return nil, fmt.Errorf("%w: user %s: session expired", ErrDenied, id)
 	}
 	return &Grant{
-		Name:    "user " + id.String(),
-		Pub:     []string{UserPresence(a.Tenant, id)},
-		Sub:     []string{UserInbox(a.Tenant, id)},
+		Name: "user " + id.String(),
+		Pub:  []string{UserPresence(a.Tenant, id)},
+		// Their own inbox, and the country's public warnings.
+		Sub:     []string{UserInbox(a.Tenant, id), fmt.Sprintf("nsp.v1.%s.warnings", a.Tenant)},
 		Expires: exp,
 	}, nil
 }

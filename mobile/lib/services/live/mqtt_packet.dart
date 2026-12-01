@@ -68,9 +68,17 @@ Uint8List encodeConnect({
 }
 
 /// SUBSCRIBE to one topic at QoS 1.
-Uint8List encodeSubscribe(int packetId, String topic) {
-  return _packet((MqttType.subscribe << 4) | 0x02,
-      [packetId >> 8, packetId & 0xff, ..._string(topic), 1]);
+Uint8List encodeSubscribe(int packetId, String topic) =>
+    encodeSubscribeMany(packetId, [topic]);
+
+/// SUBSCRIBE to several topics at QoS 1 in one packet; the broker answers
+/// with one return code per topic, in order.
+Uint8List encodeSubscribeMany(int packetId, List<String> topics) {
+  return _packet((MqttType.subscribe << 4) | 0x02, [
+    packetId >> 8,
+    packetId & 0xff,
+    for (final t in topics) ...[..._string(t), 1],
+  ]);
 }
 
 Uint8List encodePuback(int packetId) =>

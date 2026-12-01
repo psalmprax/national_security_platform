@@ -44,6 +44,8 @@ void main() {
   test('SUBSCRIBE asks for QoS 1 on one topic', () {
     expect(
         encodeSubscribe(7, 'a/b'), [0x82, 8, 0, 7, 0, 3, 0x61, 0x2f, 0x62, 1]);
+    expect(encodeSubscribeMany(7, ['a', 'bc']),
+        [0x82, 11, 0, 7, 0, 1, 0x61, 1, 0, 2, 0x62, 0x63, 1]);
   });
 
   test('long passwords use a multi-byte remaining length', () {

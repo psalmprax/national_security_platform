@@ -1,83 +1,95 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import { Megaphone, TriangleAlert } from 'lucide-react';
-import { Alert, apiFetch } from '@/lib/api';
-import { formatCoord, humanize } from '@/lib/format';
+import { Alert } from '@/lib/api';
+import { request } from '@/lib/queries';
+import { humanize } from '@/lib/format';
+import { useAdminLabels, useAreas } from '@/lib/deployment';
+import { CATEGORIES, CERTAINTIES, EMPTY_WARNING, PublicWarning, RESPONSES, SEVERITIES, URGENCIES, WarningForm, warningRequest } from '@/lib/warnings';
 import { Button } from '@/components/ui/button';
 import { FormField, Input, Select, Textarea } from '@/components/ui/form';
 import { Dialog } from '@/components/ui/overlay';
 import { Notice } from '@/components/ui/feedback';
+import { Segmented } from '@/components/ui/tabs';
 
 /**
- * Compose a public safety broadcast. Sending notifies members of the public in
- * the radius, so it requires an explicit second confirmation.
+ * Compose a public warning (CAP 1.2). Sending tells every phone with the app
+ * open, rings the phones of people in the area, and publishes the warning
+ * in the deployment's CAP feed, so it asks for a second confirmation.
  */
 export function PublicAlertDialog({ open, onClose, alert }: { open: boolean; onClose: () => void; alert?: Alert | null }) {
-    const [title, setTitle] = useState('');
-    const [message, setMessage] = useState('');
-    const [level, setLevel] = useState('warning');
-    const [radiusKm, setRadiusKm] = useState('5');
-    const [hours, setHours] = useState('6');
-    const [lat, setLat] = useState('');
-    const [lon, setLon] = useState('');
+    const qc = useQueryClient();
+    const labels = useAdminLabels();
+    const level1 = useAreas(1, { enabled: open });
+    const level2 = useAreas(2, { enabled: open });
+    const [form, setForm] = useState<WarningForm>(EMPTY_WARNING);
+    const [error, setError] = useState<string | null>(null);
     const [confirming, setConfirming] = useState(false);
     const [sending, setSending] = useState(false);
+    const set = <K extends keyof WarningForm>(k: K, v: WarningForm[K]) => setForm((f) => ({ ...f, [k]: v }));
 
     useEffect(() => {
         if (!open) return;
         setConfirming(false);
+        setError(null);
         if (alert) {
-            setTitle(`${humanize(alert.alert_type)} reported near ${alert.lga_name || alert.state_name || 'your area'}`);
-            setLat(String(alert.latitude));
-            setLon(String(alert.longitude));
-            setLevel(String(alert.priority_class).toUpperCase() === 'CRITICAL' ? 'critical' : 'warning');
+            const place = alert.lga_name || alert.state_name || '';
+            // The incident's own district, if it is one of the country's areas.
+            const district = (level2.data ?? []).find((a) => a.name === alert.lga_name);
+            setForm({
+                ...EMPTY_WARNING,
+                event: humanize(alert.alert_type),
+                headline: `${humanize(alert.alert_type)} reported${place ? ` in ${place}` : ''}`,
+                severity: String(alert.priority_class).toUpperCase() === 'CRITICAL' ? 'Extreme' : 'Severe',
+                where: district ? 'areas' : 'circle',
+                areas: district ? [district.id] : [],
+                lat: String(alert.latitude),
+                lon: String(alert.longitude),
+                relatedAlertId: alert.id,
+            });
+        } else {
+            setForm(EMPTY_WARNING);
         }
-    }, [open, alert]);
+    }, [open, alert, level2.data]);
 
-    const latN = parseFloat(lat);
-    const lonN = parseFloat(lon);
-    const radius = Math.round(parseFloat(radiusKm) * 1000);
-    const valid =
-        title.trim().length > 0 &&
-        message.trim().length > 0 &&
-        Number.isFinite(latN) &&
-        Number.isFinite(lonN) &&
-        radius >= 100 &&
-        radius <= 50_000 &&
-        +hours >= 1 &&
-        +hours <= 72;
+    const areaOptions = useMemo(
+        () => [
+            ...(level1.data ?? []).map((a) => ({ id: a.id, label: `${a.name} (${labels.level1})` })),
+            ...(level2.data ?? []).map((a) => ({ id: a.id, label: a.parent_name ? `${a.name}, ${a.parent_name}` : a.name })),
+        ],
+        [level1.data, level2.data, labels.level1]
+    );
+    const chosen = areaOptions.filter((o) => form.areas.includes(o.id));
+
+    const review = () => {
+        const r = warningRequest(form);
+        setError(r.error ?? null);
+        if (r.body) setConfirming(true);
+    };
 
     const send = async () => {
+        const { body } = warningRequest(form);
+        if (!body) return;
         setSending(true);
         try {
-            const res = await apiFetch('/api/v1/public-alerts', {
-                method: 'POST',
-                body: JSON.stringify({
-                    title: title.trim(),
-                    message: message.trim(),
-                    alert_level: level,
-                    alert_type: alert?.alert_type,
-                    latitude: latN,
-                    longitude: lonN,
-                    radius_meters: radius,
-                    related_alert_id: alert?.id ?? null,
-                    expires_in_hours: Math.round(+hours),
-                }),
+            await request<PublicWarning>('/api/v1/warnings', { method: 'POST', body: JSON.stringify(body) });
+            toast.success(form.exercise ? 'Exercise warning sent to test phones' : 'Public warning sent', {
+                description: 'Phones with the app open have it now; phones in the area are being notified.',
             });
-            const body = await res.json().catch(() => ({}));
-            if (!res.ok) throw new Error(body?.message || (await res.text().catch(() => '')) || 'Broadcast failed');
-            toast.success('Public alert sent', {
-                description: typeof body.affected_count === 'number' ? `${body.affected_count} app users in range notified` : undefined,
-            });
+            qc.invalidateQueries({ queryKey: ['warnings'] });
             onClose();
         } catch (e) {
-            toast.error((e as Error).message || 'Broadcast failed');
+            toast.error((e as Error).message || 'Warning not sent');
         } finally {
             setSending(false);
         }
     };
+
+    const whereText =
+        form.where === 'country' ? 'the whole country' : form.where === 'areas' ? chosen.map((c) => c.label).join(', ') : `${form.radiusKm} km around ${form.lat}, ${form.lon}`;
 
     return (
         <Dialog
@@ -86,10 +98,10 @@ export function PublicAlertDialog({ open, onClose, alert }: { open: boolean; onC
             size="lg"
             title={
                 <span className="flex items-center gap-2">
-                    <Megaphone className="h-4 w-4 text-accent" /> Broadcast public safety alert
+                    <Megaphone className="h-4 w-4 text-accent" /> Warn the public
                 </span>
             }
-            description="Sent as a push notification to app users inside the radius."
+            description="Sent to phones in the area and published in the deployment's CAP 1.2 feed for other agencies."
             footer={
                 confirming ? (
                     <>
@@ -97,7 +109,7 @@ export function PublicAlertDialog({ open, onClose, alert }: { open: boolean; onC
                             Back
                         </Button>
                         <Button variant="primary" onClick={send} loading={sending}>
-                            Send to the public
+                            {form.exercise ? 'Send exercise' : 'Send to the public'}
                         </Button>
                     </>
                 ) : (
@@ -105,8 +117,8 @@ export function PublicAlertDialog({ open, onClose, alert }: { open: boolean; onC
                         <Button variant="ghost" onClick={onClose}>
                             Cancel
                         </Button>
-                        <Button variant="primary" disabled={!valid} onClick={() => setConfirming(true)}>
-                            Review broadcast
+                        <Button variant="primary" onClick={review}>
+                            Review warning
                         </Button>
                     </>
                 )
@@ -114,46 +126,126 @@ export function PublicAlertDialog({ open, onClose, alert }: { open: boolean; onC
         >
             {confirming ? (
                 <div className="space-y-4">
-                    <Notice tone="warning" icon={<TriangleAlert className="h-4 w-4" />} title="This cannot be recalled">
-                        Members of the public within {radiusKm} km of {formatCoord(latN, lonN)} will be notified immediately. The alert stays active for{' '}
-                        {hours} hours.
+                    <Notice tone="warning" icon={<TriangleAlert className="h-4 w-4" />} title={form.exercise ? 'Exercise only' : 'Phones will ring'}>
+                        {form.exercise
+                            ? 'Only test phones receive exercises; the public does not.'
+                            : `People in ${whereText} are notified at once. The warning stays in force for ${form.hours} hours unless you withdraw it.`}
                     </Notice>
                     <div className="rounded-md border border-line bg-raised p-4">
-                        <div className="eyebrow mb-1">{level}</div>
-                        <div className="text-md font-semibold text-fg">{title}</div>
-                        <p className="mt-1 whitespace-pre-wrap text-sm text-fg-muted">{message}</p>
+                        <div className="eyebrow mb-1">
+                            {form.severity} · {form.urgency} · {form.event}
+                        </div>
+                        <div className="text-md font-semibold text-fg">{form.headline}</div>
+                        {form.instruction && <p className="mt-1 text-sm font-medium text-fg">{form.instruction}</p>}
+                        {form.description && <p className="mt-1 whitespace-pre-wrap text-sm text-fg-muted">{form.description}</p>}
+                        <p className="mt-2 text-xs text-fg-subtle">Where: {whereText}</p>
                     </div>
                 </div>
             ) : (
                 <div className="grid grid-cols-2 gap-4">
-                    <FormField label="Headline" htmlFor="pa-title" required className="col-span-2">
-                        <Input id="pa-title" maxLength={200} value={title} onChange={(e) => setTitle(e.target.value)} />
+                    <FormField label="What" htmlFor="w-event" required hint="The hazard, e.g. Flooding, Armed attack">
+                        <Input id="w-event" maxLength={100} value={form.event} onChange={(e) => set('event', e.target.value)} />
                     </FormField>
-                    <FormField label="Message" htmlFor="pa-msg" required className="col-span-2" hint="Plain language. Say what to do, not only what happened.">
-                        <Textarea id="pa-msg" value={message} onChange={(e) => setMessage(e.target.value)} placeholder="Avoid the area around … Stay indoors and follow instructions from security personnel." />
-                    </FormField>
-                    <FormField label="Level" htmlFor="pa-level">
-                        <Select id="pa-level" value={level} onChange={(e) => setLevel(e.target.value)}>
-                            <option value="info">Information</option>
-                            <option value="warning">Warning</option>
-                            <option value="critical">Critical</option>
-                            <option value="emergency">Emergency</option>
+                    <FormField label="Kind" htmlFor="w-cat">
+                        <Select id="w-cat" value={form.category} onChange={(e) => set('category', e.target.value)}>
+                            {Object.entries(CATEGORIES).map(([k, v]) => (
+                                <option key={k} value={k}>
+                                    {v}
+                                </option>
+                            ))}
                         </Select>
                     </FormField>
-                    <div className="grid grid-cols-2 gap-3">
-                        <FormField label="Radius (km)" htmlFor="pa-r" error={radius < 100 || radius > 50000 ? '0.1–50 km' : undefined}>
-                            <Input id="pa-r" type="number" min={0.1} max={50} step={0.5} value={radiusKm} onChange={(e) => setRadiusKm(e.target.value)} />
+                    <FormField label="Headline" htmlFor="w-head" required className="col-span-2" hint="What phones show first. Plain words.">
+                        <Input id="w-head" maxLength={160} value={form.headline} onChange={(e) => set('headline', e.target.value)} />
+                    </FormField>
+                    <FormField label="What people should do" htmlFor="w-instr" className="col-span-2">
+                        <Input id="w-instr" maxLength={2000} value={form.instruction} onChange={(e) => set('instruction', e.target.value)} placeholder="Stay indoors. Avoid the river road." />
+                    </FormField>
+                    <FormField label="Details" htmlFor="w-desc" className="col-span-2">
+                        <Textarea id="w-desc" value={form.description} onChange={(e) => set('description', e.target.value)} />
+                    </FormField>
+                    <div className="col-span-2 grid grid-cols-4 gap-3">
+                        <FormField label="Severity" htmlFor="w-sev">
+                            <Select id="w-sev" value={form.severity} onChange={(e) => set('severity', e.target.value)}>
+                                {SEVERITIES.map((v) => (
+                                    <option key={v}>{v}</option>
+                                ))}
+                            </Select>
                         </FormField>
-                        <FormField label="Active (hours)" htmlFor="pa-h" error={+hours < 1 || +hours > 72 ? '1–72 h' : undefined}>
-                            <Input id="pa-h" type="number" min={1} max={72} value={hours} onChange={(e) => setHours(e.target.value)} />
+                        <FormField label="Urgency" htmlFor="w-urg">
+                            <Select id="w-urg" value={form.urgency} onChange={(e) => set('urgency', e.target.value)}>
+                                {URGENCIES.map((v) => (
+                                    <option key={v}>{v}</option>
+                                ))}
+                            </Select>
+                        </FormField>
+                        <FormField label="Certainty" htmlFor="w-cert">
+                            <Select id="w-cert" value={form.certainty} onChange={(e) => set('certainty', e.target.value)}>
+                                {CERTAINTIES.map((v) => (
+                                    <option key={v}>{v}</option>
+                                ))}
+                            </Select>
+                        </FormField>
+                        <FormField label="Action" htmlFor="w-resp">
+                            <Select id="w-resp" value={form.response} onChange={(e) => set('response', e.target.value)}>
+                                {Object.entries(RESPONSES).map(([k, v]) => (
+                                    <option key={k} value={k}>
+                                        {v}
+                                    </option>
+                                ))}
+                            </Select>
                         </FormField>
                     </div>
-                    <FormField label="Latitude" htmlFor="pa-lat" required>
-                        <Input id="pa-lat" className="font-mono" value={lat} onChange={(e) => setLat(e.target.value)} />
+                    <div className="col-span-2">
+                        <Segmented<WarningForm['where']>
+                            size="sm"
+                            value={form.where}
+                            onChange={(v) => set('where', v)}
+                            items={[
+                                { id: 'areas', label: `${labels.level1_plural} and ${labels.level2_plural.toLowerCase()}` },
+                                { id: 'circle', label: 'Around a point' },
+                                { id: 'country', label: 'Whole country' },
+                            ]}
+                        />
+                    </div>
+                    {form.where === 'areas' && (
+                        <FormField label="Areas" htmlFor="w-areas" className="col-span-2" hint="Hold Ctrl or ⌘ to choose several">
+                            <Select
+                                id="w-areas"
+                                multiple
+                                size={6}
+                                value={form.areas}
+                                onChange={(e) => set('areas', Array.from(e.target.selectedOptions).map((o) => o.value))}
+                            >
+                                {areaOptions.map((o) => (
+                                    <option key={o.id} value={o.id}>
+                                        {o.label}
+                                    </option>
+                                ))}
+                            </Select>
+                        </FormField>
+                    )}
+                    {form.where === 'circle' && (
+                        <div className="col-span-2 grid grid-cols-3 gap-3">
+                            <FormField label="Latitude" htmlFor="w-lat">
+                                <Input id="w-lat" className="font-mono" value={form.lat} onChange={(e) => set('lat', e.target.value)} />
+                            </FormField>
+                            <FormField label="Longitude" htmlFor="w-lon">
+                                <Input id="w-lon" className="font-mono" value={form.lon} onChange={(e) => set('lon', e.target.value)} />
+                            </FormField>
+                            <FormField label="Radius (km)" htmlFor="w-rad">
+                                <Input id="w-rad" inputMode="decimal" value={form.radiusKm} onChange={(e) => set('radiusKm', e.target.value)} />
+                            </FormField>
+                        </div>
+                    )}
+                    <FormField label="In force for (hours)" htmlFor="w-h">
+                        <Input id="w-h" type="number" min={1} max={168} value={form.hours} onChange={(e) => set('hours', e.target.value)} />
                     </FormField>
-                    <FormField label="Longitude" htmlFor="pa-lon" required>
-                        <Input id="pa-lon" className="font-mono" value={lon} onChange={(e) => setLon(e.target.value)} />
-                    </FormField>
+                    <label className="mt-6 flex items-center gap-2 text-sm text-fg-muted">
+                        <input type="checkbox" checked={form.exercise} onChange={(e) => set('exercise', e.target.checked)} />
+                        Exercise (test phones only)
+                    </label>
+                    {error && <p className="col-span-2 text-sm text-critical">{error}</p>}
                 </div>
             )}
         </Dialog>

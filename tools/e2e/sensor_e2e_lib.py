@@ -25,6 +25,20 @@ def session_token(user_id: str) -> str:
 TOKEN = session_token(os.environ["E2E_USER_ID"])
 
 
+def raw(method: str, path: str, data: bytes | None = None, content_type: str = "", auth=True):
+    """A request whose body and answer are not JSON (XML, forms)."""
+    req = urllib.request.Request(API + path, method=method, data=data)
+    if content_type:
+        req.add_header("Content-Type", content_type)
+    if auth:
+        req.add_header("Authorization", "Bearer " + TOKEN)
+    try:
+        with urllib.request.urlopen(req, timeout=10) as r:
+            return r.status, r.read().decode()
+    except urllib.error.HTTPError as e:
+        return e.code, e.read().decode()
+
+
 def call(method: str, path: str, body=None, auth=True):
     # The API limits each address to 5 requests a second (burst 10); a check
     # that goes faster waits and tries again rather than failing.
