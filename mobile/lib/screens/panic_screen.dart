@@ -8,6 +8,7 @@ import '../services/persistence_service.dart';
 import '../services/sync_service.dart';
 import '../services/auth_service.dart';
 import '../services/ads_service.dart';
+import 'inbox_screen.dart';
 import 'settings_screen.dart';
 
 class PanicScreen extends StatefulWidget {
@@ -138,6 +139,7 @@ class _PanicScreenState extends State<PanicScreen> {
                   ),
                 ],
               ),
+              const InboxButton(),
               IconButton(
                 icon:
                     const Icon(Icons.settings, color: Colors.white24, size: 20),

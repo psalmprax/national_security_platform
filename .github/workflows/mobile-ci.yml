@@ -2,9 +2,10 @@ name: Mobile App CI
 
 on:
   push:
-    branches: [ "main" ]
+    branches: [ "main", "stage" ]
     paths:
       - "mobile/**"
+      - ".github/workflows/mobile-ci.yml"
   pull_request:
     branches: [ "main" ]
     paths:
@@ -34,13 +35,24 @@ jobs:
         run: flutter pub get
 
       - name: Verify formatting
+        id: format
         run: dart format --output=none --set-exit-if-changed .
 
+      - name: Show the formatting changes needed
+        if: steps.format.outcome == 'failure'
+        run: |
+          dart format . > /dev/null
+          git diff --stat
+          git diff
+
       - name: Analyze
+        if: ${{ !cancelled() }}
         run: flutter analyze
 
       - name: Run Tests
+        if: ${{ !cancelled() }}
         run: flutter test
 
       - name: Build Android APK (Debug)
+        if: ${{ !cancelled() }}
         run: flutter build apk --debug

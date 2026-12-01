@@ -219,4 +219,51 @@ class ApiService {
       return false;
     }
   }
+
+  /// The signed-in user's messages, newest first. Null if unreachable.
+  Future<List<Map<String, dynamic>>?> fetchInbox(String token,
+      {int limit = 50}) async {
+    try {
+      final response = await http.get(
+        Uri.parse('$_baseUrl/api/v1/inbox?limit=$limit'),
+        headers: {'Authorization': 'Bearer $token'},
+      );
+      if (response.statusCode != 200) return null;
+      final data = jsonDecode(response.body);
+      if (data is! List) return null;
+      return data.whereType<Map<String, dynamic>>().toList();
+    } catch (e) {
+      debugPrint('Inbox fetch error: $e');
+      return null;
+    }
+  }
+
+  /// Where and how to open the live link (MQTT) for the signed-in user.
+  Future<Map<String, dynamic>?> fetchInboxLive(String token) async {
+    try {
+      final response = await http.get(
+        Uri.parse('$_baseUrl/api/v1/inbox/live'),
+        headers: {'Authorization': 'Bearer $token'},
+      );
+      if (response.statusCode != 200) return null;
+      final data = jsonDecode(response.body);
+      return data is Map<String, dynamic> ? data : null;
+    } catch (e) {
+      debugPrint('Live link settings error: $e');
+      return null;
+    }
+  }
+
+  Future<bool> markInboxRead(String id, String token) async {
+    try {
+      final response = await http.post(
+        Uri.parse('$_baseUrl/api/v1/inbox/$id/read'),
+        headers: {'Authorization': 'Bearer $token'},
+      );
+      return response.statusCode == 200;
+    } catch (e) {
+      debugPrint('Inbox read error: $e');
+      return false;
+    }
+  }
 }

@@ -3,6 +3,7 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'api_service.dart';
 import 'biometric_service.dart';
+import 'token_claims.dart';
 import 'dart:math';
 import 'dart:convert';
 import 'package:crypto/crypto.dart';
@@ -52,10 +53,10 @@ class AuthService extends ChangeNotifier {
     final response = await _apiService.login(phoneNumber, password);
     if (response != null && response['success'] == true) {
       _token = response['token'];
-      // In a real app, we'd decode the JWT to get userId and role
-      // or the API would return them. For now, we mock them.
-      _userId = '550e8400-e29b-41d4-a716-446655440000';
-      _role = 'TRADITIONAL_RULER';
+      // Who we are signed in as comes from the session token itself.
+      final claims = tokenClaims(_token);
+      _userId = claims?['user_id'] as String?;
+      _role = claims?['role'] as String?;
 
       if (kIsWeb) {
         _isAuthenticated = true;

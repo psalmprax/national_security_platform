@@ -7,6 +7,7 @@ import 'services/persistence_service.dart';
 import 'services/api_service.dart';
 import 'services/sync_service.dart';
 import 'services/auth_service.dart';
+import 'services/inbox_service.dart';
 import 'services/biometric_service.dart';
 import 'services/settings_service.dart';
 import 'services/ads_service.dart';
@@ -35,6 +36,23 @@ void main() async {
   final syncService = SyncService(persistenceService, apiService, authService);
   syncService.startAutoSync();
 
+  // Messages for the signed-in user, received live over MQTT.
+  final inboxService = InboxService(apiService);
+  String? inboxToken;
+  void followSession() {
+    final token = authService.isAuthenticated ? authService.token : null;
+    if (token == inboxToken) return;
+    inboxToken = token;
+    if (token == null) {
+      inboxService.stop();
+    } else {
+      inboxService.start(token: token, duress: authService.duressMode);
+    }
+  }
+
+  authService.addListener(followSession);
+  followSession();
+
   runApp(
     MultiProvider(
       providers: [
@@ -44,6 +62,7 @@ void main() async {
         Provider<ApiService>.value(value: apiService),
         Provider<SyncService>.value(value: syncService),
         ChangeNotifierProvider<SettingsService>.value(value: settingsService),
+        ChangeNotifierProvider<InboxService>.value(value: inboxService),
       ],
       child: const CommunityAlertApp(),
     ),
