@@ -30,19 +30,13 @@ jobs:
           SH
           chmod +x /tmp/report.sh
       - run: flutter pub get
-      - name: Temporary scaffolding (not committed)
+      - name: Compile the app's Dart code (no Gradle)
         run: |
           mkdir -p assets/images
-          flutter create --platforms=android --org ng.gov.nsp . > /dev/null
-      - name: Build
+          /tmp/report.sh "K1 dart compile (flutter build bundle)" bash -c 'flutter build bundle --debug 2>&1 | tail -25; echo; ls -la build/flutter_assets/kernel_blob.bin 2>&1'
+      - name: Same compile on the commit before the mobile change
         run: |
-          flutter build apk --debug > /tmp/build.txt 2>&1 || true
-      - name: What went wrong
-        run: |
-          /tmp/report.sh "A1 what went wrong" bash -c 'grep -n -A14 "What went wrong" /tmp/build.txt | head -60'
-      - name: Dart compile errors
-        run: |
-          /tmp/report.sh "A2 dart compile errors" bash -c 'grep -E "^(lib|test)/.*rror|Error: " /tmp/build.txt | head -30; grep -E "Built build|BUILD FAILED|BUILD SUCCESSFUL" /tmp/build.txt'
-      - name: Plugin and toolchain notes
-        run: |
-          /tmp/report.sh "A3 plugin warnings" bash -c 'grep -iE "namespace|Android Gradle Plugin|Kotlin|compileSdk|minSdk" /tmp/build.txt | sort -u | head -25'
+          git fetch --depth=50 origin stage
+          git checkout -q 8eb34aa -- lib
+          rm -rf build
+          /tmp/report.sh "K0 dart compile BEFORE change (8eb34aa)" bash -c 'flutter build bundle --debug 2>&1 | tail -10; ls -la build/flutter_assets/kernel_blob.bin 2>&1'
