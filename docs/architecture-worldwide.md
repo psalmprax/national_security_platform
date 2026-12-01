@@ -63,6 +63,8 @@ A deployment names its country with `NSP_COUNTRY` (ISO 3166-1, for example `GH` 
 - **Its own areas.** First- and second-level areas (states and LGAs in Nigeria, regions and districts in Ghana, counties and sub-counties in Kenya) are loaded once per deployment with `geo-import -country GH -all` (geoBoundaries gbOpen, open licences) or from the country's official GeoJSON with `-file`. The national outline can be replaced by the official one with `-level 0`. Areas with the same code or name are updated in place; the rest of that level is retired, not deleted.
 - **Its own words, time and numbers.** Labels for the two levels (State/LGA, Region/District, County/Sub-county; `NSP_ADMIN1_LABEL` and `NSP_ADMIN2_LABEL` override), the country's time zone (IANA; `NSP_TIMEZONE` overrides) and its dialling code reach the dashboard through `GET /api/v1/deployment`.
 - **Place names from its own areas.** An incident is named after the area that contains it, or the nearest within 25 km (coasts, borders); otherwise it is "Unknown". Safety scores, search and response-team matching use the same areas. Another country's areas are never used.
+- **Across the border.** An incident outside the national outline (the official one if imported, else the built-in one, accurate to about 1 km) is named after the country it is in, for example "Togo (across the border)", rather than after the nearest home district; it does not count towards the country's own areas or safety scores. Points at sea, or within the few hundred metres where two borders do not quite meet, keep the nearest-area rule (25 km).
+- **Seeing the border.** The offline map fills its panel: the country in the middle, its neighbours drawn faintly around it with their names, so an incident just across the border is visibly on the other side. The street map draws disputed borders from the country's own point of view where Mapbox has one (China, India, Japan, United States), or from `NSP_MAP_WORLDVIEW`.
 - **No invented positions.** A report or SOS sent without a position fix uses the device's last known position (marked `LAST_KNOWN`), or goes out with no position (`UNKNOWN`) rather than at a made-up place; the SOS is still accepted and responders are told.
 
 | Element | Status | Notes |
@@ -71,6 +73,9 @@ A deployment names its country with `NSP_COUNTRY` (ISO 3166-1, for example `GH` 
 | `GET /api/v1/deployment` (public) and `GET /api/v1/geo/areas` | Built | Used by the sign-in page, maps, labels and clocks. |
 | Area import (geoBoundaries or official files), outline override | Built | `cmd/geo-import`; CI imports Ghana and checks the result end to end. |
 | Area names per country across the dashboard | Built | Tables, filters, search, strategic overview, agency jurisdiction. |
+| Incidents across the border named after their country | Built | `geo.Locator`; CI checks a report from Kpalimé, Togo, on the Ghana deployment. |
+| Neighbours on the offline map; street-map border point of view | Built | `/api/v1/deployment` `neighbours`, `map.worldview`. |
+| Sharing a cross-border incident with the neighbour's deployment | Designed only | Each country's deployment is separate (section 2). |
 | Reports and SOS without a position fix | Built | App: `PositionFix`; server: `location_source` `LAST_KNOWN` / `UNKNOWN`. |
 | Self-hosted map tiles for offline street maps | Partly built | `NSP_MAP_STYLE_URL` picks the street-map style; the offline SVG map needs no tiles. A MapLibre build with the country's own tiles is still to do. |
 | Nigerian demo incidents and users from early migrations | Designed only | Seeded in every database; a non-Nigerian deployment should remove them before go-live. |

@@ -395,6 +395,15 @@ func GetRecentAlerts(ctx context.Context, limit int, clearanceLevel string) ([]m
 		// Redact below the viewer's clearance; decrypt at or above it.
 		ReleaseAlert(&alert, clearanceLevel)
 
+		// Across the border: name the country it is in, not the nearest
+		// home area (which the 25 km fallback may have picked).
+		if OutsideCountry != nil && alert.LocationSource != "UNKNOWN" {
+			if iso2, name, outside := OutsideCountry(alert.Longitude, alert.Latitude); outside {
+				alert.CountryCode, alert.CountryName = iso2, name
+				lgaName, stateName = "Unknown", "Unknown"
+			}
+		}
+
 		// Set the resolved location
 		alert.LGAName = &lgaName
 		alert.StateName = &stateName

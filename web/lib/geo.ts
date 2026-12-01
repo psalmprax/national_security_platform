@@ -21,9 +21,14 @@ export function ringsOf(geom: Geometry | null | undefined): number[][][] {
     return [];
 }
 
-/** Moves a longitude east of the antimeridian when the map view crosses it (Fiji, Russia). */
+/**
+ * Moves a longitude by whole turns to the copy nearest the map view, so a
+ * view across the antimeridian (Fiji, Russia) and outlines kept past ±180°
+ * (the United States, Russia) line up.
+ */
 export function wrapLon(lon: number, bounds: Bounds): number {
-    return bounds[2] > 180 && lon < bounds[0] ? lon + 360 : lon;
+    const centre = (bounds[0] + bounds[2]) / 2;
+    return lon + Math.round((centre - lon) / 360) * 360;
 }
 
 /** Even-odd test over every ring, so holes and islands are both handled. */
@@ -52,7 +57,76 @@ export function makeProjection(bounds: Bounds, width: number) {
     const k = width / Math.max(1e-6, (e - w) * shrink);
     const height = (n - s) * k;
     const project = (lon: number, lat: number): [number, number] => [(wrapLon(lon, bounds) - w) * k * shrink, (n - lat) * k];
-    return { k, width, height, project };
+    const unproject = (x: number, y: number): LonLat => [w + x / (k * shrink), n - y / k];
+    return { k, width, height, project, unproject };
+}
+
+/**
+ * The viewBox that fills a container of the given shape with the country
+ * centred, so the space either side shows its neighbours rather than
+ * nothing; and the area that is then visible, in degrees.
+ */
+export function fillView(proj: ReturnType<typeof makeProjection>, containerW: number, containerH: number) {
+    let x = 0;
+    let y = 0;
+    let w = proj.width;
+    let h = proj.height;
+    if (containerW > 0 && containerH > 0) {
+        const aspect = containerH / containerW;
+        if (aspect > h / w) {
+            h = w * aspect;
+            y = -(h - proj.height) / 2;
+        } else {
+            w = h / aspect;
+            x = -(w - proj.width) / 2;
+        }
+    }
+    const [west, north] = proj.unproject(x, y);
+    const [east, south] = proj.unproject(x + w, y + h);
+    return { viewBox: [x, y, w, h] as const, visible: [west, Math.max(south, -90), east, Math.min(north, 90)] as Bounds };
+}
+
+/** Widens a country's bounds a little so its outline does not touch the edge. */
+export function padBounds([w, s, e, n]: Bounds, fraction = 0.04): Bounds {
+    const pad = Math.max(e - w, n - s) * fraction;
+    return [w - pad, Math.max(s - pad, -90), e + pad, Math.min(n + pad, 90)];
+}
+
+/**
+ * A point inside the part of a shape that is in view, for its label: the
+ * one closest to the middle of that part, or null when none is in view.
+ */
+export function labelPoint(geom: Geometry | null | undefined, view: Bounds): LonLat | null {
+    let [w, s, e, n] = [Infinity, Infinity, -Infinity, -Infinity];
+    for (const ring of ringsOf(geom)) {
+        for (const [lon, lat] of ring) {
+            const x = wrapLon(lon, view);
+            w = Math.min(w, x);
+            e = Math.max(e, x);
+            s = Math.min(s, lat);
+            n = Math.max(n, lat);
+        }
+    }
+    [w, s, e, n] = [Math.max(w, view[0]), Math.max(s, view[1]), Math.min(e, view[2]), Math.min(n, view[3])];
+    if (!(w < e && s < n)) return null;
+    const cx = (w + e) / 2;
+    const cy = (s + n) / 2;
+    let best: LonLat | null = null;
+    let bestD = Infinity;
+    const steps = 12;
+    for (let i = 1; i < steps; i++) {
+        for (let j = 1; j < steps; j++) {
+            const lon = w + ((e - w) * i) / steps;
+            const lat = s + ((n - s) * j) / steps;
+            if (!pointInGeometry(lon, lat, geom, view)) continue;
+            const d = (lon - cx) ** 2 + (lat - cy) ** 2;
+            if (d < bestD) {
+                bestD = d;
+                best = [lon, lat];
+            }
+        }
+    }
+    return best;
 }
 
 /** SVG path for a polygon or multipolygon. */
@@ -92,7 +166,7 @@ export function inView(lon: number, lat: number, bounds: Bounds, margin = 1): bo
     return x >= bounds[0] - margin && x <= bounds[2] + margin && lat >= bounds[1] - margin && lat <= bounds[3] + margin;
 }
 
-/** Splits a view that crosses the antimeridian into the [w, s, e, n] Mapbox accepts. */
+/** The south-west and north-east corners Mapbox takes for a view. */
 export function fitBoundsFor(bounds: Bounds): [[number, number], [number, number]] {
     return [
         [bounds[0], bounds[1]],

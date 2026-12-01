@@ -25,9 +25,25 @@ export function isOpen(a: Pick<Alert, 'status'>): boolean {
     return !CLOSED.has(String(a.status || '').toUpperCase());
 }
 
-/** The first-level area (state, region, county) the server placed the alert in. */
+/** An incident across the border, in another country. */
+export function isAcrossBorder(a: Pick<Alert, 'country_name'>): boolean {
+    return !!a.country_name;
+}
+
+/**
+ * The first-level area (state, region, county) the server placed the alert
+ * in, or the other country when it is across the border.
+ */
 export function stateOf(a: Alert): string {
+    if (a.country_name) return `${a.country_name} (across the border)`;
     return a.state_name && a.state_name !== 'Unknown' ? a.state_name : 'Unknown';
+}
+
+/** A readable place: "District, Region", or "Togo (across the border)". */
+export function placeOf(a: Alert): string {
+    if (a.country_name) return stateOf(a);
+    const parts = [a.lga_name && a.lga_name !== 'Unknown' ? a.lga_name : null, stateOf(a)].filter((p) => p && p !== 'Unknown');
+    return parts.join(', ');
 }
 
 /** Every number on the strategic overview is derived here, from the alerts the API returned. */
@@ -61,7 +77,8 @@ export function computeAlertStats(alerts: Alert[], now: number = Date.now()): Al
     };
 
     const verified = alerts.filter((a) => (a.verification_count || 0) > 0).length;
-    const states24h = new Set(last24h.map(stateOf).filter((s) => s !== 'Unknown'));
+    // Only the country's own areas count as affected areas.
+    const states24h = new Set(last24h.filter((a) => !isAcrossBorder(a)).map(stateOf).filter((s) => s !== 'Unknown'));
 
     const lgaMap = new Map<string, { value: number; state: string }>();
     alerts.forEach((a) => {

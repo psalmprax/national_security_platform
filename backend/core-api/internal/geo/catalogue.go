@@ -30,6 +30,9 @@ type Country struct {
 	Timezones   []string        `json:"timezones,omitempty"` // IANA zones, the main one first
 	CallingCode int             `json:"calling_code,omitempty"`
 	Outline     json.RawMessage `json:"outline,omitempty"`
+	// Shape is a finer outline (about 1 km) used to tell which side of a
+	// border a point is on; Outline is the lighter one for drawing.
+	Shape json.RawMessage `json:"shape,omitempty"`
 }
 
 var (
@@ -89,7 +92,7 @@ func Countries() []Country {
 		}
 		seen[c.ISO2] = true
 		cp := *c
-		cp.Outline = nil
+		cp.Outline, cp.Shape = nil, nil
 		out = append(out, cp)
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })

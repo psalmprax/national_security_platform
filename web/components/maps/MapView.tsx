@@ -7,6 +7,7 @@ import { Layers, WifiOff } from 'lucide-react';
 import { cn } from '@/lib/cn';
 import { Bounds, fitBoundsFor } from '@/lib/geo';
 import { useDeployment } from '@/lib/deployment';
+import { usesWorldview, withWorldview } from '@/lib/mapStyle';
 import { priorityKey } from '@/lib/format';
 import { useTheme } from '@/components/shell/ThemeProvider';
 import { MapPoint, NationalMap } from './NationalMap';
@@ -95,6 +96,9 @@ export function MapView({
                     center: dep.map.center,
                     bounds: fitBoundsFor(dep.map.bounds as Bounds),
                     fitBoundsOptions: { padding: 24 },
+                    // How disputed borders are drawn (newer styles read this;
+                    // classic ones are adjusted on style.load below).
+                    ...(dep.map.worldview ? { worldview: dep.map.worldview } : {}),
                     attributionControl: true,
                 });
                 map.current = m;
@@ -109,6 +113,7 @@ export function MapView({
             });
             m.on('style.load', () => {
                 loaded = true;
+                applyWorldview(m, deploymentRef.current?.map.worldview);
                 addLayers(m, pointsRef.current);
                 setReady(true);
             });
@@ -186,6 +191,21 @@ export function MapView({
           </div>
         </div>
     );
+}
+
+/** Draws disputed borders from the deployment's point of view in classic styles. */
+function applyWorldview(m: mapboxgl.Map, worldview: string | undefined) {
+    if (!worldview) return;
+    for (const layer of m.getStyle()?.layers ?? []) {
+        const filter = (layer as { filter?: unknown }).filter;
+        if (usesWorldview(filter)) {
+            try {
+                m.setFilter(layer.id, withWorldview(filter, worldview) as mapboxgl.FilterSpecification);
+            } catch {
+                /* a layer this style does not let us filter: leave it */
+            }
+        }
+    }
 }
 
 function addLayers(m: mapboxgl.Map, points: MapPoint[]) {

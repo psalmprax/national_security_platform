@@ -1,4 +1,4 @@
-import { Bounds, Geometry, dotGrid, geometryPath, inView, makeProjection, placeLabels, pointInGeometry, ringsOf, roughSize, shortAreaName, wrapLon } from '../geo';
+import { Bounds, Geometry, dotGrid, fillView, geometryPath, inView, labelPoint, makeProjection, padBounds, placeLabels, pointInGeometry, ringsOf, roughSize, shortAreaName, wrapLon } from '../geo';
 
 // A square country with a lake (hole) and an island.
 const country: Geometry = {
@@ -86,5 +86,32 @@ describe('labels', () => {
         expect(shortAreaName('Western North Region', 'Region')).toBe('Western North');
         expect(shortAreaName('Lagos', 'State')).toBe('Lagos');
         expect(shortAreaName('Region', 'Region')).toBe('Region');
+    });
+});
+
+describe('filling the panel and neighbours', () => {
+    it('widens the view to the panel, keeping the country centred', () => {
+        const proj = makeProjection(bounds, 1000);
+        const wide = fillView(proj, 2000, 1000);
+        expect(wide.viewBox[2] / wide.viewBox[3]).toBeCloseTo(2);
+        expect(wide.viewBox[0]).toBeLessThan(0);
+        expect(wide.visible[0]).toBeLessThan(bounds[0]);
+        expect(wide.visible[2]).toBeGreaterThan(bounds[2]);
+        const tall = fillView(proj, 500, 2000);
+        expect(tall.visible[1]).toBeLessThan(bounds[1]);
+        expect(fillView(proj, 0, 0).viewBox).toEqual([0, 0, proj.width, proj.height]);
+        const [lon, lat] = proj.unproject(...proj.project(5, 5));
+        expect(lon).toBeCloseTo(5);
+        expect(lat).toBeCloseTo(5);
+        expect(padBounds([0, 0, 10, 10], 0.1)).toEqual([-1, -1, 11, 11]);
+    });
+    it('puts a neighbour label inside the part that is in view', () => {
+        const neighbour: Geometry = { type: 'Polygon', coordinates: [[[10, 0], [20, 0], [20, 10], [10, 10], [10, 0]]] };
+        const at = labelPoint(neighbour, [0, 0, 14, 10])!;
+        expect(at[0]).toBeGreaterThan(10);
+        expect(at[0]).toBeLessThan(14);
+        expect(labelPoint(neighbour, [0, 0, 9, 10])).toBeNull();
+        // Outlines kept past 180° (the United States) line up with a view on the other side.
+        expect(wrapLon(260, [-141, 41, -52, 84])).toBe(-100);
     });
 });

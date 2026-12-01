@@ -47,6 +47,7 @@ test("a deployment in another country shows that country's map and details", asy
                 map: { center: [-1.03, 7.72], bounds: [-3.24, 4.76, 1.19, 11.17] },
                 outline: { type: 'Polygon', coordinates: [[[-3.24, 5.1], [1.19, 6.1], [0.6, 11.1], [-2.8, 11.0], [-3.24, 5.1]]] },
                 outline_source: 'test',
+                neighbours: [{ iso2: 'TG', name: 'Togo', outline: { type: 'Polygon', coordinates: [[[1.19, 6.1], [1.8, 6.1], [1.8, 11.0], [0.6, 11.1], [1.19, 6.1]]] } }],
                 labels: { level1: 'Region', level1_plural: 'Regions', level2: 'District', level2_plural: 'Districts' },
                 areas: { level1: 16, level2: 260, sources: ['geoboundaries'] },
                 language: 'en',
@@ -59,5 +60,8 @@ test("a deployment in another country shows that country's map and details", asy
     await page.goto('/login');
     await expect(page.getByRole('img', { name: 'Map of Ghana with reported incidents' })).toBeVisible({ timeout: 20_000 });
     await expect(page.getByText('Situation room · Ghana').first()).toBeVisible();
+    // Its neighbours are drawn and named around it.
+    await expect(page.locator('svg [data-neighbour="TG"]')).toHaveCount(1);
+    await expect(page.locator('svg text', { hasText: 'Togo' })).toBeVisible();
     await expect(page.getByLabel('Phone number')).toHaveAttribute('placeholder', '+233 …');
 });

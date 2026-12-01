@@ -46,6 +46,9 @@ export interface Alert {
     location: string;
     lga_name?: string;
     state_name?: string;
+    /** Set when the incident is across the border, in another country. */
+    country_code?: string;
+    country_name?: string;
     /** GPS, LAST KNOWN, UNKNOWN (no fix), GOVERNANCE OVERRIDE or SENSOR. */
     location_source: string;
     severity: number;

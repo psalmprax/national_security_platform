@@ -1,5 +1,5 @@
 import { Alert } from '../api';
-import { computeAlertStats, isOpen, stateOf } from '../stats';
+import { computeAlertStats, isAcrossBorder, isOpen, placeOf, stateOf } from '../stats';
 
 const NOW = Date.parse('2026-11-30T12:00:00Z');
 const H = 3_600_000;
@@ -80,5 +80,19 @@ describe('helpers', () => {
         expect(stateOf(alert({ state_name: 'Greater Accra', latitude: 5.6, longitude: -0.19 }))).toBe('Greater Accra');
         expect(stateOf(alert({ state_name: undefined, latitude: 12.0, longitude: 8.5 }))).toBe('Unknown');
         expect(stateOf(alert({ state_name: 'Unknown', latitude: 0, longitude: 0 }))).toBe('Unknown');
+    });
+});
+
+describe('incidents across the border', () => {
+    it('are named after the other country and not counted as home areas', () => {
+        const across = alert({ state_name: 'Unknown', lga_name: 'Unknown', country_code: 'TG', country_name: 'Togo' });
+        const home = alert({ state_name: 'Volta Region', lga_name: 'Ho Municipal' });
+        expect(placeOf(across)).toBe('Togo (across the border)');
+        expect(placeOf(home)).toBe('Ho Municipal, Volta Region');
+        expect(placeOf(alert({ state_name: 'Unknown', lga_name: 'Unknown' }))).toBe('');
+        expect(isAcrossBorder(across)).toBe(true);
+        const s = computeAlertStats([across, home], Date.parse(home.created_at) + 1000);
+        expect(s.statesAffected24h).toBe(1);
+        expect(s.byState.map((b) => b.label).sort()).toEqual(['Togo (across the border)', 'Volta Region']);
     });
 });

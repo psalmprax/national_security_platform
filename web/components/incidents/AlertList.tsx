@@ -5,13 +5,13 @@ import { BadgeCheck, RadioTower } from 'lucide-react';
 import { Alert } from '@/lib/api';
 import { cn } from '@/lib/cn';
 import { PRIORITY_META, humanize, priorityKey, shortId, timeAgo } from '@/lib/format';
-import { stateOf } from '@/lib/stats';
+import { placeOf } from '@/lib/stats';
 
 /** Compact, scannable incident row used in queues and side panels. */
 export function AlertListItem({ alert, selected, onSelect }: { alert: Alert; selected?: boolean; onSelect?: (id: string) => void }) {
     const pk = priorityKey(alert.priority_class);
     const meta = PRIORITY_META[pk];
-    const place = [alert.lga_name && alert.lga_name !== 'Unknown' ? alert.lga_name : null, stateOf(alert)].filter(Boolean).join(', ');
+    const place = placeOf(alert);
     return (
         <button
             onClick={onSelect ? () => onSelect(alert.id) : undefined}

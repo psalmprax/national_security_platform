@@ -5,7 +5,7 @@ import { BadgeCheck, Lock, RefreshCw } from 'lucide-react';
 import { Alert } from '@/lib/api';
 import { cn } from '@/lib/cn';
 import { useAlerts } from '@/lib/queries';
-import { isOpen, stateOf } from '@/lib/stats';
+import { isOpen, placeOf, stateOf } from '@/lib/stats';
 import { PRIORITY_ORDER, PriorityKey, formatDateTime, humanize, priorityKey, shortId, timeAgo } from '@/lib/format';
 import { useTabParam } from '@/lib/useTabParam';
 import { Workspace } from '@/components/shell/Workspace';
@@ -47,7 +47,7 @@ function useFilteredAlerts(alerts: Alert[]) {
                 return s === status;
             })
             .filter((a) => type === 'all' || a.alert_type === type)
-            .filter((a) => !term || [a.alert_type, a.lga_name, a.state_name, a.id, shortId(a.id)].some((f) => String(f || '').toLowerCase().includes(term)))
+            .filter((a) => !term || [a.alert_type, a.lga_name, a.state_name, a.country_name, a.id, shortId(a.id)].some((f) => String(f || '').toLowerCase().includes(term)))
             .sort(
                 (a, b) =>
                     PRIORITY_ORDER[priorityKey(a.priority_class)] - PRIORITY_ORDER[priorityKey(b.priority_class)] ||
@@ -120,7 +120,7 @@ function IntelligenceView() {
                     </div>
                     <MapView
                         className="min-w-0 flex-1"
-                        points={f.rows.map((a) => ({ id: a.id, lat: a.latitude, lon: a.longitude, priority: a.priority_class, label: `${humanize(a.alert_type)} · ${a.lga_name || ''}` }))}
+                        points={f.rows.map((a) => ({ id: a.id, lat: a.latitude, lon: a.longitude, priority: a.priority_class, label: `${humanize(a.alert_type)} · ${placeOf(a)}` }))}
                         selectedId={selectedId}
                         onSelect={select}
                     />

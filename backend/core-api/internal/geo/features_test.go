@@ -73,7 +73,7 @@ func TestDescribeUsesTheImportedOutlineWhenThereIsOne(t *testing.T) {
 	t.Setenv("NSP_DEFAULT_LANGUAGE", "")
 	t.Setenv("NSP_MAP_STYLE_URL", "https://tiles.example.gov.gh/style.json")
 	gh, _ := Lookup("GH")
-	d := Describe(gh, nil, "", AreaSummary{})
+	d := Describe(gh, nil, "", AreaSummary{}, nil)
 	if d.Country.Name != "Ghana" || d.Map.Bounds != gh.Bounds || d.Labels.Level1 != "Region" || d.Language != "en" || d.Tenant != "gh" {
 		t.Fatalf("built-in: %+v", d)
 	}
@@ -81,14 +81,17 @@ func TestDescribeUsesTheImportedOutlineWhenThereIsOne(t *testing.T) {
 		t.Fatalf("time zone %q, calling code %d", d.Timezone, d.CallingCode)
 	}
 	t.Setenv("NSP_TIMEZONE", "UTC")
-	if d := Describe(gh, nil, "", AreaSummary{}); d.Timezone != "UTC" {
+	if d := Describe(gh, nil, "", AreaSummary{}, nil); d.Timezone != "UTC" {
 		t.Fatalf("NSP_TIMEZONE ignored: %q", d.Timezone)
 	}
 	if d.Map.StyleURL == "" || d.Areas.Sources == nil || !strings.Contains(d.OutlineSource, "Natural Earth") {
 		t.Fatalf("built-in details: %+v", d)
 	}
 	own := json.RawMessage(`{"type":"Polygon","coordinates":[[[-3.3,4.7],[1.2,4.7],[1.2,11.2],[-3.3,11.2],[-3.3,4.7]]]}`)
-	d = Describe(gh, own, "Ghana Statistical Service", AreaSummary{Level1: 16, Sources: []string{"geoboundaries"}})
+	d = Describe(gh, own, "Ghana Statistical Service", AreaSummary{Level1: 16, Sources: []string{"geoboundaries"}}, NewLocator(gh, own).Neighbours())
+	if len(d.Neighbours) == 0 || d.Map.Worldview != "" || d.Neighbours[0].Outline == nil {
+		t.Fatalf("neighbours %d, worldview %q", len(d.Neighbours), d.Map.Worldview)
+	}
 	if string(d.Outline) != string(own) || d.OutlineSource != "Ghana Statistical Service" || d.Map.Bounds != [4]float64{-3.3, 4.7, 1.2, 11.2} || d.Areas.Level1 != 16 {
 		t.Fatalf("imported: %+v", d)
 	}
@@ -114,5 +117,18 @@ func TestMergePolygons(t *testing.T) {
 	}
 	if _, err := MergePolygons([]Feature{{Geometry: json.RawMessage(`{"type":"Point","coordinates":[0,0]}`)}}); err == nil {
 		t.Fatal("merged a point")
+	}
+}
+
+func TestWorldview(t *testing.T) {
+	t.Setenv("NSP_MAP_WORLDVIEW", "")
+	for code, want := range map[string]string{"IN": "IN", "cn": "CN", "GH": "", "NG": ""} {
+		if got := Worldview(code); got != want {
+			t.Errorf("Worldview(%s) = %q, want %q", code, got, want)
+		}
+	}
+	t.Setenv("NSP_MAP_WORLDVIEW", "jp")
+	if Worldview("GH") != "JP" {
+		t.Fatal("NSP_MAP_WORLDVIEW ignored")
 	}
 }

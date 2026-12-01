@@ -100,11 +100,19 @@ def main(path):
     for iso2, e in sorted(by_iso.items()):
         p = e["props"]
         geom = unwrap(unary_union(e["geoms"]))
+        # The map view is the mainland and nearby islands; the outline keeps
+        # every part (overseas territories too), so a place there is still
+        # recognised as this country's.
         cluster, box = main_cluster(geom)
         size = max(box[2] - box[0], box[3] - box[1])
-        simple = cluster.simplify(max(size / 700.0, 0.002), preserve_topology=True)
+        simple = geom.simplify(max(size / 700.0, 0.002), preserve_topology=True)
         if simple.is_empty:
-            simple = cluster
+            simple = geom
+        # A finer copy (about 1 km) for telling which side of a border a
+        # point is on; the outline above is only for drawing.
+        fine = geom.simplify(0.01, preserve_topology=True)
+        if fine.is_empty:
+            fine = geom
         lx, ly = p.get("LABEL_X"), p.get("LABEL_Y")
         if lx is None or not (box[0] - 1 <= lx <= box[2] + 1 or box[0] - 1 <= lx + 360 <= box[2] + 1):
             c = cluster.representative_point()
@@ -120,6 +128,7 @@ def main(path):
             "timezones": list(pytz.country_timezones.get(iso2, [])),
             "calling_code": phonenumbers.country_code_for_region(iso2) or None,
             "outline": {"type": "MultiPolygon", "coordinates": rounded(mapping(simple if isinstance(simple, MultiPolygon) else MultiPolygon([simple]))["coordinates"])},
+            "shape": {"type": "MultiPolygon", "coordinates": rounded(mapping(fine if isinstance(fine, MultiPolygon) else MultiPolygon([fine]))["coordinates"], 3)},
         }
     data = json.dumps({"source": "Natural Earth 1:50m Admin 0 (public domain)", "tz": pytz.__version__, "countries": out}, separators=(",", ":"), ensure_ascii=False).encode()
     os.makedirs(os.path.dirname(OUT), exist_ok=True)

@@ -2,7 +2,7 @@
 
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { cn } from '@/lib/cn';
-import { Bounds, Geometry, dotGrid, geometryPath, inView, makeProjection, placeLabels, roughSize, shortAreaName } from '@/lib/geo';
+import { Bounds, Geometry, dotGrid, fillView, geometryPath, inView, labelPoint, makeProjection, padBounds, placeLabels, roughSize, shortAreaName } from '@/lib/geo';
 import { Area, Deployment, useAreas, useDeployment } from '@/lib/deployment';
 import { PRIORITY_META, priorityKey } from '@/lib/format';
 
@@ -86,27 +86,40 @@ function CountryMap({
     labelPx: number;
 }) {
     const bounds = deployment.map.bounds as Bounds;
-    const proj = useMemo(() => makeProjection(bounds, W), [bounds]);
+    const proj = useMemo(() => makeProjection(padBounds(bounds), W), [bounds]);
     const outline = deployment.outline as Geometry;
     const outlinePath = useMemo(() => geometryPath(outline, proj.project), [outline, proj]);
     const dots = useMemo(() => dotGrid(outline, bounds, 60), [outline, bounds]);
     const dotR = useMemo(() => Math.max(1.5, (W / 60) * 0.18), []);
 
+    // The view fills the panel: the country in the middle, its neighbours
+    // in the space around it.
     const svgRef = useRef<SVGSVGElement>(null);
-    const [unitsPerPx, setUnitsPerPx] = useState(1.6);
+    const [box, setBox] = useState<{ w: number; h: number }>({ w: 0, h: 0 });
     useEffect(() => {
         const el = svgRef.current;
         if (!el || typeof ResizeObserver === 'undefined') return;
         const ro = new ResizeObserver(([entry]) => {
             const { width, height } = entry.contentRect;
-            // viewBox is scaled with "meet": the limiting dimension decides the scale.
-            const rendered = Math.min(width, (height * W) / proj.height);
-            if (rendered > 0) setUnitsPerPx(W / rendered);
+            if (width > 0 && height > 0) setBox({ w: width, h: height });
         });
         ro.observe(el);
         return () => ro.disconnect();
-    }, [proj.height]);
+    }, []);
+    const { viewBox, visible } = useMemo(() => fillView(proj, box.w, box.h), [proj, box]);
+    const unitsPerPx = box.w > 0 ? viewBox[2] / box.w : 1.6;
     const labelSize = labelPx * unitsPerPx;
+    // Lines and markers keep their on-screen size however much is in view.
+    const px = unitsPerPx / 1.6;
+
+    const neighbours = useMemo(
+        () =>
+            deployment.neighbours.map((n) => {
+                const at = labelPoint(n.outline, visible);
+                return { ...n, path: geometryPath(n.outline, proj.project), at: at ? proj.project(at[0], at[1]) : null };
+            }),
+        [deployment.neighbours, proj, visible],
+    );
 
     // Areas with real borders are outlined; seeded placeholders get a marker.
     const drawn = useMemo(
@@ -121,42 +134,60 @@ function CountryMap({
     const labels = useMemo(
         () =>
             placeLabels(
-                drawn
-                    .filter((d) => d.center)
-                    .map((d) => ({ x: d.center![0], y: d.center![1], text: shortAreaName(d.area.name, deployment.labels.level1), weight: d.weight, id: d.area.id })),
+                [
+                    ...drawn
+                        .filter((d) => d.center)
+                        .map((d) => ({ x: d.center![0], y: d.center![1], text: shortAreaName(d.area.name, deployment.labels.level1), weight: 1e6 + d.weight, id: d.area.id, neighbour: false })),
+                    // Neighbours' names go wherever they fit after the country's own.
+                    ...neighbours.filter((n) => n.at).map((n) => ({ x: n.at![0], y: n.at![1], text: n.name, weight: 0, id: `n-${n.iso2}`, neighbour: true })),
+                ],
                 labelSize,
+                60,
             ),
-        [drawn, labelSize, deployment.labels.level1],
+        [drawn, neighbours, labelSize, deployment.labels.level1],
     );
 
     const { plotted, missing } = useMemo(() => {
-        const plotted = points.filter((p) => inView(p.lon, p.lat, bounds));
+        const plotted = points.filter((p) => inView(p.lon, p.lat, visible, 0));
         // Draw lower priorities first so critical incidents sit on top.
         plotted.sort((a, b) => rank(b) - rank(a));
         return { plotted, missing: points.length - plotted.length };
-    }, [points, bounds]);
+    }, [points, visible]);
 
     return (
         <div className={cn('relative', className)}>
             <svg
                 ref={svgRef}
-                viewBox={`0 0 ${W} ${proj.height.toFixed(0)}`}
+                viewBox={viewBox.map((v) => v.toFixed(1)).join(' ')}
                 className="h-full w-full"
                 role="img"
                 aria-label={`Map of ${deployment.country.name} with reported incidents`}
             >
                 <g aria-hidden>
+                    {neighbours.map((n) => (
+                        <path
+                            key={n.iso2}
+                            d={n.path}
+                            fill="rgb(var(--map-land) / 0.07)"
+                            fillRule="evenodd"
+                            stroke="rgb(var(--map-land-strong))"
+                            strokeOpacity={0.45}
+                            strokeWidth={1 * px}
+                            strokeLinejoin="round"
+                            data-neighbour={n.iso2}
+                        />
+                    ))}
                     {dots.map(([lon, lat], i) => {
                         const [x, y] = proj.project(lon, lat);
                         return <circle key={i} cx={x} cy={y} r={dotR} fill="rgb(var(--map-land-strong))" opacity={0.7} />;
                     })}
-                    <path d={outlinePath} fill="rgb(var(--map-land) / 0.25)" stroke="rgb(var(--map-land-strong))" strokeWidth={2} strokeLinejoin="round" />
+                    <path d={outlinePath} fill="rgb(var(--map-land) / 0.25)" fillRule="evenodd" stroke="rgb(var(--map-land-strong))" strokeWidth={2 * px} strokeLinejoin="round" />
                 </g>
 
                 <g aria-hidden>
                     {drawn.map((d) =>
                         d.bordered ? (
-                            <path key={d.area.id} d={d.path} fill="none" stroke="rgb(var(--map-land-strong))" strokeOpacity={0.9} strokeWidth={1.4} strokeLinejoin="round" />
+                            <path key={d.area.id} d={d.path} fill="none" stroke="rgb(var(--map-land-strong))" strokeOpacity={0.9} strokeWidth={1.4 * px} strokeLinejoin="round" />
                         ) : d.center ? (
                             <rect key={d.area.id} x={d.center[0] - 3} y={d.center[1] - 3} width={6} height={6} fill="rgb(var(--fg-subtle))" />
                         ) : null,
@@ -167,9 +198,11 @@ function CountryMap({
                             x={l.x}
                             y={l.y + labelSize * 0.35}
                             textAnchor="middle"
-                            fontSize={labelSize}
-                            fontWeight={500}
+                            fontSize={l.neighbour ? labelSize * 0.92 : labelSize}
+                            fontWeight={l.neighbour ? 400 : 500}
                             fill="rgb(var(--fg-subtle))"
+                            opacity={l.neighbour ? 0.75 : 1}
+                            fontStyle={l.neighbour ? 'italic' : undefined}
                             style={{ fontFamily: 'var(--font-sans, Inter), sans-serif', paintOrder: 'stroke' }}
                             stroke="rgb(var(--canvas) / 0.7)"
                             strokeWidth={labelSize * 0.25}
@@ -183,17 +216,18 @@ function CountryMap({
                     {plotted.map((p) => {
                         const [x, y] = proj.project(p.lon, p.lat);
                         const selected = p.id === selectedId;
+                        const s = px;
                         if (p.kind === 'asset') {
                             return (
                                 <g key={`a-${p.id}`} onClick={onSelect ? () => onSelect(p.id) : undefined} className={onSelect ? 'cursor-pointer' : undefined}>
                                     <title>{p.label}</title>
-                                    <rect x={x - 7} y={y - 7} width={14} height={14} transform={`rotate(45 ${x} ${y})`} fill="rgb(var(--accent))" stroke="rgb(var(--canvas))" strokeWidth={2} />
+                                    <rect x={x - 7 * s} y={y - 7 * s} width={14 * s} height={14 * s} transform={`rotate(45 ${x} ${y})`} fill="rgb(var(--accent))" stroke="rgb(var(--canvas))" strokeWidth={2 * s} />
                                 </g>
                             );
                         }
                         const key = priorityKey(p.priority);
                         const color = PRIORITY_META[key].hex;
-                        const r = key === 'CRITICAL' ? 10 : key === 'URGENT' ? 8.5 : 7;
+                        const r = (key === 'CRITICAL' ? 10 : key === 'URGENT' ? 8.5 : 7) * s;
                         return (
                             <g key={p.id} onClick={onSelect ? () => onSelect(p.id) : undefined} className={onSelect ? 'cursor-pointer' : undefined}>
                                 <title>{p.label}</title>
@@ -203,8 +237,8 @@ function CountryMap({
                                         <animate attributeName="opacity" from="0.45" to="0" dur="2s" repeatCount="indefinite" />
                                     </circle>
                                 )}
-                                {selected && <circle cx={x} cy={y} r={r + 9} fill="none" stroke="rgb(var(--fg))" strokeWidth={2.5} />}
-                                <circle cx={x} cy={y} r={r} fill={color} stroke="rgb(var(--canvas))" strokeWidth={2.5} />
+                                {selected && <circle cx={x} cy={y} r={r + 9 * s} fill="none" stroke="rgb(var(--fg))" strokeWidth={2.5 * s} />}
+                                <circle cx={x} cy={y} r={r} fill={color} stroke="rgb(var(--canvas))" strokeWidth={2.5 * s} />
                             </g>
                         );
                     })}
@@ -225,7 +259,7 @@ function CountryMap({
                             Asset
                         </span>
                     )}
-                    {missing > 0 && <span className="text-fg-subtle">· {missing} without a position on this map</span>}
+                    {missing > 0 && <span className="text-fg-subtle">· {missing} with no position or beyond this view</span>}
                 </div>
             )}
         </div>

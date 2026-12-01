@@ -15,6 +15,11 @@ import (
 // come from its own administrative areas.
 var AreaCountry = "NG"
 
+// OutsideCountry, when set, reports the country a point is in if that is
+// not the deployment's own (see geo.Locator). Incidents there are named
+// after that country, not after the nearest home area.
+var OutsideCountry func(lon, lat float64) (iso2, name string, outside bool)
+
 var (
 	Pool          *pgxpool.Pool
 	RedisClient   *redis.Client

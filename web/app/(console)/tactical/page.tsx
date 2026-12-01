@@ -6,7 +6,7 @@ import { useAuth } from '@/lib/AuthContext';
 import { can } from '@/lib/roles';
 import { useAlerts, useAssets, useMissions } from '@/lib/queries';
 import { PRIORITY_ORDER, humanize, priorityKey } from '@/lib/format';
-import { isOpen } from '@/lib/stats';
+import { isOpen, placeOf } from '@/lib/stats';
 import { Workspace } from '@/components/shell/Workspace';
 import { Button } from '@/components/ui/button';
 import { Tabs, Segmented } from '@/components/ui/tabs';
@@ -50,7 +50,7 @@ function TacticalView() {
 
     const points = useMemo(
         () => [
-            ...open.map((a) => ({ id: a.id, lat: a.latitude, lon: a.longitude, priority: a.priority_class, label: `${humanize(a.alert_type)} · ${a.lga_name || ''}` })),
+            ...open.map((a) => ({ id: a.id, lat: a.latitude, lon: a.longitude, priority: a.priority_class, label: `${humanize(a.alert_type)} · ${placeOf(a)}` })),
             ...(assets.data ?? []).map((a) => ({ id: `asset:${a.id}`, lat: a.latitude, lon: a.longitude, kind: 'asset' as const, label: `${a.call_sign || a.name} · ${humanize(a.status)}` })),
         ],
         [open, assets.data]

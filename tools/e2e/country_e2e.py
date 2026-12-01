@@ -10,6 +10,9 @@ from geoBoundaries). Environment:
   COUNTRY         GH
   INSIDE          "lat,lon" of a point in the country's capital region (5.56,-0.20)
   CAPITAL_REGION  a word in that region's name (Accra)
+  ACROSS          "lat,lon" just across the border (6.90,0.63: Kpalimé, Togo)
+  ACROSS_COUNTRY  the country that point is in (TG)
+  NEIGHBOURS      countries expected around the map (TG,BF,CI)
 """
 import os
 import sys
@@ -30,6 +33,9 @@ check(w <= lon <= e and s <= lat <= n and (e - w) < 20 and (n - s) < 20, f"the m
 check(d["outline"]["type"] in ("Polygon", "MultiPolygon") and d["outline_source"] == "geoboundaries", f"its own outline is used ({d['outline_source']})")
 check(d["areas"]["level1"] >= 10 and d["areas"]["level2"] >= 50, f"its areas are loaded ({d['areas']})")
 check(d["labels"]["level1"] != "State" and d["labels"]["level2"] != "LGA", f"areas carry the country's own names ({d['labels']})")
+around = {n["iso2"] for n in d.get("neighbours", [])}
+check(set(os.environ.get("NEIGHBOURS", "TG,BF,CI").split(",")) <= around and country not in around,
+      f"the countries around it come with the map ({sorted(around)})")
 
 status, l1 = call("GET", "/api/v1/geo/areas?level=1&geometry=1")
 check(status == 200 and len(l1["areas"]) == d["areas"]["level1"], f"first-level areas are listed (HTTP {status})")
@@ -48,6 +54,10 @@ placed_id = r["tracking_id"]
 status, r = call("POST", "/api/v1/alerts", {"user_id": uid, "alert_type": "THEFT", "latitude": 0, "longitude": 0, "location_source": "UNKNOWN", "content": "No fix"})
 check(status == 201, f"a report without a position fix is accepted (HTTP {status})")
 unknown_id = r["tracking_id"]
+across_lat, across_lon = (float(v) for v in os.environ.get("ACROSS", "6.90,0.63").split(","))
+status, r = call("POST", "/api/v1/alerts", {"user_id": uid, "alert_type": "THEFT", "latitude": across_lat, "longitude": across_lon, "content": "Across the border"})
+check(status == 201, f"a report from across the border is accepted (HTTP {status})")
+across_id = r["tracking_id"]
 status, r = call("POST", "/api/v1/sos", {})
 check(status == 201, f"an SOS without a position fix is accepted (HTTP {status}: {str(r)[:200]})")
 
@@ -58,4 +68,8 @@ check(capital.lower() in (placed.get("state_name") or "").lower() and placed.get
       f"the report is placed in {placed.get('lga_name')}, {placed.get('state_name')}")
 nofix = by_id.get(unknown_id, {})
 check(nofix.get("location_source") == "UNKNOWN" and nofix.get("state_name") == "Unknown", f"the report without a fix is not given a made-up place ({nofix.get('location_source')}, {nofix.get('state_name')})")
+across = by_id.get(across_id, {})
+check(across.get("country_code") == os.environ.get("ACROSS_COUNTRY", "TG") and across.get("state_name") == "Unknown" and across.get("lga_name") == "Unknown",
+      f"a report 10 km across the border is named after that country, not a home district ({across.get('country_name')}, {across.get('lga_name')}, {across.get('state_name')})")
+check(not placed.get("country_code"), "a report at home is not marked as across the border")
 print("country end to end: all checks passed")

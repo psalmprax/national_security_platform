@@ -26,7 +26,7 @@ import { Button } from '@/components/ui/button';
 import { Field } from '@/components/ui/panel';
 import { Notice, Spinner } from '@/components/ui/feedback';
 import { Select } from '@/components/ui/form';
-import { useAdminLabels } from '@/lib/deployment';
+import { useAdminLabels, useDeployment } from '@/lib/deployment';
 
 const REDACTED = '[REDACTED';
 
@@ -75,6 +75,7 @@ export function AlertDetail({ alert, compact }: { alert: Alert; compact?: boolea
     const [showCipher, setShowCipher] = useState(false);
     const pKey = priorityKey(alert.priority_class);
     const labels = useAdminLabels();
+    const homeCountry = useDeployment().data?.country.name;
     const noFix = hasNoPosition(alert.location_source);
 
     const invalidate = () => {
@@ -179,8 +180,16 @@ export function AlertDetail({ alert, compact }: { alert: Alert; compact?: boolea
                 }
             >
                 <dl className="grid grid-cols-2 gap-x-4 gap-y-3">
-                    <Field label={labels.level2}>{alert.lga_name || 'Unresolved'}</Field>
-                    <Field label={labels.level1}>{alert.state_name || 'Unresolved'}</Field>
+                    {alert.country_name ? (
+                        <Field label="Country" className="col-span-2">
+                            {alert.country_name} <span className="text-fg-subtle">· across the border</span>
+                        </Field>
+                    ) : (
+                        <>
+                            <Field label={labels.level2}>{alert.lga_name || 'Unresolved'}</Field>
+                            <Field label={labels.level1}>{alert.state_name || 'Unresolved'}</Field>
+                        </>
+                    )}
                     <Field label="Coordinates" mono className="col-span-2">
                         {noFix ? 'Not available' : formatCoord(alert.latitude, alert.longitude)}
                     </Field>
@@ -189,6 +198,12 @@ export function AlertDetail({ alert, compact }: { alert: Alert; compact?: boolea
                     </Field>
                     <Field label="Impact radius">{formatDistance(alert.impact_radius_meters)}</Field>
                 </dl>
+                {alert.country_name && (
+                    <p className="mt-3 text-xs text-fg-subtle">
+                        Reported across the border, in {alert.country_name}. {labels.level1_plural}, {labels.level2_plural.toLowerCase()} and safety scores
+                        here cover {homeCountry ?? 'this country'} only.
+                    </p>
+                )}
                 {noFix && (
                     <p className="mt-3 text-xs text-fg-subtle">
                         The device had no position fix when this was sent. Contact the reporter to establish where they are.

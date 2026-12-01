@@ -6,7 +6,7 @@ import { useAlerts, useMissions } from '@/lib/queries';
 import { useAuth } from '@/lib/AuthContext';
 import { can } from '@/lib/roles';
 import { cn } from '@/lib/cn';
-import { computeAlertStats } from '@/lib/stats';
+import { computeAlertStats, placeOf } from '@/lib/stats';
 import { PRIORITY_ORDER, formatNumber, formatPercent, priorityKey, timeAgo } from '@/lib/format';
 import { useTabParam } from '@/lib/useTabParam';
 import { Workspace } from '@/components/shell/Workspace';
@@ -94,7 +94,7 @@ function Overview({ onSelect, selectedId }: { onSelect: (id: string) => void; se
     );
 
     const points = useMemo(
-        () => data.map((a) => ({ id: a.id, lat: a.latitude, lon: a.longitude, priority: a.priority_class, label: `${a.type} · ${a.lga_name || a.state_name || ''}` })),
+        () => data.map((a) => ({ id: a.id, lat: a.latitude, lon: a.longitude, priority: a.priority_class, label: `${a.type} · ${placeOf(a)}` })),
         [data]
     );
 

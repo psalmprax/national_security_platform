@@ -7,25 +7,29 @@ import (
 )
 
 type Alert struct {
-	ID                  uuid.UUID `json:"id"`
-	UserID              uuid.UUID `json:"user_id"`
-	Status              string    `json:"status"`
-	PriorityClass       string    `json:"priority_class"`
-	Latitude            float64   `json:"latitude"`
-	Longitude           float64   `json:"longitude"`
-	ImpactRadiusMeters  int       `json:"impact_radius_meters"`
-	AlertType           string    `json:"alert_type"`
-	ContentText         *string   `json:"content_text,omitempty"`
-	ContentMediaURL     *string   `json:"content_media_url,omitempty"`
-	SeverityScore       *float64  `json:"severity_score,omitempty"`
-	RiskKeywords        []string  `json:"risk_keywords,omitempty"`
-	VerificationCount   int       `json:"verification_count"`
-	CreatedAt           time.Time `json:"created_at"`
-	UpdatedAt           time.Time `json:"updated_at"`
-	LGAName             *string   `json:"lga_name,omitempty"`
-	StateName           *string   `json:"state_name,omitempty"`
-	LocationSource      string    `json:"location_source"`
-	ClassificationLevel string    `json:"classification_level"`
+	ID                 uuid.UUID `json:"id"`
+	UserID             uuid.UUID `json:"user_id"`
+	Status             string    `json:"status"`
+	PriorityClass      string    `json:"priority_class"`
+	Latitude           float64   `json:"latitude"`
+	Longitude          float64   `json:"longitude"`
+	ImpactRadiusMeters int       `json:"impact_radius_meters"`
+	AlertType          string    `json:"alert_type"`
+	ContentText        *string   `json:"content_text,omitempty"`
+	ContentMediaURL    *string   `json:"content_media_url,omitempty"`
+	SeverityScore      *float64  `json:"severity_score,omitempty"`
+	RiskKeywords       []string  `json:"risk_keywords,omitempty"`
+	VerificationCount  int       `json:"verification_count"`
+	CreatedAt          time.Time `json:"created_at"`
+	UpdatedAt          time.Time `json:"updated_at"`
+	LGAName            *string   `json:"lga_name,omitempty"`
+	StateName          *string   `json:"state_name,omitempty"`
+	// CountryCode and CountryName are set when the incident is across the
+	// border, in another country (ISO 3166-1 alpha-2 and its name).
+	CountryCode         string `json:"country_code,omitempty"`
+	CountryName         string `json:"country_name,omitempty"`
+	LocationSource      string `json:"location_source"`
+	ClassificationLevel string `json:"classification_level"`
 }
 
 type User struct {

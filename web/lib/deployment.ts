@@ -21,7 +21,9 @@ export interface AdminLabels {
 
 export interface Deployment {
     country: { iso2: string; iso3: string; name: string };
-    map: { center: LonLat; bounds: Bounds; style_url?: string };
+    map: { center: LonLat; bounds: Bounds; style_url?: string; worldview?: string };
+    /** Countries around the map, clipped to it, drawn faintly on the offline map. */
+    neighbours: { iso2: string; name: string; outline: Geometry }[];
     outline: Geometry;
     outline_source: string;
     labels: AdminLabels;
@@ -52,7 +54,8 @@ export function normalizeDeployment(d: any): Deployment | null {
     if (!d || !d.country?.name || !Array.isArray(d.map?.bounds) || d.map.bounds.length !== 4) return null;
     return {
         country: d.country,
-        map: { center: d.map.center, bounds: d.map.bounds, style_url: d.map.style_url || undefined },
+        map: { center: d.map.center, bounds: d.map.bounds, style_url: d.map.style_url || undefined, worldview: d.map.worldview || undefined },
+        neighbours: Array.isArray(d.neighbours) ? d.neighbours.filter((n: any) => n?.outline && n?.name) : [],
         outline: d.outline,
         outline_source: d.outline_source || '',
         labels: { ...GENERIC_LABELS, ...(d.labels || {}) },

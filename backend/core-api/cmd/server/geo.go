@@ -1,11 +1,14 @@
 package main
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"log"
 	"net/http"
 	"strconv"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"national_security_platform/backend/core-api/internal/db"
@@ -15,6 +18,13 @@ import (
 // deploymentCountry is the country this deployment serves (NSP_COUNTRY).
 var deploymentCountry *geo.Country
 
+// locator places points in neighbouring countries; rebuilt when an
+// official outline is imported.
+var (
+	locator        atomic.Pointer[geo.Locator]
+	locatorOutline []byte
+)
+
 func initCountry() {
 	c, err := geo.DeploymentCountry()
 	if err != nil {
@@ -22,7 +32,16 @@ func initCountry() {
 	}
 	deploymentCountry = c
 	db.AreaCountry = c.ISO2
-	sum, err := geo.Store{Pool: db.Pool}.Summary(context.Background(), c.ISO2)
+	store := geo.Store{Pool: db.Pool}
+	outline, _, err := store.Outline(context.Background(), c.ISO2)
+	if err != nil {
+		log.Printf("🗺️  Country outline unreadable, using the built-in one: %v", err)
+	}
+	refreshLocator(outline)
+	db.OutsideCountry = func(lon, lat float64) (string, string, bool) {
+		return locator.Load().Outside(lon, lat)
+	}
+	sum, err := store.Summary(context.Background(), c.ISO2)
 	switch {
 	case err != nil:
 		log.Printf("🗺️  Serving %s (areas unreadable: %v)", c.Name, err)
@@ -31,6 +50,15 @@ func initCountry() {
 	default:
 		log.Printf("🗺️  Serving %s: %d first-level and %d second-level areas", c.Name, sum.Level1, sum.Level2)
 	}
+}
+
+// refreshLocator rebuilds the locator when the national outline changed.
+func refreshLocator(outline json.RawMessage) {
+	if locator.Load() != nil && bytes.Equal(outline, locatorOutline) {
+		return
+	}
+	locator.Store(geo.NewLocator(deploymentCountry, outline))
+	locatorOutline = append([]byte(nil), outline...)
 }
 
 var deploymentCache struct {
@@ -51,12 +79,14 @@ func handleDeployment(w http.ResponseWriter, r *http.Request) {
 		outline, src, err := store.Outline(ctx, deploymentCountry.ISO2)
 		if err != nil {
 			log.Printf("deployment outline: %v", err)
+		} else {
+			refreshLocator(outline)
 		}
 		sum, err := store.Summary(ctx, deploymentCountry.ISO2)
 		if err != nil {
 			log.Printf("deployment areas: %v", err)
 		}
-		deploymentCache.body = geo.Describe(deploymentCountry, outline, src, sum)
+		deploymentCache.body = geo.Describe(deploymentCountry, outline, src, sum, locator.Load().Neighbours())
 		deploymentCache.at = time.Now()
 	}
 	w.Header().Set("Cache-Control", "public, max-age=300")

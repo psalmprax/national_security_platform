@@ -13,6 +13,9 @@ data:
   # area names, time zone and dialling code follow; load its areas once with
   # `geo-import -country <code> -all` (see docs/architecture-worldwide.md).
   NSP_COUNTRY: "NG"
+  # How the street map draws disputed borders (Mapbox: CN, IN, JP or US).
+  # Defaults to the country's own where Mapbox has one, else Mapbox's.
+  # NSP_MAP_WORLDVIEW: "IN"
   # The app's live link: the public name of the MQTT load balancer (TLS).
   MQTT_PUBLIC_HOST: "mqtt.example.gov"
   MQTT_PUBLIC_PORT: "8883"
