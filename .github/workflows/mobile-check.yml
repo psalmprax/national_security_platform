@@ -1,11 +1,12 @@
-# Temporary diagnostic: compiles the mobile app and reports results as
-# annotations. Lives only on the ci/mobile-check branch; nothing here is merged.
+# Temporary: generates the Android project and formats the app with the real
+# Flutter SDK, commits the result back to this scratch branch, and reports
+# build and analyzer results as annotations. Never merged.
 name: Mobile check (temporary)
 on:
   push:
     branches: [ci/mobile-check]
 permissions:
-  contents: read
+  contents: write
 defaults:
   run:
     working-directory: ./mobile
@@ -29,14 +30,33 @@ jobs:
           exit 0
           SH
           chmod +x /tmp/report.sh
-      - run: flutter pub get
-      - name: Compile the app's Dart code (no Gradle)
+      - name: Dependencies
         run: |
-          mkdir -p assets/images
-          /tmp/report.sh "K1 dart compile (flutter build bundle)" bash -c 'flutter build bundle --debug 2>&1 | tail -25; echo; ls -la build/flutter_assets/kernel_blob.bin 2>&1'
-      - name: Same compile on the commit before the mobile change
+          /tmp/report.sh "G1 pub get" bash -c 'flutter pub get 2>&1 | grep -vE "^\+ |^  " | tail -30'
+      - name: Material package investigation
         run: |
-          git fetch --depth=50 origin stage
-          git checkout -q 8eb34aa -- lib
-          rm -rf build
-          /tmp/report.sh "K0 dart compile BEFORE change (8eb34aa)" bash -c 'flutter build bundle --debug 2>&1 | tail -10; ls -la build/flutter_assets/kernel_blob.bin 2>&1'
+          /tmp/report.sh "G2 material_ui" bash -c 'ls "$FLUTTER_ROOT/packages"; echo ---; flutter pub add material_ui 2>&1 | tail -15; echo ---; grep -n material_ui pubspec.yaml; ls ~/.pub-cache/hosted/pub.dev | grep -i material_ui; git checkout -- pubspec.yaml; rm -f pubspec.lock; flutter pub get > /dev/null'
+      - name: Generate Android project
+        run: |
+          flutter create --platforms=android --org ng.gov.nsp . > /tmp/create.txt 2>&1
+          /tmp/report.sh "G3 created files" bash -c 'git status --porcelain --untracked-files=all | grep -v "^?? android/" ; echo; git status --porcelain --untracked-files=all android | wc -l'
+      - name: Format
+        run: |
+          /tmp/report.sh "G4 dart format" dart format .
+      - name: Commit generated and formatted files back to the scratch branch
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A .
+          git commit -q -m "generated: flutter create android + dart format" || echo "nothing to commit"
+          git push -q origin HEAD:ci/mobile-check
+      - name: Analyze
+        run: |
+          /tmp/report.sh "G5 analyze by rule" bash -c 'flutter analyze > /tmp/a.txt 2>&1; grep -oE "• [a-z_]+$" /tmp/a.txt | sort | uniq -c | sort -rn; grep -E "^\s*(error|warning) •" /tmp/a.txt | head -20; tail -1 /tmp/a.txt'
+      - name: Test
+        run: |
+          /tmp/report.sh "G6 test" bash -c 'flutter test 2>&1 | grep -vE "^\s*$" | tail -30'
+      - name: Build
+        run: |
+          flutter build apk --debug > /tmp/build.txt 2>&1 || true
+          /tmp/report.sh "G7 build" bash -c 'grep -n -A16 "What went wrong" /tmp/build.txt | head -50; grep -E "^(lib|test)/.*rror|Error: |Built build|BUILD FAILED" /tmp/build.txt | head -20'
