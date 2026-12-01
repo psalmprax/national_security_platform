@@ -26,5 +26,6 @@ test('request access is reachable from sign in', async ({ page }) => {
 
 test('pages carry the authorised-use banner', async ({ page }) => {
     await page.goto('/login');
-    await expect(page.getByText(/Authorised use only/i)).toBeVisible();
+    // The notice appears in the page banner and beside the form.
+    await expect(page.getByText(/Authorised use only/i).first()).toBeVisible();
 });

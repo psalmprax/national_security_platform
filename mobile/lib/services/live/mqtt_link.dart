@@ -179,7 +179,9 @@ class MqttLink {
   /// Reconnects at once if the link is waiting to retry (the app came back
   /// to the foreground, or the network returned).
   void reconnectNow() {
-    if (!_running || state == LiveState.connected || state == LiveState.connecting) {
+    if (!_running ||
+        state == LiveState.connected ||
+        state == LiveState.connecting) {
       return;
     }
     _retry?.cancel();

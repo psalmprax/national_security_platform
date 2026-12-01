@@ -12,8 +12,8 @@ void main() {
       calls++;
       return http.Response('{}', 200);
     });
-    final push = PushService(ApiService(baseUrl: 'https://api.test'),
-        configured: false);
+    final push =
+        PushService(ApiService(baseUrl: 'https://api.test'), configured: false);
     await http.runWithClient(() async {
       await push.start(
           sessionToken: 'session-token', duress: false, onMessage: () {});

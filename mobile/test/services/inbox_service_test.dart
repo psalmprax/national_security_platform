@@ -126,12 +126,15 @@ void main() {
       }
     });
     final transports = <FakeTransport>[];
-    final inbox = InboxService(ApiService(baseUrl: 'https://api.test'),
-        transport: (host, port, tls) async {
-      transports.add(FakeTransport());
-      return transports.last;
-    });
+    late InboxService inbox;
     await http.runWithClient(() async {
+      // Created inside the zone, so the catch-up its listeners trigger uses
+      // the mock client too.
+      inbox = InboxService(ApiService(baseUrl: 'https://api.test'),
+          transport: (host, port, tls) async {
+        transports.add(FakeTransport());
+        return transports.last;
+      });
       await inbox.start(token: 'session-token', language: 'fr');
       transports.last.incoming.add([0x20, 2, 0, 0]);
       await settle();

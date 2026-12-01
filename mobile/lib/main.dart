@@ -54,7 +54,8 @@ void main() async {
       inboxService.start(
         token: token,
         duress: authService.duressMode,
-        language: WidgetsBinding.instance.platformDispatcher.locale.languageCode,
+        language:
+            WidgetsBinding.instance.platformDispatcher.locale.languageCode,
       );
       pushService.start(
         sessionToken: token,
