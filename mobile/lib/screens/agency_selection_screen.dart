@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import '../services/agency_service.dart';
 
 /// Agency Selection Screen
@@ -12,7 +12,7 @@ class AgencySelectionScreen extends StatefulWidget {
 
 class _AgencySelectionScreenState extends State<AgencySelectionScreen> {
   final AgencyService _agencyService = AgencyService();
-  
+
   List<Agency> _agencies = [];
   List<Agency> _myAgencies = [];
   List<AgencyMembershipRequest> _pendingRequests = [];
@@ -37,9 +37,9 @@ class _AgencySelectionScreenState extends State<AgencySelectionScreen> {
 
   Future<void> _loadData() async {
     setState(() => _isLoading = true);
-    
+
     await _agencyService.initialize();
-    
+
     final agencies = await _agencyService.getAgencies();
     final myAgencies = await _agencyService.getMyAgencies();
     final pendingRequests = await _agencyService.getPendingRequests();
@@ -68,7 +68,7 @@ class _AgencySelectionScreenState extends State<AgencySelectionScreen> {
         content: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Text('Select your role:'),
+            const Text('Select your role:'),
             const SizedBox(height: 16),
             Wrap(
               spacing: 8,
@@ -83,7 +83,7 @@ class _AgencySelectionScreenState extends State<AgencySelectionScreen> {
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(context),
-            child: Text('Cancel'),
+            child: const Text('Cancel'),
           ),
         ],
       ),
@@ -120,12 +120,12 @@ class _AgencySelectionScreenState extends State<AgencySelectionScreen> {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
-        title: Text('Agencies'),
+        title: const Text('Agencies'),
         backgroundColor: Colors.blue.shade800,
         foregroundColor: Colors.white,
       ),
       body: _isLoading
-          ? Center(child: CircularProgressIndicator())
+          ? const Center(child: CircularProgressIndicator())
           : RefreshIndicator(
               onRefresh: _loadData,
               child: CustomScrollView(
@@ -146,7 +146,7 @@ class _AgencySelectionScreenState extends State<AgencySelectionScreen> {
                         height: 100,
                         child: ListView.builder(
                           scrollDirection: Axis.horizontal,
-                          padding: EdgeInsets.symmetric(horizontal: 16),
+                          padding: const EdgeInsets.symmetric(horizontal: 16),
                           itemCount: _myAgencies.length,
                           itemBuilder: (context, index) {
                             final agency = _myAgencies[index];
@@ -164,7 +164,8 @@ class _AgencySelectionScreenState extends State<AgencySelectionScreen> {
                         padding: const EdgeInsets.all(16),
                         child: Row(
                           children: [
-                            Icon(Icons.pending_actions, color: Colors.orange),
+                            const Icon(Icons.pending_actions,
+                                color: Colors.orange),
                             const SizedBox(width: 8),
                             Text(
                               'Pending Requests (${_pendingRequests.length})',
@@ -179,7 +180,7 @@ class _AgencySelectionScreenState extends State<AgencySelectionScreen> {
                         height: 80,
                         child: ListView.builder(
                           scrollDirection: Axis.horizontal,
-                          padding: EdgeInsets.symmetric(horizontal: 16),
+                          padding: const EdgeInsets.symmetric(horizontal: 16),
                           itemCount: _pendingRequests.length,
                           itemBuilder: (context, index) {
                             final request = _pendingRequests[index];
@@ -222,7 +223,9 @@ class _AgencySelectionScreenState extends State<AgencySelectionScreen> {
                                   padding: const EdgeInsets.only(right: 8),
                                   child: FilterChip(
                                     label: Text(
-                                      type == 'ALL' ? 'All' : type.replaceAll('_', ' '),
+                                      type == 'ALL'
+                                          ? 'All'
+                                          : type.replaceAll('_', ' '),
                                     ),
                                     selected: isSelected,
                                     onSelected: (selected) {
@@ -242,17 +245,18 @@ class _AgencySelectionScreenState extends State<AgencySelectionScreen> {
 
                   // Agency List
                   SliverPadding(
-                    padding: EdgeInsets.symmetric(horizontal: 16),
+                    padding: const EdgeInsets.symmetric(horizontal: 16),
                     sliver: SliverList(
                       delegate: SliverChildBuilderDelegate(
                         (context, index) {
                           final agency = _filteredAgencies[index];
-                          final isMember = _myAgencies.any((a) => a.id == agency.id);
+                          final isMember =
+                              _myAgencies.any((a) => a.id == agency.id);
                           final isPending = _pendingRequests.any(
                             (r) => r.agencyId == agency.id,
                           );
                           return _buildAgencyListItem(
-                            agency, 
+                            agency,
                             isMember: isMember,
                             isPending: isPending,
                           );
@@ -263,7 +267,7 @@ class _AgencySelectionScreenState extends State<AgencySelectionScreen> {
                   ),
 
                   // Bottom padding
-                  SliverToBoxAdapter(
+                  const SliverToBoxAdapter(
                     child: SizedBox(height: 32),
                   ),
                 ],
@@ -275,7 +279,7 @@ class _AgencySelectionScreenState extends State<AgencySelectionScreen> {
   Widget _buildAgencyCard(Agency agency, {bool isMember = false}) {
     return Container(
       width: 160,
-      margin: EdgeInsets.only(right: 12),
+      margin: const EdgeInsets.only(right: 12),
       child: Card(
         child: InkWell(
           onTap: () => _showAgencyDetails(agency),
@@ -296,14 +300,15 @@ class _AgencySelectionScreenState extends State<AgencySelectionScreen> {
                 const SizedBox(height: 4),
                 Text(
                   agency.name,
-                  style: TextStyle(fontSize: 12),
+                  style: const TextStyle(fontSize: 12),
                   maxLines: 2,
                   overflow: TextOverflow.ellipsis,
                 ),
                 if (isMember) ...[
                   const SizedBox(height: 4),
                   Container(
-                    padding: EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
                     decoration: BoxDecoration(
                       color: Colors.green.shade100,
                       borderRadius: BorderRadius.circular(12),
@@ -325,10 +330,11 @@ class _AgencySelectionScreenState extends State<AgencySelectionScreen> {
     );
   }
 
-  Widget _buildPendingRequestCard(Agency agency, AgencyMembershipRequest request) {
+  Widget _buildPendingRequestCard(
+      Agency agency, AgencyMembershipRequest request) {
     return Container(
       width: 200,
-      margin: EdgeInsets.only(right: 12),
+      margin: const EdgeInsets.only(right: 12),
       child: Card(
         color: Colors.orange.shade50,
         child: Padding(
@@ -339,12 +345,12 @@ class _AgencySelectionScreenState extends State<AgencySelectionScreen> {
             children: [
               Row(
                 children: [
-                  Icon(Icons.pending, color: Colors.orange, size: 16),
+                  const Icon(Icons.pending, color: Colors.orange, size: 16),
                   const SizedBox(width: 4),
                   Expanded(
                     child: Text(
                       agency.acronym,
-                      style: TextStyle(fontWeight: FontWeight.bold),
+                      style: const TextStyle(fontWeight: FontWeight.bold),
                       overflow: TextOverflow.ellipsis,
                     ),
                   ),
@@ -368,7 +374,7 @@ class _AgencySelectionScreenState extends State<AgencySelectionScreen> {
     bool isPending = false,
   }) {
     return Card(
-      margin: EdgeInsets.only(bottom: 12),
+      margin: const EdgeInsets.only(bottom: 12),
       child: ListTile(
         leading: CircleAvatar(
           backgroundColor: Colors.blue.shade100,
@@ -387,23 +393,22 @@ class _AgencySelectionScreenState extends State<AgencySelectionScreen> {
             Text('${agency.type} • ${agency.jurisdictionScope}'),
             Wrap(
               spacing: 4,
-              children: (agency.alertTypes.take(3).map((type) => 
-                Chip(
-                  label: Text(type.replaceAll('_', ' '), style: TextStyle(fontSize: 10)),
-                  padding: EdgeInsets.zero,
-                  materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                )
-              )).toList(),
+              children: (agency.alertTypes.take(3).map((type) => Chip(
+                    label: Text(type.replaceAll('_', ' '),
+                        style: const TextStyle(fontSize: 10)),
+                    padding: EdgeInsets.zero,
+                    materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  ))).toList(),
             ),
           ],
         ),
         trailing: isMember
-            ? Icon(Icons.check_circle, color: Colors.green)
+            ? const Icon(Icons.check_circle, color: Colors.green)
             : isPending
-                ? Icon(Icons.pending, color: Colors.orange)
+                ? const Icon(Icons.pending, color: Colors.orange)
                 : ElevatedButton(
                     onPressed: () => _requestMembership(agency),
-                    child: Text('Join'),
+                    child: const Text('Join'),
                   ),
         isThreeLine: true,
         onTap: () => _showAgencyDetails(agency),
@@ -422,7 +427,7 @@ class _AgencySelectionScreenState extends State<AgencySelectionScreen> {
         expand: false,
         builder: (context, scrollController) => SingleChildScrollView(
           controller: scrollController,
-          padding: EdgeInsets.all(16),
+          padding: const EdgeInsets.all(16),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
@@ -453,7 +458,7 @@ class _AgencySelectionScreenState extends State<AgencySelectionScreen> {
               _buildDetailRow('Type', agency.type),
               _buildDetailRow('Jurisdiction', agency.jurisdictionScope),
               const SizedBox(height: 16),
-              Text(
+              const Text(
                 'Alert Types Handled',
                 style: TextStyle(fontWeight: FontWeight.bold),
               ),
@@ -461,24 +466,26 @@ class _AgencySelectionScreenState extends State<AgencySelectionScreen> {
               Wrap(
                 spacing: 8,
                 runSpacing: 8,
-                children: agency.alertTypes.map((type) => 
-                  Chip(
-                    label: Text(type.replaceAll('_', ' ')),
-                    backgroundColor: Colors.blue.shade50,
-                  ),
-                ).toList(),
+                children: agency.alertTypes
+                    .map(
+                      (type) => Chip(
+                        label: Text(type.replaceAll('_', ' ')),
+                        backgroundColor: Colors.blue.shade50,
+                      ),
+                    )
+                    .toList(),
               ),
               const SizedBox(height: 24),
               if (_myAgencies.any((a) => a.id == agency.id))
                 Container(
-                  padding: EdgeInsets.all(16),
+                  padding: const EdgeInsets.all(16),
                   decoration: BoxDecoration(
                     color: Colors.green.shade50,
                     borderRadius: BorderRadius.circular(8),
                   ),
                   child: Row(
                     children: [
-                      Icon(Icons.check_circle, color: Colors.green),
+                      const Icon(Icons.check_circle, color: Colors.green),
                       const SizedBox(width: 8),
                       Text(
                         'You are a member',
@@ -492,14 +499,14 @@ class _AgencySelectionScreenState extends State<AgencySelectionScreen> {
                 )
               else if (_pendingRequests.any((r) => r.agencyId == agency.id))
                 Container(
-                  padding: EdgeInsets.all(16),
+                  padding: const EdgeInsets.all(16),
                   decoration: BoxDecoration(
                     color: Colors.orange.shade50,
                     borderRadius: BorderRadius.circular(8),
                   ),
                   child: Row(
                     children: [
-                      Icon(Icons.pending, color: Colors.orange),
+                      const Icon(Icons.pending, color: Colors.orange),
                       const SizedBox(width: 8),
                       Text(
                         'Request pending',
@@ -519,9 +526,9 @@ class _AgencySelectionScreenState extends State<AgencySelectionScreen> {
                     style: ElevatedButton.styleFrom(
                       backgroundColor: Colors.blue.shade800,
                       foregroundColor: Colors.white,
-                      padding: EdgeInsets.symmetric(vertical: 16),
+                      padding: const EdgeInsets.symmetric(vertical: 16),
                     ),
-                    child: Text('Request Membership'),
+                    child: const Text('Request Membership'),
                   ),
                 ),
             ],

@@ -3,6 +3,9 @@ package handlers
 import (
 	"net/http"
 
+	"national_security_platform/backend/core-api/internal/db"
+	"national_security_platform/backend/core-api/internal/middleware"
+
 	"github.com/go-chi/chi/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
@@ -34,46 +37,54 @@ func handleSearchAlerts(pool *pgxpool.Pool) http.HandlerFunc {
 			return
 		}
 
-		// Use CockroachDB full-text search with ts_rank scoring
-		// Falls back to ILIKE if tsvector column is not yet populated
+		// Report text is encrypted at rest and cannot be searched, so matches come
+		// from incident type, place (resolved through LGA boundaries) and ID.
 		sqlQuery := `
 			SELECT
-				id::text,
-				alert_type,
-				content_text,
-				status,
-				priority_class,
-				severity_score,
-				state_name,
-				lga_name,
-				created_at::text,
-				CASE
-					WHEN search_vector IS NOT NULL
-					THEN ts_rank(search_vector, plainto_tsquery('english', $1))
-					ELSE 0.5
-				END AS rank
-			FROM alerts
-			WHERE
-				(search_vector IS NOT NULL AND search_vector @@ plainto_tsquery('english', $1))
-				OR content_text ILIKE '%' || $1 || '%'
-				OR alert_type ILIKE '%' || $1 || '%'
-			ORDER BY rank DESC, created_at DESC
+				a.id::text,
+				a.alert_type,
+				a.content_text,
+				COALESCE(a.classification_level, 'UNCLASSIFIED'),
+				a.status,
+				a.priority_class,
+				a.severity_score,
+				s.name,
+				l.name,
+				a.created_at::text,
+				CASE WHEN a.alert_type ILIKE $1 THEN 1.0 ELSE 0.5 END AS rank
+			FROM alerts a
+			LEFT JOIN LATERAL (
+				SELECT name, state_id FROM lgas
+				WHERE country = $2 AND NOT retired AND ST_Contains(area_geom, a.location::geometry)
+				LIMIT 1
+			) l ON true
+			LEFT JOIN states s ON s.id = l.state_id
+			WHERE a.alert_type ILIKE '%' || $1 || '%'
+				OR replace(a.alert_type, '_', ' ') ILIKE '%' || $1 || '%'
+				OR l.name ILIKE '%' || $1 || '%'
+				OR s.name ILIKE '%' || $1 || '%'
+				OR a.id::text ILIKE $1 || '%'
+			ORDER BY rank DESC, a.created_at DESC
 			LIMIT 50
 		`
 
-		rows, err := pool.Query(r.Context(), sqlQuery, query)
+		rows, err := pool.Query(r.Context(), sqlQuery, query, db.AreaCountry)
 		if err != nil {
 			respondJSON(w, http.StatusInternalServerError, map[string]string{"error": "Search query failed"})
 			return
 		}
 		defer rows.Close()
 
+		// Content is released per the caller's clearance.
+		clearance, _ := r.Context().Value(middleware.UserClearanceKey).(string)
 		results := []SearchResult{}
 		for rows.Next() {
 			var s SearchResult
-			if err := rows.Scan(&s.ID, &s.AlertType, &s.ContentText, &s.Status, &s.PriorityClass, &s.SeverityScore, &s.StateName, &s.LGAName, &s.CreatedAt, &s.Rank); err != nil {
+			var classification string
+			if err := rows.Scan(&s.ID, &s.AlertType, &s.ContentText, &classification, &s.Status, &s.PriorityClass, &s.SeverityScore, &s.StateName, &s.LGAName, &s.CreatedAt, &s.Rank); err != nil {
 				continue
 			}
+			s.ContentText, _ = db.ReleaseContent(s.ContentText, classification, clearance)
 			results = append(results, s)
 		}
 

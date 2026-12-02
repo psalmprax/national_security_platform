@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"log"
 	"os"
+	"sync"
 	"time"
 
 	"google.golang.org/grpc"
@@ -19,10 +20,61 @@ import (
 type IntelligenceClient struct {
 	client pb.IntelligenceServiceClient
 	conn   *grpc.ClientConn
+	url    string
+	mtls   bool
+
+	mu    sync.Mutex
+	stats CallStats
+}
+
+// CallStats records this process's calls to the intelligence service.
+type CallStats struct {
+	Target        string     `json:"target"`
+	MutualTLS     bool       `json:"mutual_tls"`
+	Calls         int64      `json:"calls"`
+	Failures      int64      `json:"failures"`
+	LastCallAt    *time.Time `json:"last_call_at"`
+	LastSuccessAt *time.Time `json:"last_success_at"`
+	LastError     string     `json:"last_error,omitempty"`
+	LastErrorAt   *time.Time `json:"last_error_at,omitempty"`
+	AvgLatencyMs  float64    `json:"avg_latency_ms"`
+	latencyTotal  float64
+}
+
+// Stats returns a copy of the call statistics.
+func (c *IntelligenceClient) Stats() CallStats {
+	if c == nil {
+		return CallStats{}
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	s := c.stats
+	s.Target, s.MutualTLS = c.url, c.mtls
+	return s
+}
+
+func (c *IntelligenceClient) record(start time.Time, err error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	now := time.Now()
+	c.stats.Calls++
+	c.stats.LastCallAt = &now
+	if err != nil {
+		c.stats.Failures++
+		c.stats.LastError = err.Error()
+		c.stats.LastErrorAt = &now
+		return
+	}
+	c.stats.LastSuccessAt = &now
+	c.stats.latencyTotal += float64(time.Since(start).Microseconds()) / 1000
+	if ok := c.stats.Calls - c.stats.Failures; ok > 0 {
+		c.stats.AvgLatencyMs = c.stats.latencyTotal / float64(ok)
+	}
 }
 
 func NewIntelligenceClient(url string) (*IntelligenceClient, error) {
 	var opts []grpc.DialOption
+	mtls := false
 
 	caCertFile := os.Getenv("GRPC_CA_CERT")
 	clientCertFile := os.Getenv("GRPC_CLIENT_CERT")
@@ -53,6 +105,7 @@ func NewIntelligenceClient(url string) (*IntelligenceClient, error) {
 			MinVersion:   tls.VersionTLS13,
 		})
 		opts = append(opts, grpc.WithTransportCredentials(creds))
+		mtls = true
 		log.Printf("📡 gRPC client using mTLS for %s", url)
 	} else {
 		opts = append(opts, grpc.WithTransportCredentials(insecure.NewCredentials()))
@@ -68,6 +121,8 @@ func NewIntelligenceClient(url string) (*IntelligenceClient, error) {
 	return &IntelligenceClient{
 		client: client,
 		conn:   conn,
+		url:    url,
+		mtls:   mtls,
 	}, nil
 }
 
@@ -81,7 +136,9 @@ func (c *IntelligenceClient) AnalyzeAlert(ctx context.Context, alertID, text, la
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 
+	start := time.Now()
 	resp, err := c.client.AnalyzeAlert(ctx, req)
+	c.record(start, err)
 	if err != nil {
 		log.Printf("Error calling AnalyzeAlert: %v", err)
 		return nil, err

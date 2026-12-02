@@ -18,11 +18,11 @@ func StartAuditWorker(ctx context.Context) {
 		return
 	}
 
-	err := mq.SubscribeAudit(ctx, func(msg []byte) {
+	err := mq.SubscribeAudit(ctx, func(msg []byte) error {
 		var entry AuditEntry
 		if err := json.Unmarshal(msg, &entry); err != nil {
-			log.Printf("❌ Failed to unmarshal audit entry: %v", err)
-			return
+			log.Printf("❌ Discarding malformed audit entry: %v", err)
+			return mq.ErrDiscardAudit
 		}
 
 		// Simulate "Heavy" Cryptographic Hashing (as per architecture requirement)
@@ -35,11 +35,12 @@ func StartAuditWorker(ctx context.Context) {
 		defer cancel()
 
 		if err := db.CreateAuditLog(dbCtx, entry.EntityID, entry.Action, entry.ActorID, entry.Changes, entry.Classification); err != nil {
-			log.Printf("❌ Failed to persist audit log: %v", err)
-			return
+			log.Printf("❌ Failed to persist audit log (will retry in %s): %v", mq.AuditRetryDelay, err)
+			return err
 		}
 
 		log.Printf("✅ Processed Audit Log: %s by %s", entry.Action, entry.ActorID)
+		return nil
 	})
 
 	if err != nil {

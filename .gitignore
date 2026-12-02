@@ -27,3 +27,10 @@ web/build/
 dist/
 web/dist/
 .vercel
+
+__pycache__/
+*.pyc
+
+# Offline street-map tiles (tools/tiles/make-tiles.sh)
+data/tiles/*
+!data/tiles/README.md

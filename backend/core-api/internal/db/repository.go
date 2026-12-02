@@ -3,6 +3,7 @@ package db
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"time"
 
@@ -21,7 +22,7 @@ func CreateAlert(ctx context.Context, alert *models.Alert) error {
 			location_source, classification_level
 		) VALUES (
 			$1, $2, $3, $4,
-			ST_SetSRID(ST_MakePoint($5, $6), 4326), $7, $8,
+			CASE WHEN $12 = 'UNKNOWN' THEN NULL ELSE ST_SetSRID(ST_MakePoint($5, $6), 4326) END, $7, $8,
 			$9, $10, $11, $12, $13
 		)
 	`
@@ -145,28 +146,7 @@ func GetUserByPhoneNumber(ctx context.Context, phoneNumber string) (*models.User
 
 // CreateAuditLog inserts a new audit log entry
 func CreateAuditLog(ctx context.Context, entityID uuid.UUID, action string, actorID uuid.UUID, changes []byte, classification string) error {
-	query := `
-		INSERT INTO audit_logs (
-			id, entity_id, action, actor_id, timestamp, changes, classification_level
-		) VALUES (
-			$1, $2, $3, $4, current_timestamp(), $5, $6
-		)
-	`
-
-	_, err := Pool.Exec(ctx, query,
-		uuid.New(),
-		entityID,
-		action,
-		actorID,
-		changes,
-		classification,
-	)
-
-	if err != nil {
-		return fmt.Errorf("failed to create audit log: %w", err)
-	}
-
-	return nil
+	return insertAuditRaw(ctx, Pool, entityID, action, actorID, changes, classification)
 }
 
 // GetAuditLogs retrieves a list of audit logs with pagination
@@ -322,71 +302,69 @@ func GetAssetsByAgency(ctx context.Context, agencyID uuid.UUID) ([]models.Asset,
 
 // GetRecentAlerts retrieves the most recent alerts with a limit, filtering based on clearance
 func GetRecentAlerts(ctx context.Context, limit int, clearanceLevel string) ([]models.Alert, error) {
-	// Hybrid spatial resolution strategy:
-	// 1. Try boundary-based LGA resolution (ST_Contains)
-	// 2. Fallback to nearest-neighbor using LGA centroids
-	// 3. Always resolve state via boundary or fallback
+	// Place names come from the deployment's own areas: the area containing
+	// the incident, or failing that the nearest one within 25 km (points on a
+	// coast or a border); otherwise 'Unknown'. An incident with no location
+	// has coordinates 0, 0 and location_source UNKNOWN.
 	query := `
 		SELECT 
 			a.id, a.user_id, a.status, a.priority_class,
-			ST_X(a.location::geometry) as longitude, 
-			ST_Y(a.location::geometry) as latitude,
+			COALESCE(ST_X(a.location::geometry), 0) as longitude, 
+			COALESCE(ST_Y(a.location::geometry), 0) as latitude,
 			a.impact_radius_meters, a.alert_type,
 			a.content_text, a.content_media_url, a.severity_score, a.risk_keywords, a.verification_count,
 			a.created_at, a.updated_at, a.classification_level,
-			-- Hybrid LGA resolution: boundary match OR nearest centroid
+			COALESCE(a.location_source, 'GPS') as location_source,
 			COALESCE(
-				l_boundary.name,  -- Try boundary containment first
+				l_in.name,
 				(
-					SELECT l_nearest.name 
-					FROM lgas l_nearest 
-					WHERE l_nearest.centroid IS NOT NULL
-					ORDER BY ST_Distance(l_nearest.centroid, a.location)
+					SELECT l_near.name
+					FROM lgas l_near
+					WHERE l_near.country = $2 AND NOT l_near.retired
+						AND ST_DWithin(COALESCE(l_near.area_geom, l_near.centroid)::geography, a.location::geography, 25000)
+					ORDER BY ST_Distance(COALESCE(l_near.area_geom, l_near.centroid), a.location)
 					LIMIT 1
 				),
 				'Unknown'
 			) as lga_name,
-			-- State resolution with fallback
 			COALESCE(
-				s.name,  -- From LGA boundary match
-				s2.name, -- From direct state containment
+				s.name,
+				s_in.name,
 				(
-					SELECT s_nearest.name 
-					FROM states s_nearest 
-					WHERE s_nearest.boundary_geom IS NOT NULL
-					ORDER BY ST_Distance(s_nearest.boundary_geom, a.location)
+					SELECT s_near.name
+					FROM states s_near
+					WHERE s_near.country = $2 AND NOT s_near.retired AND s_near.area_geom IS NOT NULL
+						AND ST_DWithin(s_near.area_geom::geography, a.location::geography, 25000)
+					ORDER BY ST_Distance(s_near.area_geom, a.location)
 					LIMIT 1
 				),
 				'Unknown'
 			) as state_name
-		FROM alerts a
-		LEFT JOIN lgas l_boundary ON ST_Contains(l_boundary.boundary_geom, a.location)
-		LEFT JOIN states s ON s.id = l_boundary.state_id
-		LEFT JOIN states s2 ON ST_Contains(s2.boundary_geom, a.location)
+		-- The newest first, then their place names: looked up for these rows
+		-- only, not for every incident ever stored.
+		FROM (SELECT * FROM alerts ORDER BY created_at DESC LIMIT $1) a
+		LEFT JOIN LATERAL (
+			SELECT l.name, l.state_id FROM lgas l
+			WHERE l.country = $2 AND NOT l.retired AND ST_Contains(l.area_geom, a.location)
+			LIMIT 1
+		) l_in ON true
+		LEFT JOIN states s ON s.id = l_in.state_id
+		LEFT JOIN LATERAL (
+			SELECT st.name FROM states st
+			WHERE st.country = $2 AND NOT st.retired AND ST_Contains(st.area_geom, a.location)
+			LIMIT 1
+		) s_in ON true
 		ORDER BY a.created_at DESC
 		LIMIT $1
 	`
 
-	rows, err := Pool.Query(ctx, query, limit)
+	rows, err := Pool.Query(ctx, query, limit, AreaCountry)
 	if err != nil {
 		return nil, fmt.Errorf("failed to query alerts: %w", err)
 	}
 	defer rows.Close()
 
 	var alerts []models.Alert
-	// Define simple hierarchy check (duplicated from middleware for now to avoid circular imports or complexity)
-	levelScores := map[string]int{
-		"UNCLASSIFIED": 1,
-		"RESTRICTED":   2,
-		"CONFIDENTIAL": 3,
-		"SECRET":       4,
-		"TOP_SECRET":   5,
-	}
-	userScore := levelScores[clearanceLevel]
-	if userScore == 0 {
-		userScore = 1 // Default to lowest
-	}
-
 	for rows.Next() {
 		var alert models.Alert
 		var lgaName, stateName string
@@ -408,6 +386,7 @@ func GetRecentAlerts(ctx context.Context, limit int, clearanceLevel string) ([]m
 			&alert.CreatedAt,
 			&alert.UpdatedAt,
 			&alert.ClassificationLevel,
+			&alert.LocationSource,
 			&lgaName,
 			&stateName,
 		)
@@ -415,16 +394,16 @@ func GetRecentAlerts(ctx context.Context, limit int, clearanceLevel string) ([]m
 			return nil, fmt.Errorf("failed to scan alert: %w", err)
 		}
 
-		// Dynamic ABAC Filtering: Redact if user clearance is lower than alert classification
-		alertScore := levelScores[alert.ClassificationLevel]
-		if alertScore == 0 {
-			alertScore = 1 // Default to lowest
-		}
+		// Redact below the viewer's clearance; decrypt at or above it.
+		ReleaseAlert(&alert, clearanceLevel)
 
-		if userScore < alertScore {
-			redacted := "[REDACTED - INSUFFICIENT CLEARANCE]"
-			alert.ContentText = &redacted
-			alert.UserID = uuid.Nil // Hide reporter ID
+		// Across the border: name the country it is in, not the nearest
+		// home area (which the 25 km fallback may have picked).
+		if OutsideCountry != nil && alert.LocationSource != "UNKNOWN" {
+			if iso2, name, outside := OutsideCountry(alert.Longitude, alert.Latitude); outside {
+				alert.CountryCode, alert.CountryName = iso2, name
+				lgaName, stateName = "Unknown", "Unknown"
+			}
 		}
 
 		// Set the resolved location
@@ -442,15 +421,15 @@ func GetRecentAlerts(ctx context.Context, limit int, clearanceLevel string) ([]m
 }
 
 // GetRelatedAlerts finds alerts spatially and temporally close to a target alert
-func GetRelatedAlerts(ctx context.Context, alertID uuid.UUID, radiusMeters int, timeWindowHours int) ([]models.Alert, error) {
+func GetRelatedAlerts(ctx context.Context, alertID uuid.UUID, radiusMeters int, timeWindowHours int, clearanceLevel string) ([]models.Alert, error) {
 	query := `
 		WITH target_alert AS (
 			SELECT location, created_at FROM alerts WHERE id = $1
 		)
 		SELECT 
 			a.id, a.user_id, a.status, a.priority_class,
-			ST_X(a.location::geometry) as longitude, 
-			ST_Y(a.location::geometry) as latitude,
+			COALESCE(ST_X(a.location::geometry), 0) as longitude, 
+			COALESCE(ST_Y(a.location::geometry), 0) as latitude,
 			a.impact_radius_meters, a.alert_type,
 			a.content_text, a.content_media_url, a.severity_score, a.risk_keywords, a.verification_count,
 			a.created_at, a.updated_at, a.classification_level
@@ -480,6 +459,7 @@ func GetRelatedAlerts(ctx context.Context, alertID uuid.UUID, radiusMeters int, 
 		if err != nil {
 			return nil, fmt.Errorf("failed to scan related alert: %w", err)
 		}
+		ReleaseAlert(&alert, clearanceLevel)
 		alerts = append(alerts, alert)
 	}
 
@@ -511,7 +491,12 @@ func GetSystemStats(ctx context.Context) (*models.SystemStats, error) {
 	return stats, nil
 }
 
-// RegisterDevice inserts a new device binding or updates an existing one
+// ErrDeviceBoundToAnotherUser is returned when a device HWID is already
+// registered to a different account.
+var ErrDeviceBoundToAnotherUser = errors.New("device is already bound to another user")
+
+// RegisterDevice inserts a new device binding, or updates an existing binding
+// for the same user. It never re-assigns a device owned by another user.
 func RegisterDevice(ctx context.Context, device *models.Device) error {
 	query := `
 		INSERT INTO devices (
@@ -527,9 +512,10 @@ func RegisterDevice(ctx context.Context, device *models.Device) error {
 			fcm_token = EXCLUDED.fcm_token,
 			status = EXCLUDED.status,
 			last_seen_at = EXCLUDED.last_seen_at
+		WHERE devices.user_id = EXCLUDED.user_id
 	`
 
-	_, err := Pool.Exec(ctx, query,
+	tag, err := Pool.Exec(ctx, query,
 		device.ID,
 		device.UserID,
 		device.HWID,
@@ -543,6 +529,12 @@ func RegisterDevice(ctx context.Context, device *models.Device) error {
 
 	if err != nil {
 		return fmt.Errorf("failed to register device: %w", err)
+	}
+
+	// The conditional upsert affects no rows when the HWID is already bound to
+	// a different user; refuse rather than silently re-binding the device.
+	if tag.RowsAffected() == 0 {
+		return ErrDeviceBoundToAnotherUser
 	}
 
 	return nil
@@ -679,7 +671,7 @@ func GetTriangulatedAssets(ctx context.Context, alertID uuid.UUID) ([]models.Tri
 			SELECT location FROM alerts WHERE id = $1
 		),
 		target_state AS (
-			SELECT id FROM states, alert_loc WHERE ST_Contains(states.boundary_geom, alert_loc.location) LIMIT 1
+			SELECT id FROM states, alert_loc WHERE states.country = $2 AND NOT states.retired AND ST_Contains(states.area_geom, alert_loc.location) LIMIT 1
 		)
 		SELECT 
 			a.id, a.agency_id, a.name, a.type, st_x(a.location), st_y(a.location), a.status, a.description, a.call_sign, a.capacity_level, a.updated_at, a.created_at,
@@ -687,14 +679,15 @@ func GetTriangulatedAssets(ctx context.Context, alertID uuid.UUID) ([]models.Tri
 			((a.capacity_level::float8 * 0.5) + (GREATEST(0.0, (1.0 - ST_Distance(a.location::geography, al.location::geography) / 50000.0)) * 50.0))::float8 as suitability_score
 		FROM assets a
 		JOIN alert_loc al ON true
-		LEFT JOIN states s ON ST_Contains(s.boundary_geom, a.location)
 		WHERE a.status = 'ACTIVE'
-		AND (s.id = (SELECT id FROM target_state) OR ST_DWithin(a.location::geography, al.location::geography, 50000))
+		AND ((SELECT id FROM target_state) IS NOT NULL AND EXISTS (
+				SELECT 1 FROM states s WHERE s.id = (SELECT id FROM target_state) AND ST_Contains(s.area_geom, a.location)
+			) OR ST_DWithin(a.location::geography, al.location::geography, 50000))
 		ORDER BY suitability_score DESC
 		LIMIT 5
 	`
 
-	rows, err := Pool.Query(ctx, query, alertID)
+	rows, err := Pool.Query(ctx, query, alertID, AreaCountry)
 	if err != nil {
 		return nil, fmt.Errorf("failed to query triangulated assets: %w", err)
 	}
@@ -748,17 +741,29 @@ func UpdateAssetStatus(ctx context.Context, assetID uuid.UUID, newStatus string)
 	return nil
 }
 
+// SetAssetStatus updates an asset's status using q (pool or transaction).
+func SetAssetStatus(ctx context.Context, q DBTX, assetID uuid.UUID, newStatus string) error {
+	if _, err := q.Exec(ctx, `UPDATE assets SET status = $1, updated_at = current_timestamp() WHERE id = $2`, newStatus, assetID); err != nil {
+		return fmt.Errorf("failed to update asset status: %w", err)
+	}
+	return nil
+}
+
 // AddAgencyPersonnel links a user to an agency
-func AddAgencyPersonnel(ctx context.Context, userID, agencyID uuid.UUID, rank, role, badgeNumber string) error {
+// AddAgencyPersonnel records a user's membership of an agency. Memberships
+// declared by applicants are stored with active=false and only take effect
+// when an administrator approves the request (ApproveUser). An existing
+// membership keeps its active flag.
+func AddAgencyPersonnel(ctx context.Context, userID, agencyID uuid.UUID, rank, role, badgeNumber string, active bool) error {
 	query := `
-		INSERT INTO agency_personnel (user_id, agency_id, rank, role, badge_number)
-		VALUES ($1, $2, $3, $4, $5)
+		INSERT INTO agency_personnel (user_id, agency_id, rank, role, badge_number, is_active)
+		VALUES ($1, $2, $3, $4, $5, $6)
 		ON CONFLICT (user_id, agency_id) DO UPDATE SET
 			rank = EXCLUDED.rank,
 			role = EXCLUDED.role,
 			badge_number = EXCLUDED.badge_number
 	`
-	_, err := Pool.Exec(ctx, query, userID, agencyID, rank, role, badgeNumber)
+	_, err := Pool.Exec(ctx, query, userID, agencyID, rank, role, badgeNumber, active)
 	if err != nil {
 		return fmt.Errorf("failed to add agency personnel: %w", err)
 	}
@@ -821,13 +826,13 @@ func VerifyAlert(ctx context.Context, alertID uuid.UUID) error {
 }
 
 // CreateMission inserts a new mission record
-func CreateMission(ctx context.Context, mission *models.Mission) error {
+func CreateMission(ctx context.Context, q DBTX, mission *models.Mission) error {
 	query := `
 		INSERT INTO missions (
 			id, alert_id, asset_id, commander_id, status, priority, eta_minutes, dispatch_time
 		) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
 	`
-	_, err := Pool.Exec(ctx, query,
+	_, err := q.Exec(ctx, query,
 		mission.ID, mission.AlertID, mission.AssetID, mission.CommanderID,
 		mission.Status, mission.Priority, mission.ETAMinutes, mission.DispatchTime,
 	)
@@ -867,21 +872,30 @@ func GetActiveMissions(ctx context.Context) ([]models.Mission, error) {
 	return missions, nil
 }
 
-// UpdateMissionStatus updates the status of a mission and its related timestamps
-func UpdateMissionStatus(ctx context.Context, missionID uuid.UUID, status string) error {
+// ErrConflict means the record changed between the caller's check and update.
+var ErrConflict = errors.New("record changed concurrently; reload and retry")
+
+// UpdateMissionStatus moves a mission from status `from` to `to` and sets the
+// related timestamps. It only applies if the mission is still in `from`, so two
+// people acting on the same mission cannot both succeed (e.g. an abort racing
+// an arrival); the loser gets ErrConflict.
+func UpdateMissionStatus(ctx context.Context, q DBTX, missionID uuid.UUID, from, to string) error {
 	var query string
-	switch status {
+	switch to {
 	case "ON_SITE":
-		query = "UPDATE missions SET status = $1, arrival_time = current_timestamp(), updated_at = current_timestamp() WHERE id = $2"
+		query = "UPDATE missions SET status = $1, arrival_time = current_timestamp(), updated_at = current_timestamp() WHERE id = $2 AND status = $3"
 	case "COMPLETED", "ABORTED":
-		query = "UPDATE missions SET status = $1, completion_time = current_timestamp(), updated_at = current_timestamp() WHERE id = $2"
+		query = "UPDATE missions SET status = $1, completion_time = current_timestamp(), updated_at = current_timestamp() WHERE id = $2 AND status = $3"
 	default:
-		query = "UPDATE missions SET status = $1, updated_at = current_timestamp() WHERE id = $2"
+		query = "UPDATE missions SET status = $1, updated_at = current_timestamp() WHERE id = $2 AND status = $3"
 	}
 
-	_, err := Pool.Exec(ctx, query, status, missionID)
+	tag, err := q.Exec(ctx, query, to, missionID, from)
 	if err != nil {
 		return fmt.Errorf("failed to update mission status: %w", err)
+	}
+	if tag.RowsAffected() == 0 {
+		return ErrConflict
 	}
 	return nil
 }
@@ -911,18 +925,30 @@ func UpdateDeviceFCMToken(ctx context.Context, userID uuid.UUID, token string) e
 	return err
 }
 
-// UpdateUserClearance updates a user's clearance level
-func UpdateUserClearance(ctx context.Context, userID uuid.UUID, level string) error {
-	query := `UPDATE users SET clearance_level = $1, updated_at = current_timestamp() WHERE id = $2`
-	_, err := Pool.Exec(ctx, query, level, userID)
-	return err
+// UpdateUserClearance changes a user's clearance from `from` to `to`, only if
+// it is still `from` (the value the caller's authority was checked against).
+func UpdateUserClearance(ctx context.Context, q DBTX, userID uuid.UUID, from, to string) error {
+	tag, err := q.Exec(ctx, `UPDATE users SET clearance_level = $1, updated_at = current_timestamp() WHERE id = $2 AND clearance_level = $3`, to, userID, from)
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() == 0 {
+		return ErrConflict
+	}
+	return nil
 }
 
-// UpdateAlertClassification updates an alert's classification level
-func UpdateAlertClassification(ctx context.Context, alertID uuid.UUID, level string) error {
-	query := `UPDATE alerts SET classification_level = $1, updated_at = current_timestamp() WHERE id = $2`
-	_, err := Pool.Exec(ctx, query, level, alertID)
-	return err
+// UpdateAlertClassification changes an alert's classification from `from` to
+// `to`, only if it is still `from`.
+func UpdateAlertClassification(ctx context.Context, q DBTX, alertID uuid.UUID, from, to string) error {
+	tag, err := q.Exec(ctx, `UPDATE alerts SET classification_level = $1, updated_at = current_timestamp() WHERE id = $2 AND classification_level = $3`, to, alertID, from)
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() == 0 {
+		return ErrConflict
+	}
+	return nil
 }
 
 // GetAllUsers retrieves all users for administrative management
@@ -932,7 +958,11 @@ func GetAllUsers(ctx context.Context) ([]models.User, error) {
 		       monarch_grade, domain_territory, hierarchy_weight,
 		       trust_score, clearance_level, village_id, lga_id, state_id, status, 
 		       nin_verified, nin_verification_date, identity_provider, biometric_enrolled, identity_notes,
-		       created_at, updated_at
+		       created_at, updated_at,
+		       (SELECT a.name FROM agency_personnel p JOIN agencies a ON a.id = p.agency_id
+		         WHERE p.user_id = users.id ORDER BY p.is_active DESC LIMIT 1) AS agency_name,
+		       (SELECT p.is_active FROM agency_personnel p
+		         WHERE p.user_id = users.id ORDER BY p.is_active DESC LIMIT 1) AS agency_confirmed
 		FROM users
 		ORDER BY created_at DESC
 	`
@@ -968,6 +998,8 @@ func GetAllUsers(ctx context.Context) ([]models.User, error) {
 			&user.IdentityNotes,
 			&user.CreatedAt,
 			&user.UpdatedAt,
+			&user.AgencyName,
+			&user.AgencyConfirmed,
 		)
 		if err != nil {
 			return nil, fmt.Errorf("failed to scan user: %w", err)
@@ -991,6 +1023,30 @@ func UpdateUserIdentityStatus(ctx context.Context, userID uuid.UUID, verified bo
 	`
 	notes := fmt.Sprintf("Verified via %s (Ref: %s)", provider, providerRef)
 	_, err := Pool.Exec(ctx, query, verified, provider, notes, userID)
+	return err
+}
+
+// ErrIdentityTaken means the national ID number is already on another
+// account.
+var ErrIdentityTaken = errors.New("this ID number is already registered to another account")
+
+// SetVerifiedIdentity records a national ID number confirmed by the
+// register as this user's: the number, who confirmed it and their
+// reference, and the trust it earns.
+func SetVerifiedIdentity(ctx context.Context, userID uuid.UUID, number, provider, providerRef string) error {
+	var other int
+	if err := Pool.QueryRow(ctx, `SELECT count(*) FROM users WHERE nin = $1 AND id <> $2`, number, userID).Scan(&other); err != nil {
+		return err
+	}
+	if other > 0 {
+		return ErrIdentityTaken
+	}
+	_, err := Pool.Exec(ctx, `
+		UPDATE users
+		SET nin = $1, nin_verified = TRUE, nin_verification_date = current_timestamp(),
+		    identity_provider = $2, identity_notes = $3,
+		    trust_score = LEAST(1.0, trust_score + 0.3), updated_at = current_timestamp()
+		WHERE id = $4`, number, provider, fmt.Sprintf("Verified via %s (Ref: %s)", provider, providerRef), userID)
 	return err
 }
 
@@ -1061,7 +1117,7 @@ func GetMissingPersons(ctx context.Context, limit int, offset int) ([]models.Mis
 func GetUserAlerts(ctx context.Context, userID uuid.UUID) ([]models.Alert, error) {
 	query := `
 		SELECT id, user_id, status, priority_class, 
-		       ST_X(location::geometry) as longitude, ST_Y(location::geometry) as latitude,
+		       COALESCE(ST_X(location::geometry), 0) as longitude, COALESCE(ST_Y(location::geometry), 0) as latitude,
 		       impact_radius_meters, alert_type, content_text, content_media_url,
 		       verification_count, location_source, classification_level, created_at, updated_at
 		FROM alerts

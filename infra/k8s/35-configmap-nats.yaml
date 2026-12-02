@@ -1,0 +1,80 @@
+# Generated from infra/nats/nats.conf and infra/nats/mqtt-tls.conf; keep them in step.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: nats-config
+  namespace: national-security
+data:
+  nats.conf: |
+    # NATS for the platform: message bus (JetStream) plus MQTT for field sensors
+    # and the official app.
+    #
+    # Environment:
+    #   NATS_TOKEN            password of the "core" user (platform services)
+    #   NATS_AUTH_PASSWORD    password of the "auth" user (core-api's login service)
+    #   NATS_SYS_PASSWORD     password of the "sys" user (core-api drops clients
+    #                         whose access was withdrawn)
+    #   NATS_CALLOUT_ISSUER   public key that signs broker logins
+    #                         (go run ./cmd/nats-callout-key in backend/core-api)
+    #
+    # Services connect as nats://core:${NATS_TOKEN}@nats:4222.
+    #
+    # Every other client (sensors, app users) has its own login: NATS asks
+    # core-api (auth callout), which checks the sensor's connect password or the
+    # user's session token and answers with permissions for that client's own
+    # topics only. See docs/use-cases-and-realtime.md.
+
+    server_name: nsp-nats-1
+    listen: 0.0.0.0:4222
+    http: 0.0.0.0:8222
+    max_payload: 1MB
+
+    jetstream {
+      store_dir: /data
+    }
+
+    # MQTT listener: mqtt.conf next to this file. Deployments mount one of
+    #   mqtt-tls.conf  production: TLS on 8883 (certificate in /etc/nats/tls)
+    #   mqtt-dev.conf  local development only: plain 1883
+    include ./mqtt.conf
+
+    accounts {
+      # Platform services, sensors and app users. Logins from the callout are
+      # placed here (NATS_APP_ACCOUNT in core-api).
+      APP {
+        jetstream: enabled
+        users: [ { user: core, password: $NATS_TOKEN } ]
+      }
+      # Only the login service lives here.
+      AUTH {
+        users: [ { user: auth, password: $NATS_AUTH_PASSWORD } ]
+      }
+      # Lets core-api drop a client whose access was withdrawn.
+      SYS {
+        users: [ { user: sys, password: $NATS_SYS_PASSWORD } ]
+      }
+    }
+    system_account: SYS
+
+    authorization {
+      timeout: 3
+      auth_callout {
+        issuer: $NATS_CALLOUT_ISSUER
+        account: AUTH
+        auth_users: [ core, auth, sys ]
+      }
+    }
+  mqtt.conf: |
+    # Production MQTT: TLS only, on 8883. Mount the certificate and key at
+    # /etc/nats/tls (Kubernetes: secret nats-mqtt-tls; see infra/k8s).
+    mqtt {
+      port: 8883
+      tls {
+        cert_file: "/etc/nats/tls/tls.crt"
+        key_file: "/etc/nats/tls/tls.key"
+        timeout: 5
+      }
+      # A client that stops acknowledging QoS 1 messages gets them again after this.
+      ack_wait: "30s"
+      max_ack_pending: 100
+    }

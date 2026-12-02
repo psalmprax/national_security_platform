@@ -1,0 +1,45 @@
+# Running without the internet: street maps from the deployment's own tiles
+# and phone notifications through its own push server, with no Mapbox,
+# Firebase or Google. Add to an overlay:
+#
+#   components:
+#     - ../../k8s/components/offline        (path relative to the overlay)
+#
+# then fill the map-tiles volume with tools/tiles/make-tiles.sh output and
+# set the push server's public name below (docs/offline.md).
+apiVersion: kustomize.config.k8s.io/v1alpha1
+kind: Component
+resources:
+  - map-tiles.yaml
+  - push-server.yaml
+patches:
+  # The gateway serves /tiles/ from the volume (gateway/nginx.conf).
+  - target:
+      kind: Deployment
+      name: gateway
+    patch: |-
+      - op: add
+        path: /spec/template/spec/volumes/-
+        value:
+          name: map-tiles
+          persistentVolumeClaim:
+            claimName: map-tiles
+            readOnly: true
+      - op: add
+        path: /spec/template/spec/containers/0/volumeMounts/-
+        value:
+          name: map-tiles
+          mountPath: /usr/share/nginx/tiles
+          readOnly: true
+  - target:
+      kind: ConfigMap
+      name: core-api-config
+    patch: |-
+      - op: add
+        path: /data/NSP_MAP_STYLE_URL
+        value: /tiles/style.json
+      # The push server's public name, as phones reach it (same as the
+      # Ingress host in push-server.yaml).
+      - op: add
+        path: /data/NSP_UNIFIEDPUSH_HOSTS
+        value: push.example.gov

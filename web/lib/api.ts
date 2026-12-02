@@ -1,9 +1,8 @@
 // API client for Core API
-declare var process: any;
 export const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL || '';
 
 // Helper to ensure data is an array
-function ensureArray<T>(data: any): T[] {
+export function ensureArray<T>(data: any): T[] {
     // ensureArray v2 - robust check
     if (Array.isArray(data)) return data;
     if (!data) return [];
@@ -19,6 +18,9 @@ function ensureArray<T>(data: any): T[] {
     if (data.roles && Array.isArray(data.roles)) return data.roles;
     if (data.permissions && Array.isArray(data.permissions)) return data.permissions;
     if (data.scans && Array.isArray(data.scans)) return data.scans;
+    for (const key of ['scores', 'entries', 'persons', 'missions', 'assets', 'agencies', 'members', 'results', 'logs']) {
+        if (Array.isArray(data[key])) return data[key];
+    }
 
     return [];
 }
@@ -44,7 +46,11 @@ export interface Alert {
     location: string;
     lga_name?: string;
     state_name?: string;
-    location_source: 'GPS' | 'GOVERNANCE_OVERRIDE';
+    /** Set when the incident is across the border, in another country. */
+    country_code?: string;
+    country_name?: string;
+    /** GPS, LAST KNOWN, UNKNOWN (no fix), GOVERNANCE OVERRIDE or SENSOR. */
+    location_source: string;
     severity: number;
     timestamp: string;
     isTrusted: boolean;
@@ -116,54 +122,52 @@ export function formatLabel(str: string | undefined | null): string {
     return str.replace(/_/g, ' ');
 }
 
+/** Maps a raw alert (REST or live stream) onto the UI shape. */
+export function normalizeAlert(alert: any): Alert {
+    const content = alert.content_text ?? null;
+    return {
+        ...alert,
+        id: alert.id || '',
+        latitude: Number(alert.latitude || 0),
+        longitude: Number(alert.longitude || 0),
+        type: formatLabel(alert.alert_type || 'Unknown'),
+        content: content || '',
+        location: `${Number(alert.latitude || 0).toFixed(4)}, ${Number(alert.longitude || 0).toFixed(4)}`,
+        timestamp: alert.created_at || alert.timestamp || new Date().toISOString(),
+        isTrusted: (alert.verification_count || 0) > 0,
+        severity: mapPriorityToSeverity(alert.priority_class || ''),
+        lga_name: alert.lga_name,
+        state_name: alert.state_name,
+        location_source: formatLabel(alert.location_source),
+        isEncrypted: isBase64(content || '') && (content || '').length > 30 && !(content || '').includes(' '),
+        classification_level: alert.classification_level,
+        severity_score: alert.severity_score,
+        risk_keywords: (alert.risk_keywords || []).map((k: string) => formatLabel(k)),
+    };
+}
+
 export async function fetchAlerts(): Promise<Alert[]> {
     try {
-        const response = await apiFetch(`${API_BASE_URL}/api/v1/alerts`, {
-            method: 'GET',
-            headers: {
-                'Content-Type': 'application/json',
-            },
-        });
-
+        const response = await apiFetch(`/api/v1/alerts`);
         if (!response.ok) {
-            // If unauthorized, return empty but let the UI handle redirect via AuthContext
             if (response.status === 401) return [];
             throw new Error(`HTTP error! status: ${response.status}`);
         }
-
-        const data = await response.json();
-        const rawAlerts = ensureArray(data) as any[];
-
-        return rawAlerts.map(alert => ({
-            ...alert,
-            id: alert.id || '',
-            latitude: Number(alert.latitude || 0),
-            longitude: Number(alert.longitude || 0),
-            type: formatLabel(alert.alert_type || 'Unknown'),
-            content: alert.content_text || 'No description available.',
-            location: `${Number(alert.latitude || 0).toFixed(4)}, ${Number(alert.longitude || 0).toFixed(4)}`,
-            timestamp: alert.created_at || new Date().toISOString(),
-            isTrusted: (alert.verification_count || 0) > 0,
-            severity: mapPriorityToSeverity(alert.priority_class || 'LOW'),
-            lga_name: alert.lga_name,
-            state_name: alert.state_name,
-            location_source: formatLabel(alert.location_source) as 'GPS' | 'GOVERNANCE OVERRIDE',
-            isEncrypted: isBase64(alert.content_text || '') && (alert.content_text || '').length > 30 && !(alert.content_text || '').includes(' '),
-            classification_level: formatLabel(alert.classification_level),
-            severity_score: alert.severity_score,
-            risk_keywords: (alert.risk_keywords || []).map((k: string) => formatLabel(k))
-        }));
+        return ensureArray<any>(await response.json()).map(normalizeAlert);
     } catch (error) {
         console.error('Failed to fetch alerts:', error);
         return [];
     }
 }
 
+/** Backend priority classes are CRITICAL / URGENT / ROUTINE; HIGH/MEDIUM/LOW are legacy. */
 function mapPriorityToSeverity(priority: string): number {
-    switch (priority) {
+    switch ((priority || '').toUpperCase()) {
         case 'CRITICAL': return 1.0;
-        case 'HIGH': return 0.8;
-        case 'MEDIUM': return 0.5;
+        case 'URGENT':
+        case 'HIGH': return 0.75;
+        case 'ROUTINE':
+        case 'MEDIUM': return 0.4;
         case 'LOW': return 0.2;
         default: return 0.1;
     }
@@ -196,46 +200,6 @@ export async function fetchSystemStatus(): Promise<SystemStatus | null> {
         return (await response.json()) || null;
     } catch (error) {
         console.error('Failed to fetch system stats:', error);
-        return null;
-    }
-}
-
-export interface MeshNode {
-    id: string;
-    label: string;
-    status: 'online' | 'offline' | 'relay';
-    latency: number;
-    connections: string[];
-    type: string;
-    location: string;
-}
-
-export interface MeshNetworkStatus {
-    nodes: MeshNode[];
-    reliability_index: number;
-    last_updated: string;
-    total_nodes: number;
-    online_nodes: number;
-    backhaul_type: string;
-    local_mesh_type: string;
-}
-
-export async function fetchMeshNetworkStatus(): Promise<MeshNetworkStatus | null> {
-    try {
-        const response = await apiFetch(`${API_BASE_URL}/api/v1/system/mesh-network`, {
-            method: 'GET',
-            headers: {
-                'Content-Type': 'application/json',
-            },
-        });
-
-        if (!response.ok) {
-            return null;
-        }
-
-        return (await response.json()) || null;
-    } catch (error) {
-        console.error('Failed to fetch mesh network status:', error);
         return null;
     }
 }
@@ -806,18 +770,6 @@ export interface AuditEntry {
     details: string;
 }
 
-export interface Role {
-    id: string;
-    name: string;
-    permissions: string[];
-}
-
-export interface Permission {
-    id: string;
-    name: string;
-    description: string;
-}
-
 export async function fetchAuditLogs(): Promise<AuditEntry[]> {
     try {
         const response = await apiFetch('/api/v1/admin/audit-logs');
@@ -830,32 +782,6 @@ export async function fetchAuditLogs(): Promise<AuditEntry[]> {
         }));
     } catch (error) {
         console.error('Failed to fetch audit logs:', error);
-        return [];
-    }
-}
-
-export async function fetchRoles(): Promise<Role[]> {
-    try {
-        const response = await apiFetch('/api/v1/admin/roles');
-        if (!response.ok) return [];
-        const roles = ensureArray(await response.json());
-        return roles.map((r: any) => ({
-            ...r,
-            name: formatLabel(r.name)
-        }));
-    } catch (error) {
-        console.error('Failed to fetch roles:', error);
-        return [];
-    }
-}
-
-export async function fetchPermissions(): Promise<Permission[]> {
-    try {
-        const response = await apiFetch('/api/v1/admin/permissions');
-        if (!response.ok) return [];
-        return ensureArray(await response.json());
-    } catch (error) {
-        console.error('Failed to fetch permissions:', error);
         return [];
     }
 }
@@ -890,20 +816,6 @@ export async function updateUserClearance(userId: string, level: string): Promis
     }
 }
 
-export async function createRole(name: string, permissions: string[]): Promise<Role | null> {
-    try {
-        const response = await apiFetch('/api/v1/admin/roles', {
-            method: 'POST',
-            body: JSON.stringify({ name, permissions }),
-        });
-        if (!response.ok) return null;
-        return (await response.json()) || null;
-    } catch (error) {
-        console.error('Failed to create role:', error);
-        return null;
-    }
-}
-
 export async function updateAlertClassification(alertId: string, level: string): Promise<boolean> {
     try {
         const response = await apiFetch(`/api/v1/admin/alerts/${alertId}/classify`, {
@@ -917,31 +829,6 @@ export async function updateAlertClassification(alertId: string, level: string):
     }
 }
 
-export interface SatcomTelemetry {
-    linkStatus: string;
-    downlink: string;
-    uplink: string;
-    latency: string;
-    satelliteId: string;
-    signalStrength: number;
-    timestamp: number;
-}
-
-export async function fetchSatcomTelemetry(): Promise<SatcomTelemetry | null> {
-    try {
-        const response = await apiFetch('/api/v1/system/telemetry/satcom');
-        if (!response.ok) return null;
-        const data = await response.json();
-        return {
-            ...data,
-            linkStatus: formatLabel(data.linkStatus),
-            activeBeams: formatLabel(data.activeBeams)
-        };
-    } catch (error) {
-        console.error('Failed to fetch satcom telemetry:', error);
-        return null;
-    }
-}
 export interface ServiceHealth {
     status: 'OPERATIONAL' | 'DEGRADED' | 'OFFLINE';
     service: string;

@@ -2,9 +2,10 @@ name: Web Dashboard CI
 
 on:
   push:
-    branches: [ "main" ]
+    branches: [ "main", "stage" ]
     paths:
       - "web/**"
+      - ".github/workflows/web-ci.yml"
   pull_request:
     branches: [ "main" ]
     paths:
@@ -20,7 +21,8 @@ jobs:
 
     strategy:
       matrix:
-        node-version: [18.x, 20.x]
+        # Node 18 is past end of life; Next.js 15 supports 20 and 22.
+        node-version: [20.x, 22.x]
 
     steps:
     - uses: actions/checkout@v4
@@ -38,6 +40,9 @@ jobs:
     - name: Lint
       run: npm run lint
 
+    - name: Type check
+      run: npm run typecheck
+
     - name: Unit Tests
       run: npm run test:ci
 
@@ -54,18 +59,21 @@ jobs:
 
   e2e-tests:
     timeout-minutes: 60
-    runs-on: ubuntu-latest
+    # Playwright's browsers are not built for the newest runner image yet.
+    runs-on: ubuntu-24.04
     needs: build-and-test
     steps:
     - uses: actions/checkout@v4
     - uses: actions/setup-node@v4
       with:
-        node-version: 18
+        node-version: 22
         cache: 'npm'
         cache-dependency-path: web/package-lock.json
 
     - name: Install dependencies
-      run: npm ci
+      # Same as the build job: @testing-library/react 14 declares React 18
+      # as a peer, while the app runs React 19.
+      run: npm ci --legacy-peer-deps
 
     - name: Install Playwright Browsers
       run: npx playwright install --with-deps

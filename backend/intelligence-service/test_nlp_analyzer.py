@@ -1,4 +1,5 @@
 import unittest
+from unittest import mock
 from nlp_analyzer import NLPAnalyzer
 
 class TestNLPAnalyzer(unittest.TestCase):
@@ -40,6 +41,11 @@ class TestNLPAnalyzer(unittest.TestCase):
         self.assertEqual(self.analyzer._classify_urgency("gunfire in the street"), 'critical')
         self.assertEqual(self.analyzer._classify_urgency("suspicious activity at night"), 'medium')
         self.assertEqual(self.analyzer._classify_urgency("loud noise from neighbors"), 'low')
+
+    def test_refresh_locations_rebuilds_pattern(self):
+        with mock.patch('nlp_analyzer.load_locations', return_value=['greater accra']):
+            self.analyzer._refresh_locations_once()
+        self.assertIn('greater accra', self.analyzer._locations_re.findall('near greater accra'))
 
 if __name__ == '__main__':
     unittest.main()

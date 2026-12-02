@@ -7,6 +7,8 @@ import (
 	"net/http"
 	"time"
 
+	"national_security_platform/backend/core-api/internal/db"
+
 	"github.com/go-chi/chi/v5"
 )
 
@@ -42,11 +44,11 @@ func (h *Handler) GetSafetyScores(w http.ResponseWriter, r *http.Request) {
 			incident_count, avg_severity, recent_incidents, resolved_count,
 			safety_score, trend_pct, risk_level, resolution_rate_pct, calculated_at
 		FROM lga_safety_scores
-		WHERE 1=1
+		WHERE country = $1
 	`
 
-	args := []interface{}{}
-	argCount := 1
+	args := []interface{}{db.AreaCountry}
+	argCount := 2
 
 	// Add filters
 	if lgaCode != "" {
@@ -121,10 +123,11 @@ func (h *Handler) GetSafetyScoresSummary(w http.ResponseWriter, r *http.Request)
 			COUNT(CASE WHEN risk_level = 'moderate_risk' THEN 1 END) as moderate_risk_count,
 			COUNT(CASE WHEN risk_level = 'high_risk' THEN 1 END) as high_risk_count,
 			COUNT(CASE WHEN risk_level = 'critical_risk' THEN 1 END) as critical_risk_count,
-			AVG(safety_score)::INTEGER as avg_safety_score,
-			SUM(incident_count) as total_incidents,
-			AVG(resolution_rate_pct)::INTEGER as avg_resolution_rate
+			COALESCE(AVG(safety_score), 100)::INTEGER as avg_safety_score,
+			COALESCE(SUM(incident_count), 0) as total_incidents,
+			COALESCE(AVG(resolution_rate_pct), 100)::INTEGER as avg_resolution_rate
 		FROM lga_safety_scores
+		WHERE country = $1
 	`
 
 	var summary struct {
@@ -139,7 +142,7 @@ func (h *Handler) GetSafetyScoresSummary(w http.ResponseWriter, r *http.Request)
 		AvgResolutionRate int `json:"avg_resolution_rate"`
 	}
 
-	err := h.db.QueryRow(context.Background(), query).Scan(
+	err := h.db.QueryRow(context.Background(), query, db.AreaCountry).Scan(
 		&summary.TotalLGAs,
 		&summary.VerySafeCount, &summary.SafeCount, &summary.ModerateRiskCount,
 		&summary.HighRiskCount, &summary.CriticalRiskCount,

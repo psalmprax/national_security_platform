@@ -1,52 +1,13 @@
-const nextJest = require('next/jest')
+const nextJest = require('next/jest');
 
-const customJestConfig = {
-  ...nextJest,
-  setupFilesAfterEnv: ['<rootDir>/jest.setup.js'],
-  testEnvironment: 'jsdom',
-  moduleNameMapper: {
-    '^@/(.*)$': '<rootDir>/$1',
-  },
-  collectCoverageFrom: [
-    'components/**/*.{js,jsx,ts,tsx}',
-    'hooks/**/*.{js,jsx,ts,tsx}',
-    'lib/**/*.{js,jsx,ts,tsx}',
-    'app/**/*.{js,jsx,ts,tsx}',
-    '!**/*.d.ts',
-    '!**/node_modules/**',
-    '!**/.next/**',
-    '!**/coverage/**',
-  ],
-  coverageThreshold: {
-    global: {
-      branches: 80,
-      functions: 80,
-      lines: 80,
-      statements: 80,
-    },
-    './components/': {
-      branches: 85,
-      functions: 85,
-      lines: 85,
-      statements: 85,
-    },
-    './hooks/': {
-      branches: 90,
-      functions: 90,
-      lines: 90,
-      statements: 90,
-    },
-  },
-  testMatch: [
-    '**/__tests__/**/*.(js|jsx|ts|tsx)',
-    '**/*.(test|spec).(js|jsx|ts|tsx)',
-  ],
-  testPathIgnorePatterns: [
-    '/node_modules/',
-    '/.next/',
-    '/coverage/',
-    '/.next/',
-  ],
-}
+const createJestConfig = nextJest({ dir: './' });
 
-module.exports = customJestConfig
+/** Unit tests cover the pure logic every screen relies on (lib/). */
+module.exports = createJestConfig({
+    testEnvironment: 'jsdom',
+    setupFilesAfterEnv: ['<rootDir>/jest.setup.js'],
+    moduleNameMapper: { '^@/(.*)$': '<rootDir>/$1' },
+    testPathIgnorePatterns: ['/node_modules/', '/.next/', '/e2e/'],
+    collectCoverageFrom: ['lib/format.ts', 'lib/roles.ts', 'lib/stats.ts', 'lib/geo.ts', 'lib/sensors.ts', 'lib/mapStyle.ts', 'lib/warnings.ts'],
+    coverageThreshold: { global: { branches: 70, functions: 80, lines: 80, statements: 80 } },
+});

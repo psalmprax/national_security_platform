@@ -6,6 +6,7 @@ import (
 	"strconv"
 
 	"national_security_platform/backend/core-api/internal/db"
+	"national_security_platform/backend/core-api/internal/middleware"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
@@ -35,7 +36,8 @@ func (h *Handler) GetRelatedAlerts(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	alerts, err := db.GetRelatedAlerts(r.Context(), alertID, radius, window)
+	clearance, _ := r.Context().Value(middleware.UserClearanceKey).(string)
+	alerts, err := db.GetRelatedAlerts(r.Context(), alertID, radius, window, clearance)
 	if err != nil {
 		h.logger.Printf("Failed to fetch related alerts for %s: %v", alertID, err)
 		http.Error(w, "Failed to fetch correlation data", http.StatusInternalServerError)
