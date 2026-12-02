@@ -56,6 +56,3 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
 }
 
 export const useTheme = () => useContext(ThemeContext);
-
-/** Inline script that applies the saved theme before first paint (no flash). */
-export const themeBootScript = `try{var t=localStorage.getItem('nsp.theme');document.documentElement.setAttribute('data-theme',t==='light'?'light':'dark')}catch(e){document.documentElement.setAttribute('data-theme','dark')}`;

@@ -24,8 +24,8 @@ FROM alpine:latest
 WORKDIR /root/
 
 COPY --from=builder /app/core-api .
-COPY --from=builder /app/geo-import .
-COPY --from=builder /app/nsp-admin .
+COPY --from=builder /app/geo-import /usr/local/bin/geo-import
+COPY --from=builder /app/nsp-admin /usr/local/bin/nsp-admin
 
 EXPOSE 8084
 

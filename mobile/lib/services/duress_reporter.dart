@@ -17,12 +17,15 @@ class DuressReporter {
   final Future<PositionFix> Function() _position;
   final Future<void> Function(AlertModel alert)? _queue;
   final String Function() _newId;
+  final Duration _sendTimeout;
 
   DuressReporter(this._api, this._position,
       {Future<void> Function(AlertModel alert)? queue,
-      String Function()? newId})
+      String Function()? newId,
+      Duration sendTimeout = const Duration(seconds: 10)})
       : _queue = queue,
-        _newId = newId ?? (() => const Uuid().v4());
+        _newId = newId ?? (() => const Uuid().v4()),
+        _sendTimeout = sendTimeout;
 
   /// Sends (or queues) the alert. Returns whether it reached the server.
   Future<bool> report({required String token, required String userId}) async {
@@ -48,7 +51,7 @@ class DuressReporter {
     );
     var sent = false;
     try {
-      sent = await _api.submitAlert(alert, token);
+      sent = await _api.submitAlert(alert, token).timeout(_sendTimeout);
     } catch (_) {}
     final queue = _queue;
     if (!sent && queue != null) {

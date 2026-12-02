@@ -4,7 +4,8 @@ import './globals.css';
 import type { Metadata, Viewport } from 'next';
 import React from 'react';
 import { Providers } from './providers';
-import { themeBootScript } from '@/components/shell/ThemeProvider';
+
+const themeBootScript = `try{var t=localStorage.getItem('nsp.theme');document.documentElement.setAttribute('data-theme',t==='light'?'light':'dark')}catch(e){document.documentElement.setAttribute('data-theme','dark')}`;
 
 export const metadata: Metadata = {
     title: {

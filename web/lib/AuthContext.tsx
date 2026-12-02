@@ -2,6 +2,7 @@
 
 import React, { createContext, useCallback, useContext, useEffect, useState, ReactNode } from 'react';
 import { usePathname, useRouter } from 'next/navigation';
+import { useQueryClient } from '@tanstack/react-query';
 import { apiFetch } from './api';
 import { normalizeRole } from './roles';
 
@@ -43,11 +44,18 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     const [user, setUser] = useState<User | null>(null);
     const [isLoading, setIsLoading] = useState(true);
     const router = useRouter();
+    const queryClient = useQueryClient();
     const pathname = usePathname() ?? '';
     const onPublicPage = pathname === '/login' || pathname === '/request-access';
 
+    const clearSessionCache = useCallback(async () => {
+        await queryClient.cancelQueries();
+        queryClient.clear();
+    }, [queryClient]);
+
     const fetchUserInfo = useCallback(async () => {
         try {
+            await clearSessionCache();
             // The HttpOnly auth_token cookie is sent automatically.
             const response = await apiFetch('/api/v1/auth/me');
             if (response.ok) {
@@ -70,7 +78,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         } finally {
             setIsLoading(false);
         }
-    }, []);
+    }, [clearSessionCache]);
 
     useEffect(() => {
         // Sign-in pages have no session to load.
@@ -86,6 +94,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }, [fetchUserInfo, router]);
 
     const logout = useCallback(async () => {
+        await clearSessionCache();
         try {
             await apiFetch('/api/v1/auth/logout', { method: 'POST' });
         } finally {
@@ -93,7 +102,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
             router.replace('/login');
             router.refresh();
         }
-    }, [router]);
+    }, [clearSessionCache, router]);
 
     return (
         <AuthContext.Provider

@@ -3,6 +3,8 @@ import spacy
 from typing import Dict, Optional
 import re
 import asyncio
+import threading
+import time
 from llm_provider import get_llm_provider
 from locations import load_locations, locations_regex, plate_pattern
 
@@ -31,12 +33,26 @@ class NLPAnalyzer:
         self.locations = load_locations()
         self._locations_re = locations_regex(self.locations)
         self._plate_re = plate_pattern()
+        self._location_refresh_interval = 60
+        threading.Thread(target=self._refresh_locations, daemon=True).start()
         self.threat_keywords = {
             'critical': ['gunfire', 'shooting', 'explosion', 'bomb', 'armed', 'weapons', 'hostage', 'massacre'],
             'high': ['kidnapping', 'abduction', 'ransom', 'threat', 'attack', 'robbery', 'violence'],
             'medium': ['suspicious', 'trespassing', 'theft', 'burglary', 'vandalism'],
             'low': ['noise', 'disturbance', 'loitering', 'argument']
         }
+
+    def _refresh_locations_once(self):
+        try:
+            self.locations = load_locations()
+            self._locations_re = locations_regex(self.locations)
+        except Exception:
+            logger.exception("could not refresh area names from core-api")
+
+    def _refresh_locations(self):
+        while True:
+            time.sleep(self._location_refresh_interval)
+            self._refresh_locations_once()
     
     def analyze_alert(self, description: str) -> Dict:
         """

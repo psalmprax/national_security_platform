@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:async';
 
 import 'package:community_alert_app/models/alert_model.dart';
 import 'package:community_alert_app/services/api_service.dart';
@@ -52,5 +53,21 @@ void main() {
     expect(queued.single.isDuress, isTrue);
     expect(queued.single.alertType, 'DURESS');
     expect(queued.single.locationSource, 'UNKNOWN');
+  });
+
+  test('queues it when the send request does not complete', () async {
+    final queued = <AlertModel>[];
+    final sent = await http.runWithClient(
+      () => DuressReporter(
+        ApiService(baseUrl: 'https://api.test'),
+        () async => fix,
+        queue: (a) async => queued.add(a),
+        sendTimeout: const Duration(milliseconds: 1),
+      ).report(token: 'tok', userId: 'u1'),
+      () => MockClient((r) => Completer<http.Response>().future),
+    );
+    expect(sent, isFalse);
+    expect(queued, hasLength(1));
+    expect(queued.single.isDuress, isTrue);
   });
 }
