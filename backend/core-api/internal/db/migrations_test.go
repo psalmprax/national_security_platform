@@ -64,7 +64,8 @@ func TestLegacyFixtureQuarantineIsScoped(t *testing.T) {
     "where user_id in",
     "where hwid in",
     "where alert_id in",
-    "where storage_path =",
+    "delete from media_attachments",
+    "delete from missions",
     "where (agency_id, name) in",
   }
   for _, fragment := range required {
