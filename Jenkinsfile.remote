@@ -76,6 +76,20 @@ pipeline {
                             exit 1
                           }
                         done
+                        env_value() {
+                          sed -n "s/^$1=//p" .env | tail -n 1
+                        }
+                        GRPC_CERTS_DIR=$(env_value GRPC_CERTS_DIR)
+                        COCKROACH_CERTS_DIR=$(env_value COCKROACH_CERTS_DIR)
+                        PUBLIC_TLS_CERT_DIR=$(env_value PUBLIC_TLS_CERT_DIR)
+                        NATS_MQTT_TLS_CERT_DIR=$(env_value NATS_MQTT_TLS_CERT_DIR)
+                        CORE_DB_CERTS_DIR=$(env_value CORE_DB_CERTS_DIR)
+                        INTELLIGENCE_DB_CERTS_DIR=$(env_value INTELLIGENCE_DB_CERTS_DIR)
+                        SENTINEL_DB_CERTS_DIR=$(env_value SENTINEL_DB_CERTS_DIR)
+                        BACKUP_DB_CERTS_DIR=$(env_value BACKUP_DB_CERTS_DIR)
+                        BACKUP_ENCRYPTION_PASSPHRASE_FILE=$(env_value BACKUP_ENCRYPTION_PASSPHRASE_FILE)
+                        BACKUP_DIR=$(env_value BACKUP_DIR)
+
                         grep -Eq '^VAULT_ADDR=https://' .env
                         if grep -Eq '^(VAULT_DEV_ROOT_TOKEN=root|MINIO_ROOT_PASSWORD=minioadmin|NATS_TOKEN=nats_token_change_immediately|NATS_AUTH_PASSWORD=nats_auth_change_immediately|NATS_SYS_PASSWORD=nats_sys_change_immediately)' .env; then
                           echo "Development placeholder credential found in production environment" >&2
