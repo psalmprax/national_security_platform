@@ -68,6 +68,8 @@ pipeline {
                           NATS_URL NATS_AUTH_URL NATS_SYS_URL NATS_TOKEN NATS_AUTH_PASSWORD NATS_SYS_PASSWORD NATS_CALLOUT_ISSUER
                           MINIO_ROOT_USER MINIO_ROOT_PASSWORD MINIO_APP_USER MINIO_APP_PASSWORD MINIO_BACKUP_USER MINIO_BACKUP_PASSWORD MINIO_INTERNAL_DNS MINIO_TLS_CERT_DIR MINIO_URL
                           BACKUP_DIR BACKUP_ENCRYPTION_PASSPHRASE_FILE
+                          COCKROACH_IMAGE REDIS_IMAGE MINIO_SERVER_IMAGE MINIO_MC_IMAGE
+                          NATS_IMAGE GATEWAY_IMAGE PROMETHEUS_IMAGE GRAFANA_IMAGE JAEGER_IMAGE
                         )
                         for key in "${required_env[@]}"; do
                           grep -Eq "^\${key}=.+" .env || {
@@ -78,6 +80,19 @@ pipeline {
                         env_value() {
                           sed -n "s/^$1=//p" .env | tail -n 1
                         }
+                        # Pin every production infrastructure image to a content
+                        # digest. Tags such as latest/alpine are mutable.
+                        for image_key in COCKROACH_IMAGE REDIS_IMAGE MINIO_SERVER_IMAGE MINIO_MC_IMAGE NATS_IMAGE GATEWAY_IMAGE PROMETHEUS_IMAGE GRAFANA_IMAGE JAEGER_IMAGE; do
+                          image_ref=$(env_value "$image_key")
+                          case "$image_ref" in
+                            *@sha256:*) digest="${image_ref##*@sha256:}" ;;
+                            *) echo "$image_key must use an immutable @sha256 digest" >&2; exit 1 ;;
+                          esac
+                          if [[ ! "$digest" =~ ^[a-f0-9]{64}$ ]]; then
+                            echo "$image_key contains an invalid sha256 digest" >&2
+                            exit 1
+                          fi
+                        done
                         GRPC_CERTS_DIR=$(env_value GRPC_CERTS_DIR)
                         COCKROACH_CERTS_DIR=$(env_value COCKROACH_CERTS_DIR)
                         PUBLIC_TLS_CERT_DIR=$(env_value PUBLIC_TLS_CERT_DIR)
