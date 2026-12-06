@@ -62,7 +62,7 @@ gives it one.
 | `FCM_SERVICE_ACCOUNT_FILE` | path | Push through Firebase. |
 | `NSP_UNIFIEDPUSH_HOSTS`, `NSP_VAPID_KEY` (secret), `NSP_VAPID_SUBJECT` | `push.example.gov` | Push without Firebase, through the deployment's own UnifiedPush server ([offline.md](offline.md)). |
 | `NSP_MAP_STYLE_URL` | `/tiles/style.json` | Street map from the deployment's own tiles, no Mapbox ([offline.md](offline.md)). |
-| `NSP_DB_POOL_SIZE` | `32` | Database connections for everything else (default 4 per CPU, at least 16; `pool_max_conns` in `DATABASE_URL` wins). `/metrics` shows how often requests wait for one (`nsp_db_pool_*`). |
+| `NSP_DB_POOL_SIZE` | `8` | Database connections for everything else (default 4, or one per CPU; `pool_max_conns` in `DATABASE_URL` wins). Raise it only if `/metrics` shows requests waiting (`nsp_db_pool_waited_acquires_total`) while the database has spare CPU. |
 | `NSP_SOS_POOL_SIZE` | `4` | Database connections kept for SOS reports alone. |
 
 ## 5. Apps

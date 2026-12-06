@@ -85,8 +85,10 @@ func InitDB() error {
 
 // PoolSize is how many connections the ordinary pool may open: the
 // database URL's pool_max_conns when it names one, else NSP_DB_POOL_SIZE,
-// else 4 per CPU and at least 16. (The driver's own default, 4 or one per
-// CPU, left a busy API queueing for connections while the database idled.)
+// else the driver's default (4, or one per CPU). A larger pool is not
+// faster when the database is the busy part: in CI's load test 16
+// connections made requests wait longer than 4 did. nsp_db_pool_* in
+// /metrics shows whether requests wait for a connection.
 func PoolSize(dbURL, setting string, cpus int) int {
 	if strings.Contains(dbURL, "pool_max_conns") {
 		if c, err := pgxpool.ParseConfig(dbURL); err == nil {
@@ -96,7 +98,7 @@ func PoolSize(dbURL, setting string, cpus int) int {
 	if n, err := strconv.Atoi(strings.TrimSpace(setting)); err == nil && n > 0 {
 		return n
 	}
-	return max(16, 4*cpus)
+	return max(4, cpus)
 }
 
 // FastPool is the SOS fast lane: a few connections kept for SOS reports and

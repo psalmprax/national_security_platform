@@ -241,6 +241,9 @@ func main() {
 		}
 	}()
 	var bgSent, bgRefused, bgFailed, reads atomic.Int64
+	// Answer times of the surge itself (no budget: they show where time goes).
+	bgAnswer := &sample{name: "background report answered (HTTP)"}
+	readAnswer := &sample{name: "dashboard list answered (HTTP)"}
 	var wg sync.WaitGroup
 	tick := func(rps float64, fn func(i int)) {
 		wg.Add(1)
@@ -265,11 +268,13 @@ func main() {
 	tick(*reportRPS, func(i int) {
 		lat, lon := pos()
 		who := senders[i%len(senders)]
+		began := time.Now()
 		code, body, err := do("POST", "/api/v1/alerts", who.token, map[string]any{
 			"user_id": who.id, "alert_type": "THEFT", "latitude": lat, "longitude": lon, "content": "Load test background report"})
 		switch {
 		case err == nil && code == http.StatusCreated:
 			bgSent.Add(1)
+			bgAnswer.add(time.Since(began))
 		case code == http.StatusTooManyRequests:
 			bgRefused.Add(1)
 		default:
@@ -279,8 +284,10 @@ func main() {
 	})
 	var readFailed atomic.Int64
 	tick(*readRPS, func(i int) {
+		began := time.Now()
 		if code, _, err := do("GET", "/api/v1/alerts", readers[i%len(readers)], nil); err == nil && code == 200 {
 			reads.Add(1)
+			readAnswer.add(time.Since(began))
 		} else if code != http.StatusTooManyRequests {
 			readFailed.Add(1)
 		}
@@ -410,12 +417,18 @@ func main() {
 	fmt.Printf("%-38s %6s %6s %8s %8s %8s %8s\n", "", "count", "failed", "p50", "p95", "max", "budget")
 	var results []result
 	ok := true
-	for _, s := range []*sample{sos, sosStored, reports, warning} {
+	for _, s := range []*sample{sos, sosStored, reports, warning, bgAnswer, readAnswer} {
 		if len(s.got) == 0 && s.failed == 0 {
 			continue
 		}
 		r := result{Name: s.name, Count: len(s.got), Failed: s.failed, P50: s.pct(.5).Seconds(), P95: s.pct(.95).Seconds(),
 			Max: s.pct(1).Seconds(), Budget: s.budget.Seconds()}
+		if s.budget == 0 {
+			r.WithinB = true
+			results = append(results, r)
+			fmt.Printf("%-38s %6d %6d %7.2fs %7.2fs %7.2fs %8s\n", s.name, r.Count, r.Failed, r.P50, r.P95, r.Max, "-")
+			continue
+		}
 		r.WithinB = s.failed == 0 && s.pct(.95) <= s.budget
 		ok = ok && r.WithinB
 		results = append(results, r)

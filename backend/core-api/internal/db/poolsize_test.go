@@ -8,10 +8,10 @@ func TestPoolSize(t *testing.T) {
 		url, setting string
 		cpus, want   int
 	}{
-		{url, "", 2, 16},                              // at least 16
-		{url, "", 8, 32},                              // 4 per CPU
+		{url, "", 2, 4},                               // the driver's default: 4,
+		{url, "", 8, 8},                               // or one per CPU
 		{url, "40", 2, 40},                            // NSP_DB_POOL_SIZE
-		{url, "nonsense", 2, 16},                      //
+		{url, "nonsense", 2, 4},                       //
 		{url + "&pool_max_conns=7", "40", 2, 7},       // the URL wins
 		{"host=localhost pool_max_conns=9", "", 2, 9}, // key/value form
 	}

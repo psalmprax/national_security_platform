@@ -157,13 +157,47 @@ jobs:
         if: ${{ !cancelled() }}
         run: |
           set -o pipefail
-          (cd backend/core-api && DATABASE_URL="$NSP_TEST_DATABASE_URL" go run ./cmd/nsp-load -api http://localhost:8080 \
+          # Statement statistics from here on are the load test's alone; CPU
+          # of the database and the API is sampled while it runs.
+          docker exec crdb ./cockroach sql --insecure -e "SELECT crdb_internal.reset_sql_stats()" > /dev/null
+          (cd backend/core-api && go build -o /tmp/nsp-load ./cmd/nsp-load)
+          (while sleep 2; do docker stats --no-stream --format '{{.CPUPerc}}' crdb; done) > cpu.log 2>/dev/null &
+          SAMPLER=$!
+          API_PID=$(pgrep -f '^/tmp/core-api$' | head -1)
+          api_ticks() { awk '{print $14 + $15}' "/proc/${API_PID:-0}/stat" 2>/dev/null || echo 0; }
+          T0=$(api_ticks); S0=$(date +%s.%N)
+          status=0
+          DATABASE_URL="$NSP_TEST_DATABASE_URL" /tmp/nsp-load -api http://localhost:8080 \
              -nats "$NSP_TEST_NATS_URL" -tenant ng -users 60 -report-rps 40 -read-rps 30 -sos 30 -reports 30 -duration 30s \
-             -json ../../load.json) 2>&1 | tee load.log
+             -json load.json 2>&1 | tee load.log || status=$?
+          kill $SAMPLER 2>/dev/null || true
+          awk -v t0="$T0" -v t1="$(api_ticks)" -v s0="$S0" -v s1="$(date +%s.%N)" -v hz="$(getconf CLK_TCK)" \
+            'BEGIN {printf "%.0f\n", 100 * (t1 - t0) / hz / (s1 - s0)}' > api-cpu.txt
           echo "### Latency under load" >> "$GITHUB_STEP_SUMMARY"
           echo '```' >> "$GITHUB_STEP_SUMMARY"
-          grep -A14 '^Surge:' load.log >> "$GITHUB_STEP_SUMMARY" || true
+          grep -A16 '^Surge:' load.log >> "$GITHUB_STEP_SUMMARY" || true
           echo '```' >> "$GITHUB_STEP_SUMMARY"
+          exit $status
+
+      - name: Where the time went under load (CPU, top database statements)
+        if: ${{ !cancelled() }}
+        run: |
+          {
+            echo "### Where the time went under load"
+            echo '```'
+            echo "runner: $(nproc) CPUs"
+            # CPU % per 2 s sample during the surge (100% = one CPU).
+            awk '{gsub("%","",$1); if ($1+0>0) {n++; d+=$1; if ($1>dm) dm=$1}}
+                 END {if (n) printf "database CPU during the surge: mean %.0f%%, peak %.0f%% (%d samples)\n", d/n, dm, n}' cpu.log 2>/dev/null || true
+            echo "API CPU during the test: mean $(cat api-cpu.txt 2>/dev/null)%"
+            docker exec crdb ./cockroach sql --insecure --format=table -e "
+              SELECT left(regexp_replace(key, '\s+', ' ', 'g'), 100) AS statement, count,
+                     round(service_lat_avg * 1000, 1) AS mean_ms, round(count * service_lat_avg, 1) AS total_s
+              FROM crdb_internal.node_statement_statistics
+              WHERE application_name NOT LIKE '\$ internal%'
+              ORDER BY count * service_lat_avg DESC LIMIT 12" || true
+            echo '```'
+          } | tee -a "$GITHUB_STEP_SUMMARY"
 
       - name: Another country on the shared installation (Ghana), and incidents shared between deployments
         if: ${{ !cancelled() }}
