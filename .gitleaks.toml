@@ -1,6 +1,13 @@
-# Narrowly suppress the generated protobuf descriptor sentinel. This is
-# generated runtime metadata, not a credential. All other findings remain errors.
-[[allowlists]]
-description = "Generated protobuf internal descriptor sentinel only"
-paths = ['''backend/intelligence-service/backend/national_security_pb2\.py''']
-regexes = ['''create_key=_descriptor\._internal_create_key''']
+# Keep the embedded Gitleaks rules and narrow the one generated-code false positive.
+[extend]
+useDefault = true
+
+[[rules]]
+id = "generic-api-key"
+
+  [[rules.allowlists]]
+  description = "Generated protobuf descriptor sentinel only"
+  condition = "AND"
+  regexTarget = "line"
+  paths = ['''^backend/intelligence-service/backend/national_security_pb2\.py$''']
+  regexes = ['''create_key=_descriptor\._internal_create_key''']
