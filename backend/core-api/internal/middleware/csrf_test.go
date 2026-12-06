@@ -105,3 +105,27 @@ func TestBrowserLoginRequiresCSRFProof(t *testing.T) {
 	h.ServeHTTP(response, request)
 	if response.Code != http.StatusForbidden { t.Fatalf("browser login without CSRF proof returned %d, want 403", response.Code) }
 }
+
+func TestSecureSafeRequestKeepsExistingHostPrefixedToken(t *testing.T) {
+	r := httptest.NewRequest(http.MethodGet, "https://nsp.example.test/", nil)
+	r.AddCookie(&http.Cookie{Name: "__Host-csrf_token", Value: "existing"})
+	h := CSRFMiddleware(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(http.StatusNoContent) }))
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, r)
+	if w.Code != http.StatusNoContent { t.Fatalf("GET returned %d", w.Code) }
+	if cookies := w.Result().Cookies(); len(cookies) != 0 {
+		t.Fatalf("safe request unexpectedly rotated an existing secure token: %#v", cookies)
+	}
+}
+
+func TestSecureBrowserMutationRejectsLegacyUnprefixedToken(t *testing.T) {
+	r := httptest.NewRequest(http.MethodPost, "https://nsp.example.test/api/v1/auth/logout", nil)
+	r.AddCookie(&http.Cookie{Name: "auth_token", Value: "session"})
+	r.AddCookie(&http.Cookie{Name: "csrf_token", Value: "legacy"})
+	r.Header.Set("Origin", "https://nsp.example.test")
+	r.Header.Set("X-CSRF-Token", "legacy")
+	h := CSRFMiddleware(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(http.StatusNoContent) }))
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, r)
+	if w.Code != http.StatusForbidden { t.Fatalf("legacy cookie accepted over HTTPS: got %d, want 403", w.Code) }
+}
