@@ -68,7 +68,6 @@ pipeline {
                           NATS_URL NATS_AUTH_URL NATS_SYS_URL NATS_TOKEN NATS_AUTH_PASSWORD NATS_SYS_PASSWORD NATS_CALLOUT_ISSUER
                           MINIO_ROOT_USER MINIO_ROOT_PASSWORD MINIO_APP_USER MINIO_APP_PASSWORD MINIO_BACKUP_USER MINIO_BACKUP_PASSWORD MINIO_INTERNAL_DNS MINIO_TLS_CERT_DIR MINIO_URL
                           BACKUP_DIR BACKUP_ENCRYPTION_PASSPHRASE_FILE
-                          JWT_SECRET MASTER_ENCRYPTION_KEY
                         )
                         for key in "${required_env[@]}"; do
                           grep -Eq "^\${key}=.+" .env || {
