@@ -59,7 +59,7 @@ jobs:
       - name: Prepare placeholder mount paths for static validation
         run: |
           set -eu
-          for dir in "$CORE_DB_CERTS_DIR" "$INTELLIGENCE_DB_CERTS_DIR" "$SENTINEL_DB_CERTS_DIR" "$BACKUP_DB_CERTS_DIR" "$GRPC_CERTS_DIR" "$COCKROACH_CERTS_DIR" "$PUBLIC_TLS_CERT_DIR" "$NATS_MQTT_TLS_CERT_DIR" "$BACKUP_DIR"; do
+          for dir in "$CORE_DB_CERTS_DIR" "$INTELLIGENCE_DB_CERTS_DIR" "$SENTINEL_DB_CERTS_DIR" "$BACKUP_DB_CERTS_DIR" "$GRPC_CERTS_DIR" "$COCKROACH_CERTS_DIR" "$PUBLIC_TLS_CERT_DIR" "$NATS_MQTT_TLS_CERT_DIR" "$MINIO_TLS_CERT_DIR" "$BACKUP_DIR"; do
             mkdir -p "$dir"
           done
           for dir in "$CORE_DB_CERTS_DIR" "$INTELLIGENCE_DB_CERTS_DIR" "$SENTINEL_DB_CERTS_DIR" "$BACKUP_DB_CERTS_DIR"; do
