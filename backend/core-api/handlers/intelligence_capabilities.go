@@ -13,16 +13,7 @@ import (
 
 // RegisterIntelligenceCapabilityRoutes exposes aggregate-only intelligence
 // views. The route is intentionally permission-gated and read-only.
-func RegisterIntelligenceCapabilityRoutes(r interface {
-	With(...func(http.Handler) http.Handler) interface {
-		Get(string, http.HandlerFunc)
-	}
-}, pool *pgxpool.Pool) {
-	// This interface is not used by chi routers; see the typed registration
-	// function below. Kept private to avoid a generic router abstraction.
-}
-
-func RegisterAggregateIntelligenceRoutes(r chi.Router, pool *pgxpool.Pool) {
+func RegisterIntelligenceCapabilityRoutes(r chi.Router, pool *pgxpool.Pool) {
 	r.With(middleware.RequirePermission("alerts.read")).Get("/api/v1/intelligence/capabilities", handleIntelligenceCapabilities(pool))
 }
 
