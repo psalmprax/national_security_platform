@@ -27,15 +27,17 @@ The protected, read-only endpoint is:
 
 It returns all eight capability results in one response. Access requires the `intelligence.read` permission. The built-in grants are limited to SYSTEM_ADMIN, SECURITY_OFFICER, CYBER_ANALYST and STRATEGIC_PLANNER; custom roles can be granted the permission through the existing role-management interface.
 
-The API reads the existing CockroachDB alert, corroboration, mission and trusted-exchange tables within the current tenant database; it does not silently aggregate across other tenant databases or countries. The endpoint requires both `intelligence.read` and a recognised caller clearance. Alert, corroboration, mission and received-exchange aggregates are filtered to records at or below that clearance; unknown classification labels are excluded, and an unknown caller clearance is rejected. The response declares its `classification_ceiling` and `data_scope` so filtered metrics are not mistaken for an unrestricted national picture. It loads at most 10,000 eligible alert records from the preceding 90 days. If a required source query fails, the endpoint fails closed with a service-unavailable response rather than publishing a partial set as complete.
+The API reads the existing CockroachDB alert, sensor-event, corroboration, mission and trusted-exchange tables within the current tenant database; it does not silently aggregate across other tenant databases or countries. Local alerts are combined with received trusted-partner reports from `exchange_received`. Sensor events are rolled up onto their linked alert and are not counted a second time as separate incidents. The endpoint requires both `intelligence.read` and a recognised caller clearance. Alert, corroboration, mission and received-exchange aggregates are filtered to records at or below that clearance; unknown classification labels are excluded, and an unknown caller clearance is rejected. The response declares its `classification_ceiling` and `data_scope` so filtered metrics are not mistaken for an unrestricted national picture. It loads at most 10,000 eligible alert records from the preceding 90 days. If a required source query fails, the endpoint fails closed with a service-unavailable response rather than publishing a partial set as complete.
 
 ## Capability behaviour
 
-### NIFE — incident fusion and clustering
+### NIFE — multi-source incident fusion and clustering
 
-- Groups located alerts created in the previous 24 hours by alert type and approximately 0.2-degree latitude/longitude cell; east-west cell width varies with latitude.
-- Publishes a cluster only when at least three reports fall in that group.
-- Returns report count and stored severity aggregates. These are platform alert records; reports are not guaranteed to represent unique real-world incidents.
+- Groups located local alerts and received trusted-partner reports from the previous 24 hours by alert type and approximately 0.2-degree latitude/longitude cell; east-west cell width varies with latitude.
+- Local sensor events are rolled up onto their parent alert, showing sensor-backed alert count, linked sensor-event count and sensor-device alert links without inflating the incident count.
+- Publishes a cluster only when at least three source records fall in that group.
+- Reports local-alert versus partner-report mix and averages only severity values actually stored by the source; partner records without severity are not assigned a fabricated score.
+- Records from multiple organisations are not automatically deduplicated across real-world events; one event shared by more than one partner may appear as multiple source records.
 - It does not infer a perpetrator, prove coordination, merge identities or label an unverified report as fact.
 
 ### NEPR — preparedness and resilience trends
@@ -48,7 +50,7 @@ The API reads the existing CockroachDB alert, corroboration, mission and trusted
 
 ### NSAE — aggregate security analytics
 
-- Reports counts for the last 24 hours and seven days, plus seven-day priority and status distributions and mean stored severity.
+- Reports local-alert and partner-record counts for the last 24 hours and seven days, plus seven-day priority and status distributions and mean stored severity where a source value exists.
 - Does not expose user identifiers, report text, device identifiers or precise coordinates.
 - Stored severity is a platform field, not independently established harm.
 
@@ -66,7 +68,7 @@ The API reads the existing CockroachDB alert, corroboration, mission and trusted
 
 ### TVE — corroboration indicators
 
-- Aggregates alerts with at least two distinct verifier account IDs in the existing `corroborations` relation, counting only rows whose `is_coerced_report` flag is false. The query is limited to the same recent alert sample used by the endpoint.
+- Aggregates local alerts with at least two distinct verifier account IDs in the existing `corroborations` relation, counting only rows whose `is_coerced_report` flag is false. Partner reports are never counted as locally corroborated alerts. The query is limited to the same recent local-alert sample used by the endpoint.
 - Reports the legacy `alerts.verification_count` threshold separately so it cannot be confused with the distinct-account count.
 - Returns aggregate counts only; no verifier IDs, names, comments or individual corroboration records leave the service.
 - Distinct account IDs do not prove distinct people, independent sources, absence of collusion, or that a report is true. Confidence values and verifier account quality still require separate assessment.
