@@ -108,20 +108,31 @@ func main() {
 		defer shutdown(ctx)
 	}
 
-	// Initialize Vault and load secrets
+	// Production must authenticate to Vault through AppRole. Development may
+	// continue with explicitly supplied environment variables.
+	production := strings.EqualFold(strings.TrimSpace(os.Getenv("ENV")), "production") ||
+		strings.EqualFold(strings.TrimSpace(os.Getenv("NODE_ENV")), "production")
 	if err := config.InitVault(); err != nil {
+		if production { log.Fatalf("Production Vault initialization failed: %v", err) }
 		log.Printf("⚠️  Vault initialization failed: %v", err)
 	}
 
-	// Inject Vault secrets into Env for compatibility
-	if val := config.GetSecret("JWT_SECRET"); val != "" {
-		os.Setenv("JWT_SECRET", val)
+	// Inject Vault secrets before validating keys or initializing services.
+	for _, key := range []string{"JWT_SECRET", "MASTER_ENCRYPTION_KEY", "NATS_TOKEN", "NATS_AUTH_PASSWORD", "NATS_SYS_PASSWORD", "AT_API_KEY", "AT_USERNAME"} {
+		if val := config.GetSecret(key); val != "" { _ = os.Setenv(key, val) }
 	}
-	if val := config.GetSecret("AT_API_KEY"); val != "" {
-		os.Setenv("AT_API_KEY", val)
+	if production {
+		for _, key := range []string{"JWT_SECRET", "MASTER_ENCRYPTION_KEY", "NATS_TOKEN"} {
+			if strings.TrimSpace(os.Getenv(key)) == "" { log.Fatalf("Required production secret %s is missing", key) }
+		}
+		for _, key := range []string{"NATS_URL", "NATS_AUTH_URL", "NATS_SYS_URL"} {
+			if strings.Contains(strings.ToLower(os.Getenv(key)), "change_immediately") {
+				log.Fatalf("Unsafe development placeholder detected in %s", key)
+			}
+		}
 	}
-	if val := config.GetSecret("AT_USERNAME"); val != "" {
-		os.Setenv("AT_USERNAME", val)
+	if err := security.ValidateMasterKey(); err != nil {
+		log.Fatalf("Encryption key validation failed: %v", err)
 	}
 	// Reconstruct DATABASE_URL if password is provided
 	if pwd := config.GetSecret("DB_PASSWORD"); pwd != "" {
@@ -212,6 +223,7 @@ func main() {
 	}
 	intelClient, err := igrpc.NewIntelligenceClient(intelURL)
 	if err != nil {
+		if production { log.Fatalf("Production requires a mutually authenticated Intelligence Service connection: %v", err) }
 		log.Printf("⚠️ Warning: Failed to initialize Intelligence Service client: %v", err)
 	} else {
 		defer intelClient.Close()
