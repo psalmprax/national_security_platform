@@ -14,6 +14,11 @@ from pipeline_metrics import metrics
 
 logger = logging.getLogger("intelligence-service-grpc")
 
+
+def is_production_environment():
+    return (os.getenv("ENV", "").strip().lower() == "production" or
+            os.getenv("NODE_ENV", "").strip().lower() == "production")
+
 class IntelligenceServiceServicer(national_security_pb2_grpc.IntelligenceServiceServicer):
     """Analyses alerts sent by core-api.
 
@@ -140,8 +145,7 @@ async def serve(db_pool=None, on_analysed=None):
             logger.error(f"❌ Failed to start gRPC server with mTLS: {e}")
             sys.exit(1)
     else:
-        production = os.getenv("ENV", "").strip().lower() == "production" or os.getenv("NODE_ENV", "").strip().lower() == "production"
-        if production:
+        if is_production_environment():
             logger.critical("mTLS certificates are required in production; refusing insecure gRPC startup")
             raise RuntimeError("mTLS is required in production")
         server.add_insecure_port(f'[::]:{port}')
