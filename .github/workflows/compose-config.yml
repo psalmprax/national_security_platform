@@ -93,5 +93,12 @@ jobs:
             echo "Backup worker must never use MinIO root credentials" >&2
             exit 1
           fi
+          grep -q 'nsp-application-v2' scripts/provision_minio.sh
+          grep -q 'nsp-backup-readonly-v2' scripts/provision_minio.sh
+          awk '/cat > "\$WORK_DIR\/app-policy.json"/,/^POLICY$/' scripts/provision_minio.sh | grep -q 'national-security-evidence'
+          if awk '/cat > "\$WORK_DIR\/app-policy.json"/,/^POLICY$/' scripts/provision_minio.sh | grep -Eq 'alerts-media|user-uploads|documents|arn:aws:s3:::evidence|CreateBucket'; then
+            echo "Application MinIO policy must be limited to the evidence bucket" >&2
+            exit 1
+          fi
       - name: Validate development and production Compose merge
         run: docker compose -f docker-compose.yml -f docker-compose.production.yml config --quiet
