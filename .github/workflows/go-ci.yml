@@ -17,12 +17,13 @@ on:
       - 'tools/e2e/**'
       - '.github/workflows/go-ci.yml'
   pull_request:
-    branches: [ main ]
+    branches: [ main, stage ]
     paths:
       - 'backend/core-api/**'
       - 'infra/nats/**'
       - 'tools/sensor-sim/**'
       - 'tools/e2e/**'
+      - '.github/workflows/go-ci.yml'
 
 jobs:
   test:
@@ -271,3 +272,36 @@ jobs:
           grep -iE 'error|fatal|refused|⚠️' core-api.log core-api-gh.log 2>/dev/null | tail -15 | while IFS= read -r l; do echo "::warning::core-api ${l}"; done
           docker logs nats 2>&1 | grep -iE 'error|warn|denied|violation|callout|tls' | tail -12 \
             | while IFS= read -r l; do echo "::warning::nats ${l}"; done
+
+
+      # Preserve the measurements and service logs even when the load gate fails.
+      # Without these files a red latency gate cannot be diagnosed from the run summary.
+      - name: Capture load-test diagnostics
+        if: always()
+        run: |
+          mkdir -p ci-diagnostics
+          for f in load.log load.json core-api.log core-api-gh.log e2e.log country-e2e.log tenant.log geo-import.log go-it.log py-it.log; do
+            if [ -f "$f" ]; then cp "$f" ci-diagnostics/; fi
+          done
+          {
+            echo "## Runner diagnostics"
+            date -u
+            uname -a
+            uptime || true
+            free -h || true
+            df -h || true
+            docker ps -a || true
+            docker stats --no-stream || true
+          } > ci-diagnostics/runner.txt 2>&1
+          docker logs nats > ci-diagnostics/nats.log 2>&1 || true
+          docker logs crdb > ci-diagnostics/cockroachdb.log 2>&1 || true
+          docker logs nats-gh > ci-diagnostics/nats-gh.log 2>&1 || true
+
+      - name: Upload integration and load-test diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: go-ci-diagnostics-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ci-diagnostics/
+          if-no-files-found: warn
+          retention-days: 14
