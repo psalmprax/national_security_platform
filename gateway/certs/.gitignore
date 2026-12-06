@@ -1,0 +1,4 @@
+# Made on each machine by scripts/generate_certs.sh. Never commit keys or
+# certificates (docs/credentials.md).
+*
+!.gitignore

@@ -51,8 +51,12 @@ The entire platform is containerized and managed via Docker Compose.
 
 ### 2. Launch the Platform
 ```bash
+scripts/generate_certs.sh     # once per machine: certificates for HTTPS and the database
 docker-compose up --build
 ```
+Certificates and keys are made on each machine and never committed. Copies
+made before December 2026 contain published keys: see
+[docs/credentials.md](docs/credentials.md).
 *Note: This will build all platform services and pull them behind a Unified Security Gateway (Nginx).*
 
 ### 2a. Configure Mapbox (Optional but Recommended)
