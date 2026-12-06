@@ -107,7 +107,7 @@ func Build(s Snapshot, now time.Time) []Result {
 func buildNIFE(incidents []Incident, generated, now time.Time) Result {
 	groups := map[bucketKey]*bucket{}
 	for _, in := range incidents {
-		if in.CreatedAt.Before(now.Add(-24*time.Hour)) { continue }
+		if !in.HasLocation || in.CreatedAt.Before(now.Add(-24*time.Hour)) { continue }
 		key := bucketKey{Cell: gridCell(in.Latitude, in.Longitude), Kind: in.AlertType}
 		b := groups[key]
 		if b == nil { b = &bucket{Cell:key.Cell, Kind:key.Kind}; groups[key] = b }
@@ -143,6 +143,7 @@ func findSpikes(incidents []Incident, now time.Time) []spike {
 	current := map[cellKey]int{}
 	previous := map[cellKey]int{}
 	for _, in := range incidents {
+		if !in.HasLocation { continue }
 		if in.CreatedAt.After(now.Add(-7*24*time.Hour)) {
 			current[gridCell(in.Latitude,in.Longitude)]++
 		} else if in.CreatedAt.After(now.Add(-35*24*time.Hour)) {
@@ -257,7 +258,7 @@ func buildNCIX(s Snapshot, generated time.Time) Result {
 
 func buildSDGA(incidents []Incident, generated, now time.Time) Result {
 	cells:=map[cellKey]int{}
-	for _,in:=range incidents { if in.CreatedAt.After(now.Add(-30*24*time.Hour)){cells[gridCell(in.Latitude,in.Longitude)]++} }
+	for _,in:=range incidents { if in.HasLocation && in.CreatedAt.After(now.Add(-30*24*time.Hour)){cells[gridCell(in.Latitude,in.Longitude)]++} }
 	type area struct { Cell string `json:"area_cell"`; Reports int `json:"reports"` }
 	out:=make([]area,0)
 	for c,n:=range cells { if n>=5 { out=append(out,area{areaName(c),n}) } }
