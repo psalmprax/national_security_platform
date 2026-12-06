@@ -64,9 +64,6 @@ vault kv put secret/national-security-platform/core-api \
   DB_PASSWORD="$dev_db_password" \
   JWT_SECRET="$dev_jwt_secret" \
   MASTER_ENCRYPTION_KEY="$dev_master_key" \
-  NATS_TOKEN="$dev_nats_token" \
-  NATS_AUTH_PASSWORD="$dev_nats_auth_password" \
-  NATS_SYS_PASSWORD="$dev_nats_sys_password" \
   NATS_CALLOUT_SEED="$dev_nats_callout_seed" \
   AT_API_KEY="$dev_at_api_key" \
   EVIDENCE_SIGNING_PRIVATE_KEY="$dev_evidence_private" \
