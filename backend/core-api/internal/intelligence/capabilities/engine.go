@@ -23,18 +23,20 @@ const (
 )
 
 type Incident struct {
-	// HasLocation is true only when both geographic coordinates were sourced
-	// from a valid stored point; zero coordinates are not treated as missing.
-	HasLocation                bool
-	AlertType                  string
-	PriorityClass              string
-	Status                     string
-	Severity                   float64
-	VerificationCount          int
-	NonCoercedVerifierCount    int
-	CreatedAt                  time.Time
-	Latitude                   float64
-	Longitude                  float64
+	HasLocation             bool
+	AlertType               string
+	PriorityClass           string
+	Status                  string
+	Severity                float64
+	HasSeverity             bool
+	VerificationCount       int
+	NonCoercedVerifierCount int
+	Source                  string
+	SensorEventCount        int
+	SensorDeviceCount       int
+	CreatedAt               time.Time
+	Latitude                float64
+	Longitude               float64
 }
 
 type ExchangeStats struct {
@@ -69,11 +71,17 @@ type cellKey struct {
 }
 
 type bucket struct {
-	Cell  cellKey
-	Kind  string
-	Count int
-	Sum   float64
-	Max   float64
+	Cell               cellKey
+	Kind               string
+	Count              int
+	LocalAlertRecords  int
+	PartnerExchange    int
+	SensorBackedAlerts int
+	SensorEventRecords int
+	SensorDeviceLinks  int
+	SeverityCount      int
+	SeveritySum        float64
+	MaxSeverity        float64
 }
 
 type spike struct {
@@ -111,36 +119,87 @@ func Build(s Snapshot, now time.Time) []Result {
 func buildNIFE(incidents []Incident, generated, now time.Time) Result {
 	groups := map[bucketKey]*bucket{}
 	for _, in := range incidents {
-		if !in.HasLocation || in.CreatedAt.Before(now.Add(-24*time.Hour)) { continue }
+		if !in.HasLocation || in.CreatedAt.Before(now.Add(-24*time.Hour)) {
+			continue
+		}
 		key := bucketKey{Cell: gridCell(in.Latitude, in.Longitude), Kind: in.AlertType}
 		b := groups[key]
-		if b == nil { b = &bucket{Cell:key.Cell, Kind:key.Kind}; groups[key] = b }
+		if b == nil {
+			b = &bucket{Cell: key.Cell, Kind: key.Kind}
+			groups[key] = b
+		}
 		b.Count++
-		b.Sum += clamp(in.Severity, 0, 1)
-		b.Max = math.Max(b.Max, clamp(in.Severity, 0, 1))
+		source := strings.ToUpper(strings.TrimSpace(in.Source))
+		if source == "PARTNER_EXCHANGE" {
+			b.PartnerExchange++
+		} else {
+			b.LocalAlertRecords++
+			if in.SensorEventCount > 0 {
+				b.SensorBackedAlerts++
+				b.SensorEventRecords += in.SensorEventCount
+				b.SensorDeviceLinks += in.SensorDeviceCount
+			}
+		}
+		// Existing unit-test fixtures have no source or HasSeverity marker; treat
+		// them as local records, while SQL explicitly marks partner severity absent.
+		hasSeverity := in.HasSeverity || source == ""
+		if hasSeverity {
+			severity := clamp(in.Severity, 0, 1)
+			b.SeverityCount++
+			b.SeveritySum += severity
+			b.MaxSeverity = math.Max(b.MaxSeverity, severity)
+		}
 	}
 	type cluster struct {
-		AreaCell          string  `json:"area_cell"`
-		IncidentType      string  `json:"incident_type"`
-		IncidentCount     int     `json:"incident_count"`
-		MeanSeverity      float64 `json:"mean_severity"`
-		MaximumSeverity  float64 `json:"maximum_severity"`
+		AreaCell                 string  `json:"area_cell"`
+		IncidentType             string  `json:"incident_type"`
+		RecordCount              int     `json:"record_count"`
+		LocalAlertRecords        int     `json:"local_alert_records"`
+		PartnerExchangeRecords   int     `json:"partner_exchange_records"`
+		SensorBackedAlerts       int     `json:"sensor_backed_alerts"`
+		LinkedSensorEventRecords int     `json:"linked_sensor_event_records"`
+		SensorDeviceAlertLinks   int     `json:"sensor_device_alert_links"`
+		SeverityRecordCount      int     `json:"reported_severity_records"`
+		MeanSeverity             float64 `json:"mean_reported_severity"`
+		MaximumSeverity          float64 `json:"maximum_reported_severity"`
 	}
 	clusters := make([]cluster, 0)
 	for _, b := range groups {
-		if b.Count < 3 { continue }
-		clusters = append(clusters, cluster{areaName(b.Cell), b.Kind, b.Count, round(b.Sum/float64(b.Count), 3), round(b.Max, 3)})
+		if b.Count < 3 {
+			continue
+		}
+		meanSeverity := 0.0
+		if b.SeverityCount > 0 {
+			meanSeverity = round(b.SeveritySum/float64(b.SeverityCount), 3)
+		}
+		clusters = append(clusters, cluster{
+			AreaCell: areaName(b.Cell), IncidentType: b.Kind, RecordCount: b.Count,
+			LocalAlertRecords: b.LocalAlertRecords, PartnerExchangeRecords: b.PartnerExchange,
+			SensorBackedAlerts: b.SensorBackedAlerts, LinkedSensorEventRecords: b.SensorEventRecords,
+			SensorDeviceAlertLinks: b.SensorDeviceLinks, SeverityRecordCount: b.SeverityCount,
+			MeanSeverity: meanSeverity, MaximumSeverity: round(b.MaxSeverity, 3),
+		})
 	}
-	sort.Slice(clusters, func(i,j int) bool {
-		if clusters[i].IncidentCount == clusters[j].IncidentCount { return clusters[i].AreaCell < clusters[j].AreaCell }
-		return clusters[i].IncidentCount > clusters[j].IncidentCount
+	sort.Slice(clusters, func(i, j int) bool {
+		if clusters[i].RecordCount == clusters[j].RecordCount {
+			return clusters[i].AreaCell < clusters[j].AreaCell
+		}
+		return clusters[i].RecordCount > clusters[j].RecordCount
 	})
-	status := "READY"; if len(clusters)==0 { status = "INSUFFICIENT_DATA" }
+	status := "READY"
+	if len(clusters) == 0 {
+		status = "INSUFFICIENT_DATA"
+	}
 	return Result{NIFE, "Intelligence fusion and incident clustering", status, generated, len(incidents), false,
-		map[string]any{"window":"24h","minimum_cluster_size":3,"clusters":clusters},
-		[]string{"Deterministic aggregation of incident types and coarse geographic cells; not actor attribution or proof of coordination.","Cells are approximately 20 km across; groups below three reports are suppressed."}}
+		map[string]any{"window": "24h", "minimum_cluster_size": 3, "clusters": clusters},
+		[]string{
+			"Combines local platform alerts with trusted partner reports received through the exchange; linked sensor detections enrich their parent alert and are not counted as separate incidents.",
+			"Local and partner records are not automatically deduplicated across organisations; a shared real-world event may appear as more than one source record.",
+			"Severity averages use only records with a stored severity value; partner records without one are not assigned an invented score.",
+			"Deterministic aggregation of incident types and coarse geographic cells; not actor attribution or proof of coordination.",
+			"Cells are approximately 20 km across; groups below three reports are suppressed.",
+		}}
 }
-
 type bucketKey struct { Cell cellKey; Kind string }
 
 func findSpikes(incidents []Incident, now time.Time) []spike {
@@ -189,28 +248,57 @@ func buildNEPR(incidents []Incident, generated, now time.Time) Result {
 }
 
 func buildNSAE(incidents []Incident, generated, now time.Time) Result {
-	var last24, severitySum float64
-	var n7 int
-	priorities:=map[string]int{}
-	statuses:=map[string]int{}
-	for _,in:=range incidents {
-		age:=now.Sub(in.CreatedAt)
-		if age<=24*time.Hour { last24++ }
-		if age<=7*24*time.Hour {
-			n7++; severitySum+=clamp(in.Severity,0,1)
-			priority:=strings.ToUpper(strings.TrimSpace(in.PriorityClass));if priority==""{priority="UNSPECIFIED"}
+	var last24 int
+	var n7, severityCount int
+	var severitySum float64
+	priorities := map[string]int{}
+	statuses := map[string]int{}
+	sourceMix := map[string]int{}
+	for _, in := range incidents {
+		age := now.Sub(in.CreatedAt)
+		source := strings.ToUpper(strings.TrimSpace(in.Source))
+		if source == "" {
+			source = "LOCAL_ALERT"
+		}
+		sourceMix[source]++
+		if age <= 24*time.Hour {
+			last24++
+		}
+		if age <= 7*24*time.Hour {
+			n7++
+			if in.HasSeverity || (in.Source == "" && source == "LOCAL_ALERT") {
+				severitySum += clamp(in.Severity, 0, 1)
+				severityCount++
+			}
+			priority := strings.ToUpper(strings.TrimSpace(in.PriorityClass))
+			if priority == "" {
+				priority = "UNSPECIFIED"
+			}
 			priorities[priority]++
-			status:=strings.ToUpper(strings.TrimSpace(in.Status));if status==""{status="UNSPECIFIED"}
+			status := strings.ToUpper(strings.TrimSpace(in.Status))
+			if status == "" {
+				status = "UNSPECIFIED"
+			}
 			statuses[status]++
 		}
 	}
-	status:="READY";if n7==0{status="INSUFFICIENT_DATA"}
-	mean:=0.0;if n7>0{mean=round(severitySum/float64(n7),3)}
-	return Result{NSAE,"National security aggregate analytics",status,generated,len(incidents),false,
-		map[string]any{"incidents_last_24h":int(last24),"incidents_last_7d":n7,"mean_reported_severity_7d":mean,"priority_mix_7d":priorities,"status_mix_7d":statuses},
-		[]string{"Counts include only the authorised alert sample returned by the API query; locationless alerts are excluded from spatial modules.","Severity is the platform's stored report score, not independently established harm."}}
+	status := "READY"
+	if n7 == 0 {
+		status = "INSUFFICIENT_DATA"
+	}
+	mean := 0.0
+	if severityCount > 0 {
+		mean = round(severitySum/float64(severityCount), 3)
+	}
+	return Result{NSAE, "National security aggregate analytics", status, generated, len(incidents), false,
+		map[string]any{"records_last_24h": last24, "records_last_7d": n7, "mean_reported_severity_7d": mean, "severity_records_7d": severityCount, "source_mix_90d": sourceMix, "priority_mix_7d": priorities, "status_mix_7d": statuses},
+		[]string{
+			"Counts combine the authorised local alert and received trusted-partner records returned by this tenant-scoped API query; locationless records are excluded from spatial modules.",
+			"Local sensor detections enrich their linked alert and are not counted again as separate incidents.",
+			"Severity averages include only records with a stored severity value; partner records without a severity field are not assigned an invented score.",
+			"Severity is a platform-reported field, not independently established harm.",
+		}}
 }
-
 func buildIACN(s Snapshot, generated time.Time) Result {
 	missions:=map[string]int{}
 	totalMissions:=0
@@ -248,6 +336,7 @@ func buildNEWRE(incidents []Incident, generated, now time.Time) Result {
 func buildTVE(incidents []Incident, generated, now time.Time) Result {
 	var observed, legacyMarked, distinctNonCoercedMarked int
 	for _, in := range incidents {
+		if strings.EqualFold(strings.TrimSpace(in.Source), "PARTNER_EXCHANGE") { continue }
 		if in.CreatedAt.Before(now.Add(-90*24*time.Hour)) { continue }
 		observed++
 		if in.VerificationCount >= 3 { legacyMarked++ }
@@ -264,6 +353,7 @@ func buildTVE(incidents []Incident, generated, now time.Time) Result {
 			"alerts_observed": observed,
 		},
 		[]string{
+			"TVE uses local alert corroboration rows only; received partner records are not treated as locally corroborated alerts.",
 			"Distinct verifier account IDs are counted only when their corroboration rows are not marked as coercion-related.",
 			"Distinct accounts do not establish independent human sources, source independence, report accuracy or absence of collusion.",
 			"The legacy alerts.verification_count field is reported separately and is not substituted for distinct verifier provenance.",
