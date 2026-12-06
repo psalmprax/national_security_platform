@@ -84,7 +84,7 @@ func (s Signer) Sign(record Record) (Record, error) {
 	return Sign(record, s.PrivateKey, s.KeyID)
 }
 
-func canonicalJSON(raw json.RawMessage) (json.RawMessage, error) {
+func CanonicalMetadata(raw json.RawMessage) (json.RawMessage, error) {
 	if len(bytes.TrimSpace(raw)) == 0 { raw = json.RawMessage(`{}`) }
 	dec := json.NewDecoder(bytes.NewReader(raw))
 	dec.UseNumber()
@@ -103,7 +103,7 @@ func CanonicalBytes(record Record) ([]byte, error) {
 		return nil, fmt.Errorf("evidence record requires id, entity_type, entity_id and content_hash")
 	}
 	if record.PreviousHash == "" { return nil, fmt.Errorf("evidence record requires previous_hash") }
-	metadata, err := canonicalJSON(record.Metadata)
+	metadata, err := CanonicalMetadata(record.Metadata)
 	if err != nil { return nil, err }
 	payload := canonicalRecord{
 		Sequence: record.Sequence, ID: record.ID, EntityType: record.EntityType, EntityID: record.EntityID,
