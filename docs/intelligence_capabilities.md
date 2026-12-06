@@ -33,9 +33,9 @@ The API reads the existing CockroachDB alert, corroboration, mission and trusted
 
 ### NIFE — incident fusion and clustering
 
-- Groups located alerts created in the previous 24 hours by alert type and approximately 0.2-degree geographic cell.
+- Groups located alerts created in the previous 24 hours by alert type and approximately 0.2-degree latitude/longitude cell; east-west cell width varies with latitude.
 - Publishes a cluster only when at least three reports fall in that group.
-- Returns report count and stored severity aggregates.
+- Returns report count and stored severity aggregates. These are platform alert records; reports are not guaranteed to represent unique real-world incidents.
 - It does not infer a perpetrator, prove coordination, merge identities or label an unverified report as fact.
 
 ### NEPR — preparedness and resilience trends
@@ -54,7 +54,7 @@ The API reads the existing CockroachDB alert, corroboration, mission and trusted
 
 ### IACN — inter-agency coordination indicators
 
-- Summarises active mission counts by status and high-level trusted partner activity.
+- Summarises mission counts by status, active mission count and trusted-partner connection counts.
 - Does not create missions, dispatch personnel, move assets, grant permissions or expose partner identities.
 
 ### NEWRE — early-warning candidate triage
@@ -66,7 +66,7 @@ The API reads the existing CockroachDB alert, corroboration, mission and trusted
 
 ### TVE — corroboration indicators
 
-- Aggregates alerts with at least two distinct verifier account IDs in the existing `corroborations` relation, counting only rows whose `is_coerced_report` flag is false.
+- Aggregates alerts with at least two distinct verifier account IDs in the existing `corroborations` relation, counting only rows whose `is_coerced_report` flag is false. The query is limited to the same recent alert sample used by the endpoint.
 - Reports the legacy `alerts.verification_count` threshold separately so it cannot be confused with the distinct-account count.
 - Returns aggregate counts only; no verifier IDs, names, comments or individual corroboration records leave the service.
 - Distinct account IDs do not prove distinct people, independent sources, absence of collusion, or that a report is true. Confidence values and verifier account quality still require separate assessment.
@@ -75,7 +75,7 @@ The API reads the existing CockroachDB alert, corroboration, mission and trusted
 
 ### NCIX — trusted exchange health
 
-- Reports configured and active partner counts, pending and failed outbound records, and inbound records received during the previous 24 hours.
+- Reports configured and active partner counts, pending and failed outbound records, and inbound records received during the previous 24 hours. Its `source_records` is the sum of these operational metadata counts.
 - It reads status metadata only; it does not display raw partner records, partner public keys, foreign watchlists or individual profiles.
 - Data sharing remains governed by the existing signed partner exchange and each partner's allowed classification.
 
