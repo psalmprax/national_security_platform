@@ -26,6 +26,9 @@ func InitVault() error {
 		return nil
 	}
 
+	if production && !strings.HasPrefix(strings.ToLower(vaultAddr), "https://") {
+		return fmt.Errorf("Vault must use HTTPS in production")
+	}
 	config := vault.DefaultConfig()
 	config.Address = vaultAddr
 
