@@ -12,18 +12,28 @@ tmp/
 Thumbs.db
 
 # Secrets and local credentials
-.env
 .vault-dev-approle.env
-.env.example
+.env
+.env.*
+!.env.example
 cookies.txt
 **/cookies.txt
 **/ca.key
 **/client.root.key
 **/node.key
 **/server.key
+*.key
 *.p12
 *.pfx
 grpc-certs/
+*.jks
+*.keystore
+*.pem.key
+secrets/
+private/
+certs/
+cockroach-certs/
+gateway/certs/
 
 # Web
 node_modules/
@@ -38,9 +48,17 @@ dist/
 web/dist/
 .vercel
 
+# Python
 __pycache__/
 *.pyc
+.pytest_cache/
+.mypy_cache/
 
 # Offline street-map tiles (tools/tiles/make-tiles.sh)
 data/tiles/*
 !data/tiles/README.md
+
+# Local test and diagnostic output
+coverage/
+coverage.out
+*.prof
