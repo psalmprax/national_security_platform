@@ -82,7 +82,7 @@ func TestAllNewMigrationsAvoidUnboundedDestructiveStatements(t *testing.T) {
   if err != nil { t.Fatal(err) }
   for _, entry := range files {
     name := entry.Name()
-    if (!strings.HasPrefix(name, "000049_") && !strings.HasPrefix(name, "000050_")) || !strings.HasSuffix(name, ".sql") { continue }
+    if (!strings.HasPrefix(name, "000049_") && !strings.HasPrefix(name, "000050_") && !strings.HasPrefix(name, "000051_")) || !strings.HasSuffix(name, ".sql") { continue }
     b, err := migrationFiles.ReadFile("migrations/" + name)
     if err != nil { t.Fatal(err) }
     sql := strings.ToLower(stripComments(string(b)))
