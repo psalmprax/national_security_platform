@@ -18,13 +18,22 @@ PASSPHRASE_FILE="${4:-}"
 [[ -s "$ARCHIVE" ]] || { echo "Backup archive is missing or empty." >&2; exit 1; }
 [[ -s "$CHECKSUM" ]] || { echo "Backup checksum file is missing or empty." >&2; exit 1; }
 
-# The checksum must refer to the exact supplied archive.
-EXPECTED_NAME="$(basename "$ARCHIVE")"
-if ! grep -Fq "  $EXPECTED_NAME" "$CHECKSUM"; then
-  echo "Checksum file does not describe the supplied archive." >&2
+# Read exactly one standard sha256sum entry, but calculate the digest from
+# the caller-supplied archive path. The filename field in a checksum file is
+# metadata and may be absolute or relative depending on the backup runner's
+# working directory; trusting it would verify a different path than requested.
+mapfile -t CHECKSUM_ENTRIES < "$CHECKSUM"
+[[ ${#CHECKSUM_ENTRIES[@]} -eq 1 ]] || {
+  echo "Checksum file must contain exactly one entry." >&2
   exit 1
-fi
-sha256sum --check --status "$CHECKSUM" || {
+}
+read -r EXPECTED_DIGEST _ <<< "${CHECKSUM_ENTRIES[0]}"
+[[ "$EXPECTED_DIGEST" =~ ^[[:xdigit:]]{64}$ ]] || {
+  echo "Checksum file does not contain a valid SHA-256 digest." >&2
+  exit 1
+}
+ACTUAL_DIGEST="$(sha256sum -- "$ARCHIVE" | awk '{print $1}')"
+[[ "$ACTUAL_DIGEST" == "$EXPECTED_DIGEST" ]] || {
   echo "Backup ciphertext/archive checksum verification failed." >&2
   exit 1
 }
