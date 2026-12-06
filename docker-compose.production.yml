@@ -24,7 +24,7 @@ services:
       - NATS_TOKEN=${NATS_TOKEN:?Set NATS core user password}
       - NATS_AUTH_PASSWORD=${NATS_AUTH_PASSWORD:?Set NATS auth user password}
       - NATS_SYS_PASSWORD=${NATS_SYS_PASSWORD:?Set NATS system user password}
-      - MINIO_ENDPOINT=https://${MINIO_INTERNAL_DNS:?Set internal MinIO DNS name}:9000
+      - MINIO_ENDPOINT=${MINIO_INTERNAL_DNS:?Set internal MinIO DNS name}:9000
       - MINIO_APP_USER=${MINIO_APP_USER:?Set restricted MinIO application user}
       - MINIO_APP_PASSWORD=${MINIO_APP_PASSWORD:?Set restricted MinIO application password}
       - MINIO_USE_SSL=true
