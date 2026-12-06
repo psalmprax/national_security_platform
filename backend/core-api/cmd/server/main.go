@@ -24,6 +24,7 @@ import (
 	"national_security_platform/backend/core-api/internal/geo"
 	igrpc "national_security_platform/backend/core-api/internal/grpc"
 	"national_security_platform/backend/core-api/internal/identity"
+	"national_security_platform/backend/core-api/internal/governance"
 	"national_security_platform/backend/core-api/internal/middleware"
 	"national_security_platform/backend/core-api/internal/models"
 	"national_security_platform/backend/core-api/internal/mq"
@@ -108,20 +109,55 @@ func main() {
 		defer shutdown(ctx)
 	}
 
-	// Initialize Vault and load secrets
+	// Production must authenticate to Vault through AppRole. Development may
+	// continue with explicitly supplied environment variables.
+	production := strings.EqualFold(strings.TrimSpace(os.Getenv("ENV")), "production") ||
+		strings.EqualFold(strings.TrimSpace(os.Getenv("NODE_ENV")), "production")
 	if err := config.InitVault(); err != nil {
+		if production { log.Fatalf("Production Vault initialization failed: %v", err) }
 		log.Printf("⚠️  Vault initialization failed: %v", err)
 	}
 
-	// Inject Vault secrets into Env for compatibility
-	if val := config.GetSecret("JWT_SECRET"); val != "" {
-		os.Setenv("JWT_SECRET", val)
+	// Inject Vault secrets before validating keys or initializing services.
+	for _, key := range []string{"JWT_SECRET", "MASTER_ENCRYPTION_KEY", "NATS_CALLOUT_SEED", "AT_API_KEY", "AT_USERNAME", "EVIDENCE_SIGNING_PRIVATE_KEY", "EVIDENCE_SIGNING_PUBLIC_KEY", "EVIDENCE_SIGNING_KEY_ID"} {
+		if val := config.GetSecret(key); val != "" { _ = os.Setenv(key, val) }
 	}
-	if val := config.GetSecret("AT_API_KEY"); val != "" {
-		os.Setenv("AT_API_KEY", val)
+	if production {
+		for _, key := range []string{"JWT_SECRET", "MASTER_ENCRYPTION_KEY", "DATABASE_URL", "NATS_URL", "NATS_AUTH_URL", "NATS_SYS_URL", "NATS_CALLOUT_SEED", "MINIO_ENDPOINT", "MINIO_APP_USER", "MINIO_APP_PASSWORD", "MINIO_USE_SSL", "ALLOWED_ORIGINS", "EVIDENCE_SIGNING_PRIVATE_KEY", "EVIDENCE_SIGNING_KEY_ID", "DATA_GOVERNANCE_REGISTER_PATH", "DATA_GOVERNANCE_SIGNING_PUBLIC_KEY"} {
+			if strings.TrimSpace(os.Getenv(key)) == "" { log.Fatalf("Required production secret %s is missing", key) }
+		}
+		if err := governance.LoadAndValidateSignedRegister(
+			os.Getenv("DATA_GOVERNANCE_REGISTER_PATH"),
+			os.Getenv("DATA_GOVERNANCE_SIGNING_PUBLIC_KEY"),
+			time.Now().UTC(),
+		); err != nil {
+			log.Fatalf("Production data governance approval check failed: %v", err)
+		}
+		if !strings.EqualFold(strings.TrimSpace(os.Getenv("MINIO_USE_SSL")), "true") {
+			log.Fatalf("MINIO_USE_SSL=true is required in production")
+		}
+		for _, key := range []string{"NATS_URL", "NATS_AUTH_URL", "NATS_SYS_URL"} {
+			if strings.Contains(strings.ToLower(os.Getenv(key)), "change_immediately") {
+				log.Fatalf("Unsafe development placeholder detected in %s", key)
+			}
+		}
+		origins := strings.Split(os.Getenv("ALLOWED_ORIGINS"), ",")
+		for _, origin := range origins {
+			origin = strings.TrimSpace(origin)
+			if !strings.HasPrefix(strings.ToLower(origin), "https://") {
+				log.Fatalf("Production ALLOWED_ORIGINS must contain only approved HTTPS origins")
+			}
+		}
+		if !strings.EqualFold(strings.TrimSpace(os.Getenv("MQTT_PUBLIC_TLS")), "true") {
+			log.Fatalf("MQTT_PUBLIC_TLS=true is required in production")
+		}
+		mqttHost := strings.TrimSpace(os.Getenv("MQTT_PUBLIC_HOST"))
+		if mqttHost == "" || strings.EqualFold(mqttHost, "10.0.2.2") || strings.EqualFold(mqttHost, "localhost") || strings.HasPrefix(mqttHost, "127.") {
+			log.Fatalf("A public DNS name or routable MQTT_PUBLIC_HOST is required in production")
+		}
 	}
-	if val := config.GetSecret("AT_USERNAME"); val != "" {
-		os.Setenv("AT_USERNAME", val)
+	if err := security.ValidateMasterKey(); err != nil {
+		log.Fatalf("Encryption key validation failed: %v", err)
 	}
 	// Reconstruct DATABASE_URL if password is provided
 	if pwd := config.GetSecret("DB_PASSWORD"); pwd != "" {
@@ -141,6 +177,12 @@ func main() {
 	// Run Database Migrations
 	if err := db.RunMigrations(); err != nil {
 		log.Fatalf("Failed to run database migrations: %v", err)
+	}
+	if os.Getenv("EVIDENCE_SIGNING_PRIVATE_KEY") != "" || production {
+		if err := handlers.InitEvidenceSigningKey(ctx, db.Pool); err != nil {
+			if production { log.Fatalf("Evidence signing configuration failed: %v", err) }
+			log.Printf("⚠️ Evidence signing is disabled: %v", err)
+		}
 	}
 	initCountry()
 
@@ -180,6 +222,9 @@ func main() {
 
 	// Initialize NATS
 	if err := mq.InitNATS(); err != nil {
+		if production {
+			log.Fatalf("Production NATS initialization failed: %v", err)
+		}
 		log.Printf("⚠️ Warning: Failed to initialize NATS: %v", err)
 	}
 	defer mq.Close()
@@ -212,6 +257,7 @@ func main() {
 	}
 	intelClient, err := igrpc.NewIntelligenceClient(intelURL)
 	if err != nil {
+		if production { log.Fatalf("Production requires a mutually authenticated Intelligence Service connection: %v", err) }
 		log.Printf("⚠️ Warning: Failed to initialize Intelligence Service client: %v", err)
 	} else {
 		defer intelClient.Close()
@@ -223,17 +269,21 @@ func main() {
 		minioEndpoint = "minio:9000"
 	}
 	minioAccessKey := os.Getenv("MINIO_ACCESS_KEY")
-	if minioAccessKey == "" {
-		minioAccessKey = "minioadmin"
-	}
 	minioSecretKey := os.Getenv("MINIO_SECRET_KEY")
-	if minioSecretKey == "" {
-		minioSecretKey = "minioadmin"
+	if production {
+		minioAccessKey = os.Getenv("MINIO_APP_USER")
+		minioSecretKey = os.Getenv("MINIO_APP_PASSWORD")
+		if minioEndpoint == "" || minioAccessKey == "" || minioSecretKey == "" {
+			log.Fatal("Production object storage requires an explicit endpoint and application identity")
+		}
 	}
+	if minioAccessKey == "" { minioAccessKey = "minioadmin" }
+	if minioSecretKey == "" { minioSecretKey = "minioadmin" }
 	minioUseSSL := os.Getenv("MINIO_USE_SSL") == "true"
 
 	storageProvider, err := storage.NewS3Provider(minioEndpoint, minioAccessKey, minioSecretKey, minioUseSSL, "MINIO")
 	if err != nil {
+		if production { log.Fatalf("Production object storage initialization failed: %v", err) }
 		log.Printf("⚠️ Warning: Failed to initialize storage provider: %v", err)
 	}
 
@@ -330,6 +380,7 @@ func main() {
 		json.NewEncoder(w).Encode(resp)
 	})
 
+	r.Get("/api/v1/csrf", func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(http.StatusNoContent) })
 	r.Post("/api/v1/auth/login", handleLogin)
 	// Server time for sensors without a reliable clock (no sign-in needed).
 	r.Get("/api/v1/time", handleTime)
@@ -412,6 +463,7 @@ func main() {
 		handlers.RegisterSOSRoutes(r, h)
 		handlers.RegisterTacticalRoutes(r, h)
 		handlers.RegisterRiskRoutes(r, db.Pool)
+		handlers.RegisterIntelligenceCapabilityRoutes(r, db.Pool)
 		handlers.RegisterAgencyRoutes(r, db.Pool)
 
 		// Onboarding (authenticated/verified)
@@ -607,6 +659,8 @@ func handleLogin(w http.ResponseWriter, r *http.Request) {
 		SameSite: http.SameSiteLaxMode,
 	})
 
+	middleware.RefreshCSRFCookie(w, r)
+
 	respondJSON(w, http.StatusOK, Response{Success: true, Message: "Login successful", Token: token})
 }
 
@@ -622,6 +676,8 @@ func handleLogout(w http.ResponseWriter, r *http.Request) {
 		Secure:   middleware.SecureRequest(r),
 		SameSite: http.SameSiteLaxMode,
 	})
+
+	middleware.RefreshCSRFCookie(w, r)
 
 	respondJSON(w, http.StatusOK, Response{Success: true, Message: "Logged out successfully"})
 }
@@ -663,6 +719,8 @@ func handleDashboardLogin(w http.ResponseWriter, r *http.Request) {
 		Secure:   middleware.SecureRequest(r),
 		SameSite: http.SameSiteLaxMode,
 	})
+
+	middleware.RefreshCSRFCookie(w, r)
 
 	respondJSON(w, http.StatusOK, Response{Success: true, Message: "Dashboard Access Granted", Token: token})
 }

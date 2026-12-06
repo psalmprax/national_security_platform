@@ -25,4 +25,8 @@ func TestTheDefaultPasswordIsRecognised(t *testing.T) {
 	if !DefaultPasswordsAllowed() {
 		t.Fatal("dev switch ignored")
 	}
+	t.Setenv("ENV", "production")
+	if DefaultPasswordsAllowed() {
+		t.Fatal("production must reject the public demo password even when the override is true")
+	}
 }

@@ -42,6 +42,7 @@ var Catalogue = []Permission{
 	{"alerts.read", "Alerts", "Read alerts, the live feed and incident context"},
 	{"alerts.verify", "Alerts", "Record a verification on an alert"},
 	{"alerts.classify", "Alerts", "Change an alert's classification level"},
+	{"intelligence.read", "Intelligence", "Read aggregate intelligence indicators and early-warning candidates"},
 
 	{"assets.read", "Fleet", "See all agencies' assets"},
 	{"assets.agency", "Fleet", "See own agency's assets only"},
@@ -79,20 +80,20 @@ var Defaults = map[string]struct {
 	Permissions []string
 }{
 	"SYSTEM_ADMIN": {"Runs the platform: health, scans and infrastructure", []string{
-		"view.system", "view.intelligence", "alerts.read", "alerts.verify", "assets.read", "assets.manage", "assets.dispatch",
+		"view.system", "view.intelligence", "intelligence.read", "alerts.read", "alerts.verify", "assets.read", "assets.manage", "assets.dispatch",
 		"missions.read", "missions.manage", "tips.read", "tips.review", "public_alerts.broadcast", "system.read", "agencies.manage",
 		"sensors.read", "sensors.manage", "exchange.share", "exchange.manage",
 	}},
 	"SECURITY_OFFICER": {"Controls who can see what", []string{
-		"view.access", "alerts.read", "alerts.verify", "alerts.classify", "assets.read", "assets.manage", "assets.dispatch",
+		"view.access", "intelligence.read", "alerts.read", "alerts.verify", "alerts.classify", "assets.read", "assets.manage", "assets.dispatch",
 		"missions.read", "missions.manage", "tips.read", "public_alerts.broadcast", "users.manage", "roles.manage", "audit.read",
 		"agencies.manage", "exchange.share", "exchange.manage",
 	}},
 	"CYBER_ANALYST": {"Triages and corroborates incoming reports", []string{
-		"view.intelligence", "alerts.read", "tips.read", "tips.review", "public_alerts.broadcast", "exchange.share",
+		"view.intelligence", "intelligence.read", "alerts.read", "tips.read", "tips.review", "public_alerts.broadcast", "exchange.share",
 	}},
 	"STRATEGIC_PLANNER": {"National picture, trends and reporting", []string{
-		"view.strategic", "alerts.read", "tips.read", "public_alerts.broadcast",
+		"view.strategic", "intelligence.read", "alerts.read", "tips.read", "public_alerts.broadcast",
 	}},
 	"TACTICAL_COMMAND": {"Coordinates assets and missions", []string{
 		"view.tactical", "alerts.read", "alerts.verify", "assets.read", "assets.manage", "assets.dispatch",

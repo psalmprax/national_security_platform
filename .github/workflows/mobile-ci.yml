@@ -7,7 +7,7 @@ on:
       - "mobile/**"
       - ".github/workflows/mobile-ci.yml"
   pull_request:
-    branches: [ "main" ]
+    branches: [ "main", "stage" ]
     paths:
       - "mobile/**"
 

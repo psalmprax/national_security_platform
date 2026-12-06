@@ -154,6 +154,13 @@ jobs:
           API=http://localhost:8080 E2E_USER_ID="${USER_ID}" MQTT_HOST=localhost MQTT_PORT=8883 MQTT_CA="$NSP_TEST_MQTT_CA" \
             python tools/e2e/sensor_e2e.py 2>&1 | tee e2e.log
 
+      - name: Intelligence clearance and signed evidence integration tests
+        if: ${{ !cancelled() }}
+        working-directory: backend/core-api
+        run: |
+          set -o pipefail
+          go test -p 1 -count=1 -v -run 'TestIntelligenceCapabilitiesCockroachClearanceAndTVE|TestEvidenceLedgerAppendAndVerifyCockroach' ./handlers 2>&1 | tee ../../capability-evidence-it.log
+
       - name: Latency budgets under load (SOS 3 s, report 2 s, public warning 30 s)
         if: ${{ !cancelled() }}
         run: |

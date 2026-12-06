@@ -1,0 +1,188 @@
+# Production overlay. The base Compose file is for local development; this
+# overlay removes host-exposed management ports and development credential
+# mounts, and replaces root DB access with per-service identities.
+#
+# All *CERTS_DIR and *_DATABASE_URL values must be provisioned by the
+# deployment owner. Database URLs must use the matching mounted CA/client
+# certificate paths and a least-privilege CockroachDB user.
+services:
+  core-api:
+    environment:
+      - ENV=production
+      - NSP_ALLOW_DEFAULT_PASSWORD=false
+      - DATA_GOVERNANCE_REGISTER_PATH=/run/secrets/data-governance-register.json
+      - DATA_GOVERNANCE_SIGNING_PUBLIC_KEY=${DATA_GOVERNANCE_SIGNING_PUBLIC_KEY:?Set governance register signing public key}
+      - DATABASE_URL=${CORE_DATABASE_URL:?Set least-privilege Core API DB URL using /etc/db-certs paths}
+      - ALLOWED_ORIGINS=${ALLOWED_ORIGINS:?Set approved HTTPS origins}
+      - MQTT_PUBLIC_TLS=true
+      - MQTT_PUBLIC_HOST=${MQTT_PUBLIC_HOST:?Set public MQTT DNS name}
+      - MQTT_PUBLIC_PORT=${MQTT_PUBLIC_PORT:-8883}
+      - VAULT_ADDR=${VAULT_ADDR:?Set an HTTPS Vault address}
+      - VAULT_ROLE_ID=${VAULT_ROLE_ID:?Set Vault AppRole role ID}
+      - VAULT_SECRET_ID=${VAULT_SECRET_ID:?Set Vault AppRole secret ID}
+      - NATS_URL=${NATS_URL:?Set authenticated NATS_URL}
+      - NATS_AUTH_URL=${NATS_AUTH_URL:?Set authenticated NATS_AUTH_URL}
+      - NATS_SYS_URL=${NATS_SYS_URL:?Set authenticated NATS_SYS_URL}
+      - NATS_TOKEN=${NATS_TOKEN:?Set NATS core user password}
+      - NATS_AUTH_PASSWORD=${NATS_AUTH_PASSWORD:?Set NATS auth user password}
+      - NATS_SYS_PASSWORD=${NATS_SYS_PASSWORD:?Set NATS system user password}
+      - MINIO_ENDPOINT=${MINIO_INTERNAL_DNS:?Set internal MinIO DNS name}:9000
+      - MINIO_APP_USER=${MINIO_APP_USER:?Set restricted MinIO application user}
+      - MINIO_APP_PASSWORD=${MINIO_APP_PASSWORD:?Set restricted MinIO application password}
+      - MINIO_USE_SSL=true
+      - GRPC_CA_CERT=/etc/grpc-certs/ca.crt
+      - GRPC_CLIENT_CERT=/etc/grpc-certs/core-api.crt
+      - GRPC_CLIENT_KEY=/etc/grpc-certs/core-api.key
+    depends_on:
+      minio-provisioner:
+        condition: service_completed_successfully
+    volumes: !override
+      - ${CORE_DB_CERTS_DIR:?Set Core API database client cert directory}/ca.crt:/etc/db-certs/ca.crt:ro
+      - ${CORE_DB_CERTS_DIR:?Set Core API database client cert directory}/client.crt:/etc/db-certs/client.crt:ro
+      - ${CORE_DB_CERTS_DIR:?Set Core API database client cert directory}/client.key:/etc/db-certs/client.key:ro
+      - ${GRPC_CERTS_DIR:?Set gRPC mTLS certificate directory}/ca.crt:/etc/grpc-certs/ca.crt:ro
+      - ${GRPC_CERTS_DIR:?Set gRPC mTLS certificate directory}/core-api.crt:/etc/grpc-certs/core-api.crt:ro
+      - ${GRPC_CERTS_DIR:?Set gRPC mTLS certificate directory}/core-api.key:/etc/grpc-certs/core-api.key:ro
+      - ${DATA_GOVERNANCE_REGISTER_FILE:?Mount the signed, approved governance register}:/run/secrets/data-governance-register.json:ro
+
+  intelligence-service:
+    environment:
+      - ENV=production
+      - DATABASE_URL=${INTELLIGENCE_DATABASE_URL:?Set least-privilege intelligence DB URL using /etc/db-certs paths}
+      - NATS_URL=${NATS_URL:?Set authenticated NATS_URL}
+      - GRPC_CA_CERT=/etc/grpc-certs/ca.crt
+      - GRPC_SERVER_CERT=/etc/grpc-certs/intelligence-service.crt
+      - GRPC_SERVER_KEY=/etc/grpc-certs/intelligence-service.key
+      - LLM_PROVIDER=${LLM_PROVIDER:-local}
+      - GROQ_API_KEY=${GROQ_API_KEY:-}
+      - LOCAL_LLM_URL=${LOCAL_LLM_URL:-http://ollama:11434/v1}
+      - LOCAL_LLM_MODEL=${LOCAL_LLM_MODEL:-llama3.2}
+    volumes: !override
+      - ${INTELLIGENCE_DB_CERTS_DIR:?Set intelligence database client cert directory}/ca.crt:/etc/db-certs/ca.crt:ro
+      - ${INTELLIGENCE_DB_CERTS_DIR:?Set intelligence database client cert directory}/client.crt:/etc/db-certs/client.crt:ro
+      - ${INTELLIGENCE_DB_CERTS_DIR:?Set intelligence database client cert directory}/client.key:/etc/db-certs/client.key:ro
+      - ${GRPC_CERTS_DIR:?Set gRPC mTLS certificate directory}/ca.crt:/etc/grpc-certs/ca.crt:ro
+      - ${GRPC_CERTS_DIR:?Set gRPC mTLS certificate directory}/intelligence-service.crt:/etc/grpc-certs/intelligence-service.crt:ro
+      - ${GRPC_CERTS_DIR:?Set gRPC mTLS certificate directory}/intelligence-service.key:/etc/grpc-certs/intelligence-service.key:ro
+    ports: !reset []
+
+  security-sentinel:
+    environment:
+      - ENV=production
+      - DATABASE_URL=${SENTINEL_DATABASE_URL:?Set least-privilege Sentinel DB URL using /etc/db-certs paths}
+    volumes: !override
+      - ./backend/core-api:/usr/src/scan/core-api:ro
+      - ./backend/intelligence-service:/usr/src/scan/intelligence-service:ro
+      - ./backend/security-sentinel:/usr/src/scan/self:ro
+      - ${SENTINEL_DB_CERTS_DIR:?Set Sentinel database client cert directory}/ca.crt:/etc/db-certs/ca.crt:ro
+      - ${SENTINEL_DB_CERTS_DIR:?Set Sentinel database client cert directory}/client.crt:/etc/db-certs/client.crt:ro
+      - ${SENTINEL_DB_CERTS_DIR:?Set Sentinel database client cert directory}/client.key:/etc/db-certs/client.key:ro
+    ports: !reset []
+
+  backup-runner:
+    environment:
+      - ENV=production
+      - DATABASE_URL=${BACKUP_DATABASE_URL:?Set least-privilege backup DB URL using /etc/db-certs paths}
+      - MINIO_URL=https://${MINIO_INTERNAL_DNS:?Set internal MinIO DNS name}:9000
+      - MINIO_BACKUP_USER=${MINIO_BACKUP_USER:?Set restricted MinIO backup user}
+      - MINIO_BACKUP_PASSWORD=${MINIO_BACKUP_PASSWORD:?Set restricted MinIO backup password}
+      - BACKUP_ENCRYPTION_PASSPHRASE_FILE=/run/secrets/backup-passphrase
+      - BACKUP_RETENTION_DAYS=${BACKUP_RETENTION_DAYS:-14}
+    volumes: !override
+      - ${BACKUP_DIR:?Set persistent encrypted backup directory}:/app/backups
+      - ${BACKUP_DB_CERTS_DIR:?Set backup database client cert directory}/ca.crt:/etc/db-certs/ca.crt:ro
+      - ${BACKUP_DB_CERTS_DIR:?Set backup database client cert directory}/client.crt:/etc/db-certs/client.crt:ro
+      - ${BACKUP_DB_CERTS_DIR:?Set backup database client cert directory}/client.key:/etc/db-certs/client.key:ro
+      - ${BACKUP_ENCRYPTION_PASSPHRASE_FILE:?Set protected backup encryption passphrase file}:/run/secrets/backup-passphrase:ro
+    restart: unless-stopped
+    depends_on:
+      minio-provisioner:
+        condition: service_completed_successfully
+
+  minio-provisioner:
+    image: ${MINIO_MC_IMAGE:?Set tested MinIO client image pinned by sha256 digest}
+    entrypoint: ["/bin/sh", "/scripts/provision_minio.sh"]
+    restart: "no"
+    environment:
+      - MINIO_INTERNAL_DNS=${MINIO_INTERNAL_DNS:?Set internal MinIO DNS name}
+      - MINIO_ROOT_USER=${MINIO_ROOT_USER:?Set MinIO root user}
+      - MINIO_ROOT_PASSWORD=${MINIO_ROOT_PASSWORD:?Set MinIO root password}
+      - MINIO_APP_USER=${MINIO_APP_USER:?Set application MinIO user}
+      - MINIO_APP_PASSWORD=${MINIO_APP_PASSWORD:?Set application MinIO password}
+      - MINIO_BACKUP_USER=${MINIO_BACKUP_USER:?Set backup MinIO user}
+      - MINIO_BACKUP_PASSWORD=${MINIO_BACKUP_PASSWORD:?Set backup MinIO password}
+    volumes: !override
+      - ./scripts/provision_minio.sh:/scripts/provision_minio.sh:ro
+    depends_on:
+      minio:
+        condition: service_started
+    networks:
+      - national-security-net
+
+  cockroachdb:
+    image: ${COCKROACH_IMAGE:?Set tested CockroachDB image pinned by sha256 digest}
+    volumes: !override
+      - cockroach_data:/cockroach/cockroach-data
+      - ${COCKROACH_CERTS_DIR:?Set replacement CockroachDB node certificate directory}:/cockroach/certs:ro
+
+  minio:
+    image: ${MINIO_SERVER_IMAGE:?Set tested MinIO server image pinned by sha256 digest}
+    volumes: !override
+      - minio_data:/data
+      - ${MINIO_TLS_CERT_DIR:?Set MinIO TLS certificate directory}/public.crt:/root/.minio/certs/public.crt:ro
+      - ${MINIO_TLS_CERT_DIR:?Set MinIO TLS certificate directory}/private.key:/root/.minio/certs/private.key:ro
+    networks:
+      national-security-net:
+        aliases:
+          - ${MINIO_INTERNAL_DNS:?Set internal MinIO DNS name}
+    environment:
+      - MINIO_ROOT_USER=${MINIO_ROOT_USER:?Set strong MinIO root user}
+      - MINIO_ROOT_PASSWORD=${MINIO_ROOT_PASSWORD:?Set strong MinIO root password}
+    ports: !reset []
+
+  nats:
+    image: ${NATS_IMAGE:?Set tested NATS image pinned by sha256 digest}
+    environment:
+      - NATS_TOKEN=${NATS_TOKEN:?Set NATS core user password}
+      - NATS_AUTH_PASSWORD=${NATS_AUTH_PASSWORD:?Set NATS auth user password}
+      - NATS_SYS_PASSWORD=${NATS_SYS_PASSWORD:?Set NATS system user password}
+      - NATS_CALLOUT_ISSUER=${NATS_CALLOUT_ISSUER:?Set production NATS callout signing public key}
+    volumes: !override
+      - nats_data:/data
+      - ./infra/nats/nats.conf:/etc/nats/nats.conf:ro
+      - ./infra/nats/mqtt-tls.conf:/etc/nats/mqtt.conf:ro
+      - ${NATS_MQTT_TLS_CERT_DIR:?Set MQTT TLS certificate directory}/tls.crt:/etc/nats/tls/tls.crt:ro
+      - ${NATS_MQTT_TLS_CERT_DIR:?Set MQTT TLS certificate directory}/tls.key:/etc/nats/tls/tls.key:ro
+    ports: !override
+      - "${MQTT_PUBLIC_PORT:-8883}:8883"
+
+  gateway:
+    image: ${GATEWAY_IMAGE:?Set tested gateway image pinned by sha256 digest}
+    volumes: !override
+      - ./gateway/nginx.conf:/etc/nginx/nginx.conf:ro
+      - ${PUBLIC_TLS_CERT_DIR:?Set public gateway TLS certificate directory}/server.crt:/etc/nginx/certs/server.crt:ro
+      - ${PUBLIC_TLS_CERT_DIR:?Set public gateway TLS certificate directory}/server.key:/etc/nginx/certs/server.key:ro
+      - ./data/tiles:/usr/share/nginx/tiles:ro
+    ports: !override
+      - "${PUBLIC_HTTP_PORT:-80}:80"
+      - "${PUBLIC_HTTPS_PORT:-443}:443"
+
+  redis:
+    image: ${REDIS_IMAGE:?Set tested Redis image pinned by sha256 digest}
+    ports: !reset []
+
+  vault:
+    profiles: ["development"]
+    ports: !reset []
+
+  prometheus:
+    image: ${PROMETHEUS_IMAGE:?Set tested Prometheus image pinned by sha256 digest}
+    ports: !reset []
+
+  grafana:
+    image: ${GRAFANA_IMAGE:?Set tested Grafana image pinned by sha256 digest}
+    ports: !reset []
+
+  jaeger:
+    image: ${JAEGER_IMAGE:?Set tested Jaeger image pinned by sha256 digest}
+    ports: !reset []

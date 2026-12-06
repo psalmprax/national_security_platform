@@ -9,6 +9,7 @@ sys.path.append(os.path.join(os.path.dirname(__file__), 'backend'))
 
 import national_security_pb2
 import national_security_pb2_grpc
+from grpc_security import is_production_environment
 from nlp_analyzer import analyze_alert_description
 from pipeline_metrics import metrics
 
@@ -140,8 +141,11 @@ async def serve(db_pool=None, on_analysed=None):
             logger.error(f"❌ Failed to start gRPC server with mTLS: {e}")
             sys.exit(1)
     else:
+        if is_production_environment():
+            logger.critical("mTLS certificates are required in production; refusing insecure gRPC startup")
+            raise RuntimeError("mTLS is required in production")
         server.add_insecure_port(f'[::]:{port}')
-        logger.info(f"⚠️ gRPC Server started on port {port} (INSECURE)")
+        logger.warning(f"gRPC Server started on port {port} without TLS (development only)")
 
     await server.start()
     return server

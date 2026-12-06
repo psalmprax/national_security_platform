@@ -1,98 +1,158 @@
-# Published keys: what was exposed and how to rotate
+# Exposed repository credentials: containment and rotation
 
-The repository is public. Until December 2026 it contained private keys and
-a sign-in cookie, so anyone could download them. They are no longer in the
-files, but they stay in the git history and in every copy made before then,
-so **they must be treated as known to everyone**. Removing them from history
-would not make them secret again; replacing them is what matters.
+The repository history contains private certificates, a database root client
+key, a gateway key and a session cookie that were previously committed. Treat
+every such item as compromised, regardless of expiry or whether the path is
+present in the current branch. Removing a file or adding it to `.gitignore`
+does not revoke the credential and does not erase Git objects, forks, caches,
+clones or build artifacts.
 
-## What was published
+## Known exposed paths
 
-| File | Since | What it gives someone who has it |
-|---|---|---|
-| `certs/ca.key`, `cockroach-certs/ca.key` | 22 Feb 2026 | The root CA: they can issue certificates every service trusts, including database client certificates for any user. |
-| `cockroach-certs/client.root.key` (+ `.crt`) | 22 Feb 2026 | A ready-made certificate for the database's `root` user. Anyone who can reach the database port connects as root. |
-| `cockroach-certs/node.key` (+ `.crt`) | 22 Feb 2026 | The database server's identity: they can impersonate the database to the services. |
-| `gateway/certs/server.key` (+ `.crt`) | 30 Jan 2026 | The gateway's HTTPS identity: they can impersonate the gateway or read intercepted traffic. |
-| `cookies.txt` | 31 Jan 2026 | An administrator's session token (expired 1 Feb 2026). It is not signed with any secret found in the repository or its history, so it cannot be used to forge new tokens; it does show what a token contains. |
+| Historical path | Risk |
+|---|---|
+| `certs/ca.key`, `cockroach-certs/ca.key` | Unauthorised certificate issuance for services that trusted the old CA |
+| `cockroach-certs/client.root.key` and certificate | Database root client identity |
+| `cockroach-certs/node.key` and certificate | Database server identity impersonation |
+| `gateway/certs/server.key` and certificate | Gateway TLS identity impersonation |
+| `cookies.txt` | Exposed authenticated session material; revoke sessions and investigate use |
 
-SHA-256 fingerprints of the published certificates:
+The repository's earlier documentation recorded certificate fingerprints.
+Those fingerprints are useful to check old hosts and should be compared with
+newly issued certificates, but they do not prove that the old keys have been
+revoked.
 
-- CA: `9d38e442ac73baaa1e6788b5934c3ec7b1f4c346277591144d3098ab7e500ef6`
-- Gateway: `768734aafc53cc09c4136d6fa429cbe79c770f4247ab28071662b4ffb7512da5`
-- Database node: `a03f3fb8907f4752059a433773446de88fb8f070df8a99d4a0bc9fd6e632be48`
-- Database root client: `a866f40581c3d5e73bf3e9779a93b3f63f397b23aa9610842df99a964a30baed`
+## Immediate containment runbook
 
-## Who is affected
+Perform these actions on every environment that may have consumed the old
+files or sample credentials. Record the responsible owner, date, verification
+and evidence in the organisation's controlled incident register.
 
-Every machine that ran the platform from a copy of the repository with
-these files and did not make its own certificates. That includes servers
-deployed by `Jenkinsfile.remote`: it copies the working tree to the server
-and then runs `scripts/generate_certs.sh`, which used to keep certificates
-that already existed. So the server it deploys to (130.61.26.105 in that
-file) has been running on the published keys.
+1. **Identify affected deployments.** Inventory hosts, containers, database
+   volumes, gateways, mobile trust bundles, CI workspaces, developer clones,
+   release artifacts and any copied certificates.
+2. **Replace the CA.** Generate a new CA using an approved offline PKI or
+   managed certificate authority. Do not reuse the published CA.
+3. **Reissue service identities.** Deploy the new trust bundle, then rotate
+   database node and client certificates, gRPC client/server certificates
+   and externally trusted gateway certificates. Validate hostname, SAN,
+   issuer, expiry and mutual authentication.
+4. **Revoke old identities.** Remove the old CA from trust stores and revoke
+   old leaf certificates where the issuing PKI supports revocation. Test that
+   old identities are rejected.
+5. **Rotate application credentials.** Replace JWT signing secrets,
+   database passwords, NATS credentials, MQTT credentials, Vault AppRole
+   credentials, object-store credentials and external API keys. Do not reuse
+   sample values from Git.
+6. **Invalidate sessions.** Revoke active sessions and refresh tokens that
+   could have been derived from affected secrets. Verify that old session
+   material fails authentication.
+7. **Investigate possible access.** Review database firewall exposure,
+   authentication logs, unexpected users/roles, schema changes, issued
+   certificates, object-store access, NATS and MQTT connections, and the
+   audit logs for each affected environment.
+8. **Verify closure.** Demonstrate that each replacement is active, each old
+   credential is rejected, and monitoring shows no unexplained use.
 
-Check a machine with:
+Do not run a bulk restart or destroy persistent volumes as a substitute for
+this coordinated rotation. Plan the trust-bundle transition and service
+restart order to avoid losing database availability or data.
 
-```sh
-openssl x509 -in cockroach-certs/ca.crt -noout -fingerprint -sha256
-openssl x509 -in gateway/certs/server.crt -noout -fingerprint -sha256
-```
+## Production deployment pipeline requirements
 
-If either matches a fingerprint above, rotate.
+The current `Jenkinsfile.remote` no longer disables SSH host verification,
+does not copy local `.env` or private-key directories, and does not call the
+development certificate generator or database seeder. It expects Jenkins
+credentials named `OCI_SSH_KEY` and `OCI_KNOWN_HOSTS`, with the latter
+containing an independently verified host key. It performs a production
+preflight, validates the merged Compose configuration, deploys the
+production overlay and checks service readiness.
 
-## Rotate (docker-compose)
+The pipeline does **not** create or rotate production certificates, rotate
+JWT/NATS/Vault/application credentials, or clean Git history. Before it can
+run successfully, the deployment owner must provision the Jenkins
+credentials, approved production `.env` settings and these certificate
+files under the configured `GRPC_CERTS_DIR`:
 
-On each affected machine, from the platform's folder:
+- `ca.crt`
+- `core-api.crt` and `core-api.key`
+- `intelligence-service.crt` and `intelligence-service.key`
 
-1. Stop the platform: `docker-compose down` (the database's data is kept
-   in its volume).
-2. Run `scripts/generate_certs.sh`. It recognises the published
-   certificates, moves them to `certs/published-<time>/` and makes a new CA,
-   gateway certificate and database certificates. (A deployment through
-   `Jenkinsfile.remote` now does this by itself on its next run.)
-3. Start again: `docker-compose up -d`. Check the database is healthy and
-   the API answers (`curl -sk https://localhost:8443/health/core`).
-4. For anything reachable from outside, replace the gateway certificate
-   with one from a real CA (Let's Encrypt or the government's own), in
-   `gateway/certs/server.crt` and `server.key`.
-5. Remove trust in the old CA wherever it was installed: phones, browsers
-   or other servers that were told to trust `ca.crt` for testing.
-6. Once the new certificates work, delete `certs/published-*/`.
+The gateway's public HTTPS certificate must also be issued by an appropriate
+public or organisational CA and installed through the approved gateway
+certificate procedure. The internal gRPC CA and the public gateway
+certificate are different trust roles; do not treat one as a replacement
+for the other.
 
-## Check for misuse
+The Jenkins deploy pipeline has not been validated against the actual Jenkins
+controller or production host in this change. Operators must test it in a
+controlled deployment window with a verified host key and rollback plan.
 
-The database root certificate allowed full access to anyone who could reach
-port 26257. docker-compose does not publish that port, but check the
-machine's firewall history. If it was ever reachable:
+## Vault handling
 
-- list users and roles (`SHOW USERS;`, `SHOW GRANTS;`) for anything unknown;
-- review recent schema changes (`SHOW JOBS;`) and the audit log's hash chain
-  (the dashboard's audit verification, or `audit_logs` directly);
-- consider the data on that database as possibly read.
+`scripts/setup_vault.sh` is now an explicitly local-development helper. It
+refuses a production environment, requires an explicit Vault token, accepts
+only local development Vault endpoints, generates random development
+secrets, and stores the AppRole values in an ignored file with restrictive
+permissions. Do not use this script or its generated values in production.
 
-## Other secrets to change if they were ever used
+Production Vault must be provisioned independently with HTTPS, a narrowly
+scoped AppRole policy, short-lived AppRole credentials and secret values
+generated by the approved secret manager. Production must provision
+`EVIDENCE_SIGNING_PRIVATE_KEY` and `EVIDENCE_SIGNING_KEY_ID`; the public key
+can be derived from the private key at startup, or supplied as
+`EVIDENCE_SIGNING_PUBLIC_KEY` and checked against it. Private signing keys
+must never be put in Git or in the evidence database.
 
-Placeholder values written in the repository are public too. Make sure no
-environment uses them:
+## MinIO identities and storage TLS
 
-- `scripts/setup_vault.sh`: `DB_PASSWORD`, `JWT_SECRET`, `NATS_TOKEN`,
-  `AT_API_KEY` sample values;
-- `Jenkinsfile.remote`: `MINIO_ROOT_PASSWORD`, `NATS_TOKEN` sample values;
-- the `JWT_SECRET` of the machine `cookies.txt` came from (localhost), if
-  the same value is used anywhere else. Changing it signs everyone out.
+The production Compose overlay runs `scripts/provision_minio.sh` as a
+one-shot dependency before the Core API and backup worker. It creates the
+approved application buckets, attaches a bucket-scoped read/write policy to
+the application identity, and a read-only policy to the backup identity.
+The provisioner uses the MinIO root identity only for this bootstrap; neither
+runtime identity receives the root credentials.
 
-## History
+The MinIO TLS certificate must be trusted by the `minio/mc` provisioner,
+Core API and backup worker, and its SAN must match `MINIO_INTERNAL_DNS`.
+Use a certificate chain trusted by the container runtime; do not disable TLS
+verification to make an internal self-signed certificate work.
 
-Rewriting history (`git filter-repo`) would only tidy the repository: the
-keys are already public. If you want it anyway, do it after rotating, as one
-coordinated step: everyone re-clones, open pull requests are rebased, and
-GitHub support can be asked to drop cached views of the old commits.
+The provisioner is idempotent for bucket/policy attachment, but it does not
+automatically rotate the password of an already-existing MinIO user. Rotate
+application and backup identities through an approved change procedure:
+create or rotate the identity, update the protected deployment environment,
+redeploy the dependent services, verify bucket-scoped access, then disable
+the old identity. Do not copy MinIO root credentials into application or
+backup containers.
 
-## Keeping it from happening again
+NATS broker user passwords and the NATS connection URLs are supplied through
+the protected host deployment environment so that the NATS server, Core API
+and broker-auth service use the same values. The deployment preflight checks
+that each URL contains its configured user/password pair. The private
+`NATS_CALLOUT_SEED` is held in Vault; the corresponding public account key
+(`NATS_CALLOUT_ISSUER`) is configured on the broker. The Core API now refuses
+production startup if the callout cannot connect and answer authorization
+requests.
 
-- `certs/`, `cockroach-certs/` and `gateway/certs/` each have a
-  `.gitignore` that ignores everything in them.
-- The secret scan added in PR #3 (Gitleaks) checks each pull request's
-  commits. A scan of all history would report these files until history is
-  rewritten.
+## Git history and distribution cleanup
+
+This branch adds ignore rules and automated secret scanning, but it does not
+rewrite Git history. A history rewrite must happen only after the actual
+credentials have been rotated and an organisation-wide plan is agreed.
+
+Before rewriting history:
+- preserve an access-controlled incident snapshot as required by the
+  investigation owner;
+- identify affected branches, tags, forks, mirrors, caches and releases;
+- coordinate a maintenance window with all contributors;
+- rewrite every affected ref and update the remote repository;
+- require contributors to make fresh clones rather than merge old history;
+- ask hosting/support channels about cached views and artifacts;
+- scan the resulting full history and verify old object IDs are no longer
+  reachable from the repository refs.
+
+A clean current working tree or a passing secret-scan job is not proof that
+all copies of a previously public credential have been erased. Credential
+rotation is the security control; history rewriting is repository hygiene
+and exposure reduction.

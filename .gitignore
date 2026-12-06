@@ -12,6 +12,13 @@ tmp/
 Thumbs.db
 
 # Secrets and local credentials
+.vault-dev-approle.env
+**/cookies.txt
+**/ca.key
+**/client.root.key
+**/node.key
+**/server.key
+grpc-certs/
 .env
 .env.*
 !.env.example
