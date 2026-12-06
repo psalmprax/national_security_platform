@@ -291,6 +291,7 @@ func handleVerifyEvidence(pool *pgxpool.Pool) http.HandlerFunc {
 			"reason": reason,
 			"entry": entry,
 		})
+	}
 }
 
 // verifySignedChain verifies the entire signed suffix from the first v1
@@ -392,4 +393,3 @@ func verifySignedChain(ctx context.Context, pool *pgxpool.Pool, target EvidenceL
 	return true, legacyAnchor, "SIGNED_CHAIN_VERIFIED", ""
 }
 
-var _ = fmt.Sprintf
