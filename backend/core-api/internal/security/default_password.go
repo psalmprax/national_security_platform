@@ -22,6 +22,12 @@ func IsDefaultPassword(hash string) bool {
 // DefaultPasswordsAllowed is true only where NSP_ALLOW_DEFAULT_PASSWORD is
 // set, for local development with the demo accounts. Never in production.
 func DefaultPasswordsAllowed() bool {
+	// Never permit the public demo password in production, even if an
+	// operator accidentally carries the development override into deployment.
+	if strings.EqualFold(strings.TrimSpace(os.Getenv("ENV")), "production") ||
+		strings.EqualFold(strings.TrimSpace(os.Getenv("NODE_ENV")), "production") {
+		return false
+	}
 	switch strings.ToLower(os.Getenv("NSP_ALLOW_DEFAULT_PASSWORD")) {
 	case "true", "1", "yes", "on":
 		return true
