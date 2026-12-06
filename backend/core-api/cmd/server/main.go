@@ -650,6 +650,8 @@ func handleLogin(w http.ResponseWriter, r *http.Request) {
 		SameSite: http.SameSiteLaxMode,
 	})
 
+	middleware.RefreshCSRFCookie(w, r)
+
 	respondJSON(w, http.StatusOK, Response{Success: true, Message: "Login successful", Token: token})
 }
 
@@ -665,6 +667,8 @@ func handleLogout(w http.ResponseWriter, r *http.Request) {
 		Secure:   middleware.SecureRequest(r),
 		SameSite: http.SameSiteLaxMode,
 	})
+
+	middleware.RefreshCSRFCookie(w, r)
 
 	respondJSON(w, http.StatusOK, Response{Success: true, Message: "Logged out successfully"})
 }
@@ -706,6 +710,8 @@ func handleDashboardLogin(w http.ResponseWriter, r *http.Request) {
 		Secure:   middleware.SecureRequest(r),
 		SameSite: http.SameSiteLaxMode,
 	})
+
+	middleware.RefreshCSRFCookie(w, r)
 
 	respondJSON(w, http.StatusOK, Response{Success: true, Message: "Dashboard Access Granted", Token: token})
 }
