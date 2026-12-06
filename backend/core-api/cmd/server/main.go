@@ -122,13 +122,19 @@ func main() {
 		if val := config.GetSecret(key); val != "" { _ = os.Setenv(key, val) }
 	}
 	if production {
-		for _, key := range []string{"JWT_SECRET", "MASTER_ENCRYPTION_KEY", "NATS_TOKEN"} {
+		for _, key := range []string{"JWT_SECRET", "MASTER_ENCRYPTION_KEY", "NATS_URL", "NATS_AUTH_URL", "NATS_SYS_URL", "ALLOWED_ORIGINS"} {
 			if strings.TrimSpace(os.Getenv(key)) == "" { log.Fatalf("Required production secret %s is missing", key) }
 		}
 		for _, key := range []string{"NATS_URL", "NATS_AUTH_URL", "NATS_SYS_URL"} {
 			if strings.Contains(strings.ToLower(os.Getenv(key)), "change_immediately") {
 				log.Fatalf("Unsafe development placeholder detected in %s", key)
 			}
+		}
+		if strings.Contains(strings.ToLower(os.Getenv("ALLOWED_ORIGINS")), "localhost") || strings.Contains(strings.ToLower(os.Getenv("ALLOWED_ORIGINS")), "127.0.0.1") {
+			log.Fatalf("Production ALLOWED_ORIGINS must not contain localhost or loopback origins")
+		}
+		if !strings.EqualFold(strings.TrimSpace(os.Getenv("MQTT_PUBLIC_TLS")), "true") {
+			log.Fatalf("MQTT_PUBLIC_TLS=true is required in production")
 		}
 	}
 	if err := security.ValidateMasterKey(); err != nil {
