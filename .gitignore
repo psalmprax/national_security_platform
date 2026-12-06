@@ -11,9 +11,24 @@ tmp/
 # OS
 Thumbs.db
 
-# Secrets
+# Secrets and local credentials
 .env
-.env.example
+.env.*
+!.env.example
+!.env.*.example
+.vault-dev-approle.env
+cookies.txt
+**/cookies.txt
+# Private keys and local certificate material
+*.key
+*.pem
+*.p12
+*.pfx
+certs/
+cockroach-certs/
+gateway/certs/
+grpc-certs/
+
 
 # Web
 node_modules/
