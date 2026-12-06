@@ -23,6 +23,9 @@ const (
 )
 
 type Incident struct {
+	// HasLocation is true only when both geographic coordinates were sourced
+	// from a valid stored point; zero coordinates are not treated as missing.
+	HasLocation                bool
 	AlertType                  string
 	PriorityClass              string
 	Status                     string
