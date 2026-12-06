@@ -75,8 +75,10 @@ func TestAggregateEnginesSuppressSmallCellsAndRequireHumanReview(t *testing.T) {
 	if _, ok := cell["longitude"]; ok { t.Fatal("SDGA must not expose precise coordinates") }
 	iacn := decode(t, byCode[IACN].Data)
 	if iacn["active_missions"].(float64) != 3 { t.Fatalf("IACN active mission count = %#v", iacn["active_missions"]) }
+	if byCode[IACN].SourceRecords != 10 { t.Fatalf("IACN source records = %d, want 10 (7 missions + 3 partners)", byCode[IACN].SourceRecords) }
 	ncix := decode(t, byCode[NCIX].Data)
 	if ncix["active_partners"].(float64) != 2 { t.Fatalf("NCIX active partner count = %#v", ncix["active_partners"]) }
+	if byCode[NCIX].SourceRecords != 9 { t.Fatalf("NCIX source records = %d, want 9", byCode[NCIX].SourceRecords) }
 }
 
 func TestLowSampleNeverProducesClusterOrSpatialDisclosure(t *testing.T) {
