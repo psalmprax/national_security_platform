@@ -71,7 +71,7 @@ func TestIntelligenceCapabilitiesCockroachClearanceAndTVE(t *testing.T) {
 	baseRestrictedCode, baseRestricted := capabilityIntegrationBody(t, pool, "RESTRICTED")
 	baseTopCode, baseTop := capabilityIntegrationBody(t, pool, "TOP_SECRET")
 	if baseRestrictedCode != http.StatusOK || baseTopCode != http.StatusOK {
-		t.Fatalf("baseline capability calls returned %d and %d", baseRestrictedCode, baseTopCode)
+		t.Fatalf("baseline capability calls returned %d and %d; restricted=%#v top_secret=%#v", baseRestrictedCode, baseTopCode, baseRestricted, baseTop)
 	}
 
 	alertRestricted, alertSecond := uuid.New(), uuid.New()
