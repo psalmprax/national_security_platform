@@ -10,6 +10,8 @@ services:
       NSP_ALLOW_DEFAULT_PASSWORD: "false"
       ALLOWED_ORIGINS: ${ALLOWED_ORIGINS:?Set ALLOWED_ORIGINS to approved HTTPS origins}
       MQTT_PUBLIC_TLS: "true"
+      MQTT_PUBLIC_HOST: ${MQTT_PUBLIC_HOST:?Set public MQTT DNS name}
+      MQTT_PUBLIC_PORT: ${MQTT_PUBLIC_PORT:-8883}
       VAULT_ADDR: ${VAULT_ADDR:?Set an HTTPS Vault address}
       VAULT_ROLE_ID: ${VAULT_ROLE_ID:?Set Vault AppRole role ID}
       VAULT_SECRET_ID: ${VAULT_SECRET_ID:?Set Vault AppRole secret ID}
@@ -27,6 +29,7 @@ services:
   intelligence-service:
     environment:
       ENV: production
+      NATS_URL: ${NATS_URL:?Set authenticated NATS_URL}
       GRPC_CA_CERT: /etc/grpc-certs/ca.crt
       GRPC_SERVER_CERT: /etc/grpc-certs/intelligence-service.crt
       GRPC_SERVER_KEY: /etc/grpc-certs/intelligence-service.key
