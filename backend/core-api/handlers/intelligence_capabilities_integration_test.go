@@ -1,0 +1,126 @@
+package handlers
+
+import (
+	"context"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"strings"
+	"testing"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"national_security_platform/backend/core-api/internal/middleware"
+)
+
+func capabilityIntegrationBody(t *testing.T, pool *pgxpool.Pool, clearance string) (int, map[string]any) {
+	t.Helper()
+	r := httptest.NewRequest(http.MethodGet, "/api/v1/intelligence/capabilities", nil)
+	r = r.WithContext(context.WithValue(r.Context(), middleware.UserClearanceKey, clearance))
+	w := httptest.NewRecorder()
+	handleIntelligenceCapabilities(pool).ServeHTTP(w, r)
+	var body map[string]any
+	if err := json.Unmarshal(w.Body.Bytes(), &body); err != nil {
+		t.Fatalf("decode capability response: %v; body=%s", err, w.Body.String())
+	}
+	return w.Code, body
+}
+
+func capabilityMetric(t *testing.T, body map[string]any, code, name string) int {
+	t.Helper()
+	items, ok := body["capabilities"].([]any)
+	if !ok {
+		t.Fatalf("capabilities array missing: %#v", body["capabilities"])
+	}
+	for _, item := range items {
+		entry, ok := item.(map[string]any)
+		if !ok || entry["code"] != code {
+			continue
+		}
+		data, ok := entry["data"].(map[string]any)
+		if !ok {
+			t.Fatalf("%s data missing: %#v", code, entry["data"])
+		}
+		value, ok := data[name].(float64)
+		if !ok {
+			t.Fatalf("%s.%s missing or not numeric: %#v", code, name, data[name])
+		}
+		return int(value)
+	}
+	t.Fatalf("capability %s missing from response", code)
+	return 0
+}
+
+// This integration test uses the real CockroachDB schema created by the API
+// startup in go-ci.yml. It proves classification filtering and TVE's
+// non-coercion-flagged distinct-verifier count at the SQL/API boundary.
+func TestIntelligenceCapabilitiesCockroachClearanceAndTVE(t *testing.T) {
+	databaseURL := os.Getenv("NSP_TEST_DATABASE_URL")
+	if databaseURL == "" {
+		t.Skip("NSP_TEST_DATABASE_URL is not configured")
+	}
+	ctx := context.Background()
+	pool, err := pgxpool.New(ctx, databaseURL)
+	if err != nil {
+		t.Fatalf("connect to integration database: %v", err)
+	}
+	defer pool.Close()
+
+	baseRestrictedCode, baseRestricted := capabilityIntegrationBody(t, pool, "RESTRICTED")
+	baseTopCode, baseTop := capabilityIntegrationBody(t, pool, "TOP_SECRET")
+	if baseRestrictedCode != http.StatusOK || baseTopCode != http.StatusOK {
+		t.Fatalf("baseline capability calls returned %d and %d", baseRestrictedCode, baseTopCode)
+	}
+
+	alertRestricted, alertSecret := uuid.New(), uuid.New()
+	verifierOne, verifierTwo := uuid.New(), uuid.New()
+	phoneSuffix := strings.ReplaceAll(uuid.NewString(), "-", "")
+	phones := []string{"+999" + phoneSuffix + "1", "+999" + phoneSuffix + "2"}
+	cleanup := func() {
+		_, _ = pool.Exec(ctx, "DELETE FROM corroborations WHERE alert_id IN ($1, $2)", alertRestricted, alertSecret)
+		_, _ = pool.Exec(ctx, "DELETE FROM alerts WHERE id IN ($1, $2)", alertRestricted, alertSecret)
+		_, _ = pool.Exec(ctx, "DELETE FROM users WHERE id IN ($1, $2)", verifierOne, verifierTwo)
+	}
+	defer cleanup()
+
+	for i, id := range []uuid.UUID{verifierOne, verifierTwo} {
+		_, err := pool.Exec(ctx, "INSERT INTO users (id, phone_number, full_name, role, clearance_level, status) VALUES ($1, $2, 'Capability CI verifier', 'CITIZEN', 'UNCLASSIFIED', 'ACTIVE')", id, phones[i])
+		if err != nil {
+			t.Fatalf("insert test verifier: %v", err)
+		}
+	}
+	_, err = pool.Exec(ctx, "INSERT INTO alerts (id, alert_type, priority_class, status, classification_level) VALUES ($1, 'CI_TVE_RESTRICTED', 'ROUTINE', 'PENDING', 'RESTRICTED'), ($2, 'CI_TVE_SECRET', 'ROUTINE', 'PENDING', 'SECRET')", alertRestricted, alertSecret)
+	if err != nil {
+		t.Fatalf("insert test alerts: %v", err)
+	}
+	_, err = pool.Exec(ctx, "INSERT INTO corroborations (alert_id, verifier_id, confidence_score, is_coerced_report) VALUES ($1, $3, 0.8, false), ($1, $4, 0.9, true), ($2, $3, 0.8, false), ($2, $4, 0.9, false)", alertRestricted, alertSecret, verifierOne, verifierTwo)
+	if err != nil {
+		t.Fatalf("insert test corroborations: %v", err)
+	}
+
+	restrictedCode, restricted := capabilityIntegrationBody(t, pool, "RESTRICTED")
+	topCode, top := capabilityIntegrationBody(t, pool, "TOP_SECRET")
+	if restrictedCode != http.StatusOK || topCode != http.StatusOK {
+		t.Fatalf("capability calls returned %d and %d", restrictedCode, topCode)
+	}
+	if got := int(restricted["records_loaded"].(float64)) - int(baseRestricted["records_loaded"].(float64)); got != 1 {
+		t.Fatalf("restricted caller saw %d extra alert records, want 1", got)
+	}
+	if got := int(top["records_loaded"].(float64)) - int(baseTop["records_loaded"].(float64)); got != 2 {
+		t.Fatalf("top-secret caller saw %d extra alert records, want 2", got)
+	}
+	metric := "alerts_with_2plus_distinct_noncoerced_verifier_accounts"
+	if got := capabilityMetric(t, restricted, "TVE", metric) - capabilityMetric(t, baseRestricted, "TVE", metric); got != 0 {
+		t.Fatalf("restricted caller's TVE metric increased by %d; coercion-marked verifier must not count", got)
+	}
+	if got := capabilityMetric(t, top, "TVE", metric) - capabilityMetric(t, baseTop, "TVE", metric); got != 1 {
+		t.Fatalf("top-secret caller's TVE metric increased by %d, want 1", got)
+	}
+
+	unknownCode, _ := capabilityIntegrationBody(t, pool, "SPECIAL_ACCESS")
+	if unknownCode != http.StatusForbidden {
+		t.Fatalf("unknown clearance returned HTTP %d, want 403", unknownCode)
+	}
+}
