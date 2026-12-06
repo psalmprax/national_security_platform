@@ -1,13 +1,18 @@
-import 'package:flutter/material.dart';
+import 'dart:async';
+
+import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 import 'package:location/location.dart';
 import 'package:uuid/uuid.dart';
 import '../models/alert_model.dart';
 import '../services/api_service.dart';
 import '../services/persistence_service.dart';
+import '../services/position_fix.dart';
 import '../services/sync_service.dart';
 import '../services/auth_service.dart';
 import '../services/ads_service.dart';
+import 'inbox_screen.dart';
+import 'warnings_screen.dart';
 import 'settings_screen.dart';
 
 class PanicScreen extends StatefulWidget {
@@ -22,47 +27,87 @@ class _PanicScreenState extends State<PanicScreen> {
   bool _isPanicActive = false;
   String? _activeAlertType;
 
+  /// The device's latest position, kept current while the screen is open so
+  /// a report sent without a fresh fix can use it (marked LAST_KNOWN).
+  PositionFix? _lastFix;
+  StreamSubscription<LocationData>? _positionUpdates;
+
+  @override
+  void initState() {
+    super.initState();
+    _watchPosition();
+  }
+
+  @override
+  void dispose() {
+    _positionUpdates?.cancel();
+    super.dispose();
+  }
+
+  void _watchPosition() {
+    try {
+      _positionUpdates = _location.onLocationChanged.listen((d) {
+        final fix = PositionFix.fromReading(d.latitude, d.longitude);
+        if (fix != null && mounted) setState(() => _lastFix = fix);
+      }, onError: (Object e) => debugPrint('Location updates: $e'));
+    } catch (e) {
+      debugPrint('Location updates unavailable: $e');
+    }
+  }
+
+  /// A fresh fix if one comes within a few seconds, else the last known
+  /// position, else none. Never an invented place.
+  Future<PositionFix> _currentFix() async {
+    double? lat, lng;
+    try {
+      final d =
+          await _location.getLocation().timeout(const Duration(seconds: 8));
+      lat = d.latitude;
+      lng = d.longitude;
+    } catch (e) {
+      debugPrint('Location error: $e');
+    }
+    final fix = PositionFix.resolve(
+        freshLatitude: lat, freshLongitude: lng, lastKnown: _lastFix);
+    if (fix.source == 'GPS') _lastFix = fix;
+    return fix;
+  }
+
   Future<void> _onPanicButtonPressed(String alertType) async {
+    // Read everything that needs this screen's context before the first
+    // await: the screen may be gone by the time location comes back.
+    final auth = context.read<AuthService>();
+    final persistence = context.read<PersistenceService>();
+    final sync = context.read<SyncService>();
     setState(() {
       _isPanicActive = true;
       _activeAlertType = alertType;
     });
 
-    // Capture location (mocked for now if needed, but using package)
-    // For MVP, we use hardcoded or simple location if permission fails
-    double lat = 9.0820;
-    double lng = 7.4913;
+    final fix = await _currentFix();
 
-    try {
-      final locData = await _location.getLocation();
-      lat = locData.latitude ?? lat;
-      lng = locData.longitude ?? lng;
-    } catch (e) {
-      print('Location error: $e');
-    }
-
-    final auth = context.read<AuthService>();
     final now = DateTime.now().toIso8601String();
     final alert = AlertModel(
       id: const Uuid().v4(),
-      userId: auth.userId ?? '550e8400-e29b-41d4-a716-446655440000', // Fallback for safety
+      userId: auth.userId ??
+          '550e8400-e29b-41d4-a716-446655440000', // Fallback for safety
       alertType: alertType,
-      latitude: lat,
-      longitude: lng,
-      content: 'EMERGENCY REPORT: $alertType detected at $lat, $lng',
+      latitude: fix.lat,
+      longitude: fix.lng,
+      locationSource: fix.source,
+      content: fix.isKnown
+          ? 'EMERGENCY REPORT: $alertType detected at ${fix.describe()}'
+          : 'EMERGENCY REPORT: $alertType (location unavailable)',
       status: 'PENDING',
       timestamp: now,
       updatedAt: now,
       isDuress: false, // Default for now
     );
 
-    final persistence = context.read<PersistenceService>();
     await persistence.saveAlert(alert);
 
-    // Trigger immediate sync attempt
-    if (mounted) {
-      context.read<SyncService>().syncNow();
-    }
+    // Trigger immediate sync attempt (works whether or not the screen is still open).
+    sync.syncNow();
 
     if (mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
@@ -119,7 +164,9 @@ class _PanicScreenState extends State<PanicScreen> {
                     decoration: const BoxDecoration(
                       color: Color(0xFF00FF95),
                       shape: BoxShape.circle,
-                      boxShadow: [BoxShadow(color: Color(0xFF00FF95), blurRadius: 10)],
+                      boxShadow: [
+                        BoxShadow(color: Color(0xFF00FF95), blurRadius: 10)
+                      ],
                     ),
                   ),
                   const SizedBox(width: 12),
@@ -134,11 +181,15 @@ class _PanicScreenState extends State<PanicScreen> {
                   ),
                 ],
               ),
+              const WarningsButton(),
+              const InboxButton(),
               IconButton(
-                icon: const Icon(Icons.settings, color: Colors.white24, size: 20),
+                icon:
+                    const Icon(Icons.settings, color: Colors.white24, size: 20),
                 onPressed: () => Navigator.push(
                   context,
-                  MaterialPageRoute(builder: (context) => const SettingsScreen()),
+                  MaterialPageRoute(
+                      builder: (context) => const SettingsScreen()),
                 ),
                 tooltip: 'Command Settings',
               ),
@@ -164,7 +215,7 @@ class _PanicScreenState extends State<PanicScreen> {
           Text(
             'SELECT INCIDENT TYPE FOR IMMEDIATE DISPATCH',
             style: TextStyle(
-              color: Colors.white.withOpacity(0.3),
+              color: Colors.white.withValues(alpha: 0.3),
               fontSize: 10,
               fontWeight: FontWeight.bold,
               letterSpacing: 1.0,
@@ -183,9 +234,13 @@ class _PanicScreenState extends State<PanicScreen> {
           Expanded(
             child: Row(
               children: [
-                Expanded(child: _buildPanicButton('ATTACK', const Color(0xFFFF003C), Icons.security)),
+                Expanded(
+                    child: _buildPanicButton(
+                        'ATTACK', const Color(0xFFFF003C), Icons.security)),
                 const SizedBox(width: 16),
-                Expanded(child: _buildPanicButton('KIDNAP', const Color(0xFFFF8A00), Icons.person_off)),
+                Expanded(
+                    child: _buildPanicButton(
+                        'KIDNAP', const Color(0xFFFF8A00), Icons.person_off)),
               ],
             ),
           ),
@@ -193,9 +248,13 @@ class _PanicScreenState extends State<PanicScreen> {
           Expanded(
             child: Row(
               children: [
-                Expanded(child: _buildPanicButton('FIRE', const Color(0xFFFF4D00), Icons.local_fire_department)),
+                Expanded(
+                    child: _buildPanicButton('FIRE', const Color(0xFFFF4D00),
+                        Icons.local_fire_department)),
                 const SizedBox(width: 16),
-                Expanded(child: _buildPanicButton('OTHER', const Color(0xFF00A3FF), Icons.warning_amber)),
+                Expanded(
+                    child: _buildPanicButton(
+                        'OTHER', const Color(0xFF00A3FF), Icons.warning_amber)),
               ],
             ),
           ),
@@ -221,7 +280,7 @@ class _PanicScreenState extends State<PanicScreen> {
           borderRadius: BorderRadius.circular(16),
           boxShadow: [
             BoxShadow(
-              color: const Color(0xFFFF003C).withOpacity(0.5),
+              color: const Color(0xFFFF003C).withValues(alpha: 0.5),
               blurRadius: 20,
               spreadRadius: 2,
             ),
@@ -257,25 +316,17 @@ class _PanicScreenState extends State<PanicScreen> {
   }
 
   Future<void> _triggerSOS() async {
-    // Haptic feedback would go here (requires package)
-    setState(() => _isPanicActive = true);
-    
-    // Get location
-    double lat = 9.0820;
-    double lng = 7.4913;
-    try {
-      final loc = await _location.getLocation();
-      lat = loc.latitude ?? lat;
-      lng = loc.longitude ?? lng;
-    } catch (e) {
-      print('Location error: $e');
-    }
-
+    // Read context-dependent objects before the first await.
     final api = context.read<ApiService>();
     final auth = context.read<AuthService>();
-    
+    final messenger = ScaffoldMessenger.of(context);
+    // Haptic feedback would go here (requires package)
+    setState(() => _isPanicActive = true);
+
+    final fix = await _currentFix();
+
     // Optimistic UI update
-    ScaffoldMessenger.of(context).showSnackBar(
+    messenger.showSnackBar(
       const SnackBar(
         content: Text('SENDING SOS SIGNAL...'),
         backgroundColor: Color(0xFFFF003C),
@@ -283,20 +334,26 @@ class _PanicScreenState extends State<PanicScreen> {
       ),
     );
 
-    final success = await api.triggerSOS(lat, lng, auth.token ?? '');
-    
+    final token = auth.token ?? '';
+    final success = await api.triggerSOS(fix.latitude, fix.longitude, token,
+        locationSource: fix.source);
+
     if (success) {
       if (mounted) {
         showDialog(
           context: context,
           builder: (ctx) => AlertDialog(
             backgroundColor: Colors.black,
-            title: const Text('SOS BROADCASTED', style: TextStyle(color: Color(0xFF00FF95))),
-            content: const Text('Security forces and nearby users have been alerted.', style: TextStyle(color: Colors.white)),
+            title: const Text('SOS BROADCASTED',
+                style: TextStyle(color: Color(0xFF00FF95))),
+            content: const Text(
+                'Security forces and nearby users have been alerted.',
+                style: TextStyle(color: Colors.white)),
             actions: [
               TextButton(
                 onPressed: () => Navigator.pop(ctx),
-                child: const Text('OK', style: TextStyle(color: Color(0xFF00FF95))),
+                child: const Text('OK',
+                    style: TextStyle(color: Color(0xFF00FF95))),
               ),
             ],
           ),
@@ -304,7 +361,7 @@ class _PanicScreenState extends State<PanicScreen> {
       }
     } else {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
+        messenger.showSnackBar(
           const SnackBar(content: Text('SOS FAILED - CHECK CONNECTION')),
         );
       }
@@ -320,10 +377,10 @@ class _PanicScreenState extends State<PanicScreen> {
       child: AnimatedContainer(
         duration: const Duration(milliseconds: 200),
         decoration: BoxDecoration(
-          color: isActive ? color : color.withOpacity(0.1),
+          color: isActive ? color : color.withValues(alpha: 0.1),
           borderRadius: BorderRadius.circular(24),
           border: Border.all(
-            color: isActive ? Colors.white : color.withOpacity(0.5),
+            color: isActive ? Colors.white : color.withValues(alpha: 0.5),
             width: isActive ? 4 : 2,
           ),
           boxShadow: isActive
@@ -352,25 +409,26 @@ class _PanicScreenState extends State<PanicScreen> {
 
   Widget _buildFooter() {
     final auth = context.watch<AuthService>();
+    final where = (_lastFix ?? const PositionFix.unknown()).describe();
     return Container(
       width: double.infinity,
       padding: const EdgeInsets.all(24.0),
-      color: Colors.white.withOpacity(0.02),
+      color: Colors.white.withValues(alpha: 0.02),
       child: Column(
         children: [
           Text(
             'LOGGED IN AS: ${auth.role ?? 'TACTICAL_OPERATOR'}',
             style: TextStyle(
-              color: Colors.white.withOpacity(0.4),
+              color: Colors.white.withValues(alpha: 0.4),
               fontSize: 9,
               fontWeight: FontWeight.bold,
               letterSpacing: 1.5,
             ),
           ),
           const SizedBox(height: 4),
-          const Text(
-            'GEOLOCATION: 9.0820° N, 7.4913° E',
-            style: TextStyle(
+          Text(
+            'GEOLOCATION: $where',
+            style: const TextStyle(
               color: Color(0xFF00FF95),
               fontSize: 8,
               fontFamily: 'monospace',

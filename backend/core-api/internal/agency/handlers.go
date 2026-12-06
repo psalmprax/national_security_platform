@@ -2,6 +2,7 @@ package agency
 
 import (
 	"encoding/json"
+	"fmt"
 	"log"
 	"net/http"
 	"time"
@@ -76,6 +77,26 @@ func RegisterAgencyHandler(w http.ResponseWriter, r *http.Request) {
 	respondJSON(w, http.StatusCreated, Response{Success: true, Message: "Agency registered successfully", Data: agency})
 }
 
+// ownAgencyOnly reports whether the caller is limited to their own agency's
+// fleet (they hold assets.agency but not assets.read) and, if so, which agency
+// that is. ok=false means a response has already been written.
+func ownAgencyOnly(w http.ResponseWriter, r *http.Request) (agencyID uuid.UUID, scoped, ok bool) {
+	if middleware.HasPermission(r.Context(), "assets.read") {
+		return uuid.Nil, false, true
+	}
+	userID, err := uuid.Parse(fmt.Sprint(r.Context().Value(middleware.UserIDKey)))
+	if err != nil {
+		respondJSON(w, http.StatusUnauthorized, Response{Success: false, Message: "Unauthorized"})
+		return uuid.Nil, true, false
+	}
+	info, err := db.GetUserAgencyInfo(r.Context(), userID)
+	if err != nil || info == nil {
+		respondJSON(w, http.StatusForbidden, Response{Success: false, Message: "You are not assigned to any agency"})
+		return uuid.Nil, true, false
+	}
+	return info.ID, true, true
+}
+
 // CreateAssetHandler handles the creation of a new asset
 func CreateAssetHandler(w http.ResponseWriter, r *http.Request) {
 	var req CreateAssetRequest
@@ -87,6 +108,14 @@ func CreateAssetHandler(w http.ResponseWriter, r *http.Request) {
 	agencyID, err := uuid.Parse(req.AgencyID)
 	if err != nil {
 		respondJSON(w, http.StatusBadRequest, Response{Success: false, Message: "Invalid agency ID"})
+		return
+	}
+	own, scoped, ok := ownAgencyOnly(w, r)
+	if !ok {
+		return
+	}
+	if scoped && agencyID != own {
+		respondJSON(w, http.StatusForbidden, Response{Success: false, Message: "You can only register assets for your own agency"})
 		return
 	}
 
@@ -116,16 +145,9 @@ func CreateAssetHandler(w http.ResponseWriter, r *http.Request) {
 
 // ListAssetsHandler retrieves assets based on user role (Agency-Specific vs Global)
 func ListAssetsHandler(w http.ResponseWriter, r *http.Request) {
-	// 1. Check User Role
-	userRole, ok := r.Context().Value(middleware.UserRoleKey).(string)
-	if !ok {
-		// Should be caught by AuthMiddleware, but for safety:
-		respondJSON(w, http.StatusUnauthorized, Response{Success: false, Message: "Unauthorized"})
-		return
-	}
-
-	// 2. Filter for Agency Officers
-	if userRole == "AGENCY_OFFICER" {
+	// Callers with assets.read see every agency's fleet; callers with only
+	// assets.agency see their own agency's.
+	if !middleware.HasPermission(r.Context(), "assets.read") {
 		userIDStr, ok := r.Context().Value(middleware.UserIDKey).(string)
 		if !ok {
 			respondJSON(w, http.StatusUnauthorized, Response{Success: false, Message: "User ID not found in context"})
@@ -170,6 +192,23 @@ func DispatchAssetHandler(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		respondJSON(w, http.StatusBadRequest, Response{Success: false, Message: "Invalid asset ID"})
 		return
+	}
+
+	// Agency-scoped callers may only dispatch their own agency's assets.
+	own, scoped, ok := ownAgencyOnly(w, r)
+	if !ok {
+		return
+	}
+	if scoped {
+		owner, err := db.AssetAgency(r.Context(), assetID)
+		if err != nil {
+			respondJSON(w, http.StatusNotFound, Response{Success: false, Message: "Asset not found"})
+			return
+		}
+		if owner != own {
+			respondJSON(w, http.StatusForbidden, Response{Success: false, Message: "This asset belongs to another agency"})
+			return
+		}
 	}
 
 	// 1. Update Status

@@ -27,12 +27,12 @@ This platform meeting national security standards through multiple defensive lay
     - **Transit**: Enforced TLS 1.3 (HTTPS) and Service-to-Service mTLS (gRPC).
 - **Access Control (ABAC)**: Granular 5-level clearance hierarchy (Top Secret -> Unclassified) with automatic data redaction.
 - **Role-Based Access (RBAC)**: JWT-based Role enforcement via Go middleware.
-- **Integrity**: SHA-256 hashing of all evidence items stored in an immutable audit ledger.
+- **Integrity**: Signed, sequence-bound Ed25519 evidence records are being introduced; historical unsigned records remain explicitly unverified.
 - **Observability**: Structured JSON access logging for all Dashboard requests (audit trail).
 - **Resilience**: Offline-first mobile persistence for "Network Dark Zones."
 
 **Centralized Access & Identity Management**:
-A dedicated dashboard for Security Officers (`+2348000000106`) to manage the platform's security posture. Located at the main portal, this interface allows for:
+A dedicated dashboard for authorised Security Officers to manage the platform's security posture. Located at the main portal, this interface allows for:
 - **Personnel Clearance Management**: Real-time updates to user clearance levels.
 - **Intelligence Classification**: Control over the classification of alerts and intelligence assets.
 - **Role-Based Access Control (RBAC)**: Creation and management of user roles and their associated permissions.
@@ -51,8 +51,14 @@ The entire platform is containerized and managed via Docker Compose.
 
 ### 2. Launch the Platform
 ```bash
+scripts/generate_certs.sh     # once per machine: certificates for HTTPS and the database
+scripts/dev_env.sh            # once per machine: .env with new random development secrets
 docker-compose up --build
 ```
+Certificates, keys and secrets are made on each machine and never committed;
+Compose refuses to start without them. Copies made before December 2026
+contain published keys and credentials: see
+[docs/credentials.md](docs/credentials.md).
 *Note: This will build all platform services and pull them behind a Unified Security Gateway (Nginx).*
 
 ### 2a. Configure Mapbox (Optional but Recommended)
@@ -64,11 +70,15 @@ The 3D Situation Map requires a valid Mapbox Public Access Token.
     - **Option A (Persistent)**: Open `docker-compose.yml`, find the `web-dashboard` service, and replace the placeholder in `NEXT_PUBLIC_MAPBOX_TOKEN`.
     - **Option B (Temporary)**: Run `export NEXT_PUBLIC_MAPBOX_TOKEN=pk.your_token_here` in your terminal before starting Docker.
 
-### 3. Seed Test Data
-To populate the dashboard with realistic security scenarios (Kidnapping, Cyber Threat, etc.):
-```bash
-chmod +x seed_database.sh && ./seed_database.sh
-```
+### 3. Seed Local Development Data
+
+The demo seeder is for a disposable local development database only. Never run
+`seed_database.sh` against staging, a shared test environment or production.
+It creates synthetic scenarios and must not be interpreted as verified
+operational intelligence. The legacy sample accounts were quarantined by
+migration 000049; do not rely on historical demo phone numbers or shared
+default passwords. Create named test accounts with unique credentials in a
+throwaway environment instead.
 
 ### 4. Unified Service Access
 The platform is unified under a single entry point (Gateway) for consistency:
@@ -82,21 +92,18 @@ The platform is unified under a single entry point (Gateway) for consistency:
 - **MinIO Console**: [http://localhost:9001](http://localhost:9001)
 - **Login Portal**: [https://localhost:8085/login](https://localhost:8085/login)
 
-### 5. Test Credentials
-All pre-seeded accounts use the default password: **`password`**
+### 5. Test accounts
 
-| Role | Phone Number | View Access |
-| :--- | :--- | :--- |
-| **Super Admin** | `+2348000000100` | Full Emergency Override (All Views) |
-| **System Admin** | `+2348000000105` | **Technical Infrastructure** (Cyber View) |
-| **Security Officer** | `+2348000000106` | **Access Registry** (Clearance/Classification) |
-| **Cyber Analyst** | `+2348000000101` | **Cyber View Only** (Strict Isolation) |
-| **Strategic Planner**| `+2348000000102` | **Strategic View Only** (Strict Isolation) |
-| **Tactical Command** | `+2348000000103` | **Tactical View Only** (Strict Isolation) |
-| **Agency Officer** | `+2348000000104` | **Agency Command Portal Only** |
+No shared demo login credentials are published in this repository. Create
+unique development accounts through the local onboarding workflow and use
+non-production datasets. Do not copy production personal data into local
+development. Migration 000049 rejects known legacy demo users and clears
+their password hashes; older branches or database volumes may still contain
+accounts that require separate review.
 
 > [!IMPORTANT]
-> **Strict View Isolation**: Personnel are now restricted to their intended views based on their national security clearance. The dashboard will automatically lock views that fall outside of a user's specific operational mandate.
+> Role permissions and information clearance are separate controls. Configure
+> only the permissions and clearance justified for each test account.
 
 ---
 
@@ -137,7 +144,14 @@ If you see "WebGL is not supported" in Chrome, follow these steps to enable hard
 - [Scaling & Deployment Guide](docs/scaling_guide.md)
 - [Mobile Testing Guide](docs/mobile_testing_guide.md)
 - [Mobile App Store Publication Guide](docs/mobile_publication_guide.md)
-- [Feature Expansion Blueprint](docs/expansion_blueprint.md) ⭐ **NEW: V2.0+ Roadmap**
+- [Feature Expansion Blueprint](docs/expansion_blueprint.md) ⭐ **V2.0+ Roadmap**
+- [Eight Intelligence Capabilities](docs/intelligence_capabilities.md)
+- [Data Governance](docs/data_governance.md)
+- [Backup and Disaster Recovery](docs/backup_implementation_plan.md)
+- [Credentials and Rotation](docs/credentials.md)
+- [Production Environment Template](docs/production_environment_template.env.example)
+- [Production MinIO Provisioner](scripts/provision_minio.sh)
+- [Production Remediation Gates](docs/PRODUCTION_SECURITY_REMEDIATION_GATES.md)
 - [Implementation Plan](docs/implementation_plan.md)
 - [Investor Proposal](docs/Investor_proposal.md)
 - [Active Task Checklist](docs/task.md)

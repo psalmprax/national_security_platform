@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 import 'screens/panic_screen.dart';
 import 'screens/login_screen.dart';
@@ -7,24 +7,41 @@ import 'services/persistence_service.dart';
 import 'services/api_service.dart';
 import 'services/sync_service.dart';
 import 'services/auth_service.dart';
+import 'services/inbox_service.dart';
+import 'services/push_service.dart';
 import 'services/biometric_service.dart';
 import 'services/settings_service.dart';
 import 'services/ads_service.dart';
 import 'services/subscription_service.dart';
+import 'services/device_position.dart';
+import 'services/duress_reporter.dart';
+import 'services/deployment_service.dart';
+import 'services/warnings_service.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  
+
   final persistenceService = PersistenceService();
   await persistenceService.init();
 
   final apiService = ApiService();
   final biometricService = BiometricService();
   final authService = AuthService(apiService, biometricService);
+  // Under duress the app unlocks as normal and silently tells responders.
+  authService.duressReporter = DuressReporter(
+    apiService,
+    DevicePosition().current,
+    queue: (alert) => persistenceService.saveAlert(alert).then((_) {}),
+  );
   await authService.checkAuthStatus();
 
   final settingsService = SettingsService();
   await settingsService.init();
+
+  // Which country this deployment serves (its dialling code, area names,
+  // data-protection law); the last copy is kept for offline starts.
+  final deploymentService = DeploymentService(apiService);
+  deploymentService.load();
 
   final subscriptionService = SubscriptionService();
   await subscriptionService.initialize();
@@ -35,6 +52,50 @@ void main() async {
   final syncService = SyncService(persistenceService, apiService, authService);
   syncService.startAutoSync();
 
+  // Messages for the signed-in user: live over MQTT while the app is open,
+  // push notifications while it is closed.
+  final inboxService = InboxService(apiService);
+  // Public warnings for the country, live on the same link; those for where
+  // the phone is come first.
+  final warningsService =
+      WarningsService(apiService, position: DevicePosition().current);
+  inboxService.onWarning = warningsService.receive;
+  warningsService.load();
+  // Firebase, or UnifiedPush through the deployment's own push server.
+  final pushService =
+      PushService(apiService, unifiedPush: UnifiedPushLink.forPlatform());
+  String? inboxToken;
+  void followSession() {
+    final token = authService.isAuthenticated ? authService.token : null;
+    if (token == inboxToken) return;
+    final previous = inboxToken;
+    inboxToken = token;
+    if (token == null) {
+      inboxService.stop();
+      pushService.stop(previous);
+    } else {
+      inboxService.start(
+        token: token,
+        duress: authService.duressMode,
+        language:
+            WidgetsBinding.instance.platformDispatcher.locale.languageCode,
+      );
+      pushService.start(
+        sessionToken: token,
+        duress: authService.duressMode,
+        onMessage: inboxService.refresh,
+      );
+    }
+  }
+
+  authService.addListener(followSession);
+  followSession();
+  // Catch up when the app returns to the foreground.
+  AppLifecycleListener(onResume: () {
+    inboxService.resume();
+    warningsService.load();
+  });
+
   runApp(
     MultiProvider(
       providers: [
@@ -44,6 +105,10 @@ void main() async {
         Provider<ApiService>.value(value: apiService),
         Provider<SyncService>.value(value: syncService),
         ChangeNotifierProvider<SettingsService>.value(value: settingsService),
+        ChangeNotifierProvider<InboxService>.value(value: inboxService),
+        ChangeNotifierProvider<WarningsService>.value(value: warningsService),
+        ChangeNotifierProvider<DeploymentService>.value(
+            value: deploymentService),
       ],
       child: const CommunityAlertApp(),
     ),
@@ -76,7 +141,6 @@ class CommunityAlertApp extends StatelessWidget {
       scaffoldBackgroundColor: const Color(0xFF050505),
       colorScheme: const ColorScheme.dark(
         primary: Color(0xFF00FF95),
-        background: Color(0xFF050505),
         surface: Color(0xFF0A0A0A),
         error: Color(0xFFFF003C),
       ),
@@ -95,7 +159,7 @@ class CommunityAlertApp extends StatelessWidget {
 /// Wrapper that shows consent screen if needed
 class ConsentWrapper extends StatefulWidget {
   final Widget child;
-  
+
   const ConsentWrapper({super.key, required this.child});
 
   @override

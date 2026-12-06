@@ -1,171 +1,140 @@
-"use client";
+'use client';
 
-import React, { useState } from 'react';
-import { useAuth } from '@/lib/AuthContext';
-import { Shield, Lock, Phone, AlertCircle, Loader2, ChevronRight } from 'lucide-react';
+import React, { Suspense, useState } from 'react';
 import Link from 'next/link';
-import { motion, AnimatePresence } from 'framer-motion';
+import { useSearchParams } from 'next/navigation';
+import { AlertCircle, Eye, EyeOff, Info } from 'lucide-react';
+import { apiFetch } from '@/lib/api';
+import { useAuth } from '@/lib/AuthContext';
+import { AuthLayout } from '@/components/auth/AuthLayout';
+import { Button } from '@/components/ui/button';
+import { FormField, Input } from '@/components/ui/form';
+import { Notice } from '@/components/ui/feedback';
+import { phonePlaceholder, useDeployment } from '@/lib/deployment';
 
-const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL || '';
+const REASONS: Record<string, string> = {
+    session_expired: 'Your session ended after a period of inactivity. Sign in again to continue.',
+    expired: 'Your session has expired. Sign in again to continue.',
+    no_access: 'Your account has no dashboard access yet. Contact a security officer.',
+};
 
-export default function LoginPage() {
-    const [phoneNumber, setPhoneNumber] = useState('');
+function LoginForm() {
+    const { login } = useAuth();
+    const params = useSearchParams() ?? new URLSearchParams();
+    const [phone, setPhone] = useState('');
+    const deployment = useDeployment().data;
     const [password, setPassword] = useState('');
+    const [show, setShow] = useState(false);
+    const [loading, setLoading] = useState(false);
     const [error, setError] = useState<string | null>(null);
-    const [isLoading, setIsLoading] = useState(false);
-    const { login, getCsrfToken } = useAuth();
-    const [displayMode, setDisplayMode] = useState<'dark' | 'light' | 'contrast' | 'oled' | 'terminal'>('dark');
 
-    React.useEffect(() => {
-        const savedMode = localStorage.getItem('nsp_display_mode') as any;
-        if (savedMode) setDisplayMode(savedMode);
-    }, []);
+    const reason = params.get('expired') ? REASONS.expired : REASONS[params.get('reason') || ''];
 
-    const handleSubmit = async (e: React.FormEvent) => {
+    const submit = async (e: React.FormEvent) => {
         e.preventDefault();
-        setIsLoading(true);
+        setLoading(true);
         setError(null);
-
         try {
-            const response = await fetch(`${API_BASE_URL}/api/v1/auth/dashboard-login`, {
+            const res = await apiFetch('/api/v1/auth/dashboard-login', {
                 method: 'POST',
-                headers: {
-                    'Content-Type': 'application/json',
-                    'X-CSRF-Token': getCsrfToken(),
-                },
-                body: JSON.stringify({ phone_number: phoneNumber, password }),
+                body: JSON.stringify({ phone_number: phone.trim(), password }),
             });
-
-            const data = await response.json();
-
-            if (response.ok && data.token) {
-                await login(data.token);
-            } else if (response.status === 401) {
-                setError('Invalid Phone Number or Password. Please try again.');
-            } else if (response.status === 403) {
-                setError('ACCESS DENIED: Your role is unauthorized for this dashboard.');
-            } else {
-                setError(data.message || 'Authentication failed. Please check your credentials.');
+            const data = await res.json().catch(() => ({}));
+            if (res.ok && (data.token || data.success)) {
+                await login(params.get('next'));
+                return;
             }
-        } catch (err) {
-            setError('Connection error. Please ensure the backend is reachable.');
-            console.error('Login error:', err);
+            if (res.status === 401) setError('The phone number or password is incorrect.');
+            else if (res.status === 403) setError('Your role does not have access to the command dashboard.');
+            else if (res.status === 429) setError('Too many attempts. Wait a minute and try again.');
+            else setError(data.message || 'Sign-in failed. Please try again.');
+        } catch {
+            setError('Cannot reach the platform. Check your network connection or contact the duty administrator.');
         } finally {
-            setIsLoading(false);
+            setLoading(false);
         }
     };
 
     return (
-        <div className="min-h-screen bg-transparent flex items-center justify-center p-4 relative overflow-hidden" data-theme={displayMode}>
-            {/* Background Ambience */}
-            <div className="absolute top-0 left-0 w-full h-full">
-                <div className="absolute top-1/4 left-1/4 w-96 h-96 bg-cyan-500/10 rounded-full blur-[128px] animate-pulse"></div>
-                <div className="absolute bottom-1/4 right-1/4 w-96 h-96 bg-blue-600/10 rounded-full blur-[128px] animate-pulse" style={{ animationDelay: '1s' }}></div>
-            </div>
+        <>
+            <h2 className="text-2xl font-semibold tracking-tight text-fg">Sign in</h2>
+            <p className="mt-1 text-sm text-fg-muted">Use the phone number registered to your official account.</p>
 
-            {/* Grid Pattern */}
-            <div className="absolute inset-0 opacity-20 pointer-events-none"
-                style={{ backgroundImage: 'linear-gradient(#1e293b 1px, transparent 1px), linear-gradient(90deg, #1e293b 1px, transparent 1px)', backgroundSize: '40px 40px' }}
-            ></div>
+            {reason && (
+                <Notice tone="neutral" icon={<Info className="h-4 w-4" />} className="mt-6">
+                    {reason}
+                </Notice>
+            )}
 
-            <motion.div
-                initial={{ opacity: 0, y: 20 }}
-                animate={{ opacity: 1, y: 0 }}
-                transition={{ duration: 0.5 }}
-                className="w-full max-w-md relative z-10"
-            >
-                <div className="bg-slate-900/40 backdrop-blur-xl border border-slate-800 rounded-3xl p-8 shadow-2xl">
-                    {/* Logo/Header */}
-                    <div className="flex flex-col items-center mb-8">
-                        <div className="w-16 h-16 bg-gradient-to-tr from-cyan-500 to-blue-600 rounded-2xl flex items-center justify-center mb-4 shadow-lg shadow-cyan-500/20">
-                            <Shield className="w-8 h-8 text-white" />
-                        </div>
-                        <h1 className="text-2xl font-bold text-white tracking-tight">SITUATIONAL AWARENESS</h1>
-                        <p className="text-slate-400 text-sm mt-1 uppercase tracking-widest font-medium">National Security Hub</p>
-                    </div>
-
-                    <form onSubmit={handleSubmit} className="space-y-6">
-                        <AnimatePresence mode="wait">
-                            {error && (
-                                <motion.div
-                                    initial={{ opacity: 0, height: 0 }}
-                                    animate={{ opacity: 1, height: 'auto' }}
-                                    exit={{ opacity: 0, height: 0 }}
-                                    className="bg-red-500/10 border border-red-500/20 p-3 rounded-xl flex items-center gap-3"
-                                >
-                                    <AlertCircle className="w-5 h-5 text-red-500 shrink-0" />
-                                    <p className="text-red-400 text-sm font-medium">{error}</p>
-                                </motion.div>
-                            )}
-                        </AnimatePresence>
-
-                        <div className="space-y-4">
-                            <div className="relative group">
-                                <div className="absolute inset-y-0 left-4 flex items-center pointer-events-none group-focus-within:text-cyan-400 text-slate-500 transition-colors">
-                                    <Phone className="w-5 h-5" />
-                                </div>
-                                <input
-                                    type="text"
-                                    placeholder="Phone Number"
-                                    value={phoneNumber}
-                                    onChange={(e) => setPhoneNumber(e.target.value)}
-                                    className="w-full bg-slate-950/50 border border-slate-800 focus:border-cyan-500/50 focus:ring-4 focus:ring-cyan-500/5 rounded-2xl py-3.5 pl-12 pr-4 text-white placeholder:text-slate-600 outline-none transition-all"
-                                    required
-                                />
-                            </div>
-
-                            <div className="relative group">
-                                <div className="absolute inset-y-0 left-4 flex items-center pointer-events-none group-focus-within:text-cyan-400 text-slate-500 transition-colors">
-                                    <Lock className="w-5 h-5" />
-                                </div>
-                                <input
-                                    type="password"
-                                    placeholder="Password"
-                                    value={password}
-                                    onChange={(e) => setPassword(e.target.value)}
-                                    className="w-full bg-slate-950/50 border border-slate-800 focus:border-cyan-500/50 focus:ring-4 focus:ring-cyan-500/5 rounded-2xl py-3.5 pl-12 pr-4 text-white placeholder:text-slate-600 outline-none transition-all"
-                                    required
-                                />
-                            </div>
-                        </div>
-
+            <form onSubmit={submit} className="mt-6 space-y-4" noValidate>
+                <FormField label="Phone number" htmlFor="phone">
+                    <Input
+                        id="phone"
+                        type="tel"
+                        inputMode="tel"
+                        autoComplete="username"
+                        placeholder={phonePlaceholder(deployment)}
+                        value={phone}
+                        onChange={(e) => setPhone(e.target.value)}
+                        required
+                        autoFocus
+                        className="h-10 font-mono"
+                    />
+                </FormField>
+                <FormField label="Password" htmlFor="password">
+                    <div className="relative">
+                        <Input
+                            id="password"
+                            type={show ? 'text' : 'password'}
+                            autoComplete="current-password"
+                            value={password}
+                            onChange={(e) => setPassword(e.target.value)}
+                            required
+                            className="h-10 pr-10"
+                        />
                         <button
-                            type="submit"
-                            disabled={isLoading}
-                            className="w-full bg-gradient-to-r from-cyan-500 to-blue-600 hover:from-cyan-400 hover:to-blue-500 text-white font-bold py-3.5 rounded-2xl flex items-center justify-center gap-2 transition-all shadow-lg shadow-cyan-500/20 active:scale-[0.98] disabled:opacity-70 disabled:active:scale-100"
+                            type="button"
+                            onClick={() => setShow((s) => !s)}
+                            className="absolute right-1 top-1 flex h-8 w-8 items-center justify-center rounded text-fg-subtle hover:text-fg"
+                            aria-label={show ? 'Hide password' : 'Show password'}
                         >
-                            {isLoading ? (
-                                <Loader2 className="w-5 h-5 animate-spin" />
-                            ) : (
-                                <>
-                                    <span>ACCESS PLATFORM</span>
-                                    <ChevronRight className="w-5 h-5" />
-                                </>
-                            )}
+                            {show ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
                         </button>
-                    </form>
-
-                    <div className="mt-8 pt-6 border-t border-slate-800 text-center space-y-4">
-                        <p className="text-slate-400 text-sm">
-                            Personnel without credentials?{' '}
-                            <Link href="/request-access" className="text-cyan-400 font-bold hover:text-cyan-300 transition-colors">
-                                Request Access Gate
-                            </Link>
-                        </p>
-                        <p className="text-slate-500 text-xs">
-                            <Link href="/agency/portal" className="hover:text-cyan-400 transition-colors flex items-center justify-center gap-1">
-                                <Shield className="w-3 h-3" /> Agency Portal Access
-                            </Link>
-                        </p>
                     </div>
-                </div>
+                </FormField>
 
-                <div className="mt-6 text-center">
-                    <p className="text-slate-600 text-xs uppercase tracking-widest font-bold">
-                        Authorized Personnel Only • Federal Government of Nigeria
-                    </p>
-                </div>
-            </motion.div>
-        </div>
+                {error && (
+                    <div role="alert" className="flex items-start gap-2 rounded border border-critical/30 bg-critical/8 px-3 py-2.5 text-sm text-critical">
+                        <AlertCircle className="mt-0.5 h-4 w-4 flex-none" />
+                        {error}
+                    </div>
+                )}
+
+                <Button type="submit" variant="primary" size="lg" loading={loading} disabled={!phone || !password} className="w-full justify-center">
+                    Sign in
+                </Button>
+            </form>
+
+            <div className="mt-8 border-t border-line pt-6 text-sm text-fg-muted">
+                New to the platform?{' '}
+                <Link href="/request-access" className="font-medium text-accent hover:underline">
+                    Request access
+                </Link>
+            </div>
+            <p className="mt-6 text-xs leading-relaxed text-fg-subtle">
+                This system is for authorised use only. Sessions close after 30 minutes of inactivity, and all access is recorded and
+                may be audited.
+            </p>
+        </>
+    );
+}
+
+export default function LoginPage() {
+    return (
+        <AuthLayout>
+            <Suspense>
+                <LoginForm />
+            </Suspense>
+        </AuthLayout>
     );
 }

@@ -1,0 +1,2 @@
+DROP TABLE IF EXISTS sensor_events;
+DROP TABLE IF EXISTS sensors;

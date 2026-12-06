@@ -1,0 +1,38 @@
+# Findings published before the December 2026 clean-up. Each is one
+# commit:path:rule:line from gitleaks, so the same text added again elsewhere
+# still fails the scan. What each was and how it was handled: docs/credentials.md.
+
+# test-only placeholder key, never used outside tests
+218afbf36b7ca1bdad22ba7e0b5231fb2a173089:.github/workflows/compose-config.yml:generic-api-key:18
+# test-only placeholder key, never used outside tests
+2dd8cd32084cfa5032a29b66c75b1c1da86de3e1:.github/workflows/compose-config.yml:generic-api-key:50
+# test-only placeholder key, never used outside tests
+e9c3e58c854e50027dffde8b8b44a3b2ba558d54:.github/workflows/compose-config.yml:generic-api-key:54
+# test-only placeholder key, never used outside tests
+be4a7b61b7ce46f0a6bd4ac267f0c3fdde6c6b3d:.github/workflows/go-ci.yml:generic-api-key:34
+# test-only placeholder key, never used outside tests
+eba8fa8e30e1905e94722dd2278c63fd0e6876fc:.github/workflows/go-ci.yml:generic-api-key:46
+# Vault AppRole credential (revoke; docs/credentials.md)
+14dc0fac42304a5101d21c7c873104a37887e170:Jenkinsfile.remote:generic-api-key:62
+# test-only placeholder key, never used outside tests
+0482454e7d9f7d25d725ec8e41507c6a67bd39ab:backend/core-api/README.md:generic-api-key:109
+# Vault AppRole credential (revoke; docs/credentials.md)
+be4a7b61b7ce46f0a6bd4ac267f0c3fdde6c6b3d:docker-compose.yml:generic-api-key:24
+# Vault AppRole credential (revoke; docs/credentials.md)
+be4a7b61b7ce46f0a6bd4ac267f0c3fdde6c6b3d:docker-compose.yml:generic-api-key:25
+# Vault AppRole credential (revoke; docs/credentials.md)
+06669349a601937df5f88b788da682480efc8141:docs/gap_analysis_2026_02_25.md:generic-api-key:268
+# session cookie committed by mistake (docs/credentials.md)
+441b0f0d914f9b315880cd20c8020778202059c6:cookies.txt:jwt:5
+# session cookie committed by mistake (docs/credentials.md)
+51a5bf66ec2e18662e6a532c6fa12f9a5abbd0a5:cookies.txt:jwt:5
+# published development key (rotated; docs/credentials.md)
+be4a7b61b7ce46f0a6bd4ac267f0c3fdde6c6b3d:certs/ca.key:private-key:1
+# published development key (rotated; docs/credentials.md)
+be4a7b61b7ce46f0a6bd4ac267f0c3fdde6c6b3d:cockroach-certs/ca.key:private-key:1
+# published development key (rotated; docs/credentials.md)
+be4a7b61b7ce46f0a6bd4ac267f0c3fdde6c6b3d:cockroach-certs/client.root.key:private-key:1
+# published development key (rotated; docs/credentials.md)
+be4a7b61b7ce46f0a6bd4ac267f0c3fdde6c6b3d:cockroach-certs/node.key:private-key:1
+# published development key (rotated; docs/credentials.md)
+d9e6378cd9123e90ee6078e4fbabfc69c0d58eb4:gateway/certs/server.key:private-key:1

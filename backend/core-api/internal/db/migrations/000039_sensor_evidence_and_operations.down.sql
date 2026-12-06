@@ -1,0 +1,12 @@
+ALTER TABLE sensor_ingest_counts RESET (ttl_expiration_expression, ttl_job_cron);
+ALTER TABLE inbox_messages RESET (ttl_expiration_expression, ttl_job_cron);
+ALTER TABLE sensor_events RESET (ttl_expiration_expression, ttl_job_cron);
+ALTER TABLE users DROP COLUMN IF EXISTS preferred_language;
+DROP TABLE IF EXISTS push_tokens;
+DROP TABLE IF EXISTS sensor_ingest_counts;
+ALTER TABLE sensors DROP COLUMN IF EXISTS battery_notified_at;
+ALTER TABLE sensors DROP COLUMN IF EXISTS offline_notified_at;
+DROP TABLE IF EXISTS sensor_secret_history;
+ALTER TABLE sensors DROP COLUMN IF EXISTS secret_version;
+ALTER TABLE sensor_events DROP COLUMN IF EXISTS secret_version;
+ALTER TABLE sensor_events DROP COLUMN IF EXISTS envelope;

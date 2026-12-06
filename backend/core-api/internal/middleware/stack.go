@@ -12,6 +12,13 @@ import (
 
 // SecurityStack applies a suite of security headers and policies to the router
 func SecurityStack(r *chi.Mux) {
+	// The client's address first, so everything after (cookies, rate limits,
+	// logs) sees the same one; forwarded headers count only from the
+	// deployment's own proxies (NSP_TRUSTED_PROXIES).
+	r.Use(TrustedRealIP)
+	// An SOS goes through the fast lane from the first step (FastLane).
+	r.Use(FastLane)
+
 	// 0. Secure Headers (Must be first to ensure they are set even on early returns)
 	r.Use(func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -44,13 +51,12 @@ func SecurityStack(r *chi.Mux) {
 
 	// 2. Basic Middleware (Must run first for correct IP resolution)
 	r.Use(middleware.RequestID)
-	r.Use(middleware.RealIP)
 	r.Use(middleware.Logger)
 	r.Use(middleware.Recoverer)
 
-	// 3. Rate Limiting (IP-based) - Now sees the Real IP
-	limiter := NewRateLimiter(5, 10) // 5 req/s, burst 10 (Strict for audit compliance)
-	r.Use(limiter.Handler)
+	// 3. Rate limits: per signed-in user, per address otherwise, strictest
+	// for sign-in (NSP_RATE_USER, NSP_RATE_ANON, NSP_RATE_AUTH).
+	r.Use(RateLimiterFromEnv().Handler)
 
 	// 3. CORS Configuration (Dynamic)
 	allowedOrigins := os.Getenv("ALLOWED_ORIGINS")

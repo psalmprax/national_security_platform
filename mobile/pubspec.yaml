@@ -14,19 +14,25 @@ dependencies:
   sqflite: ^2.3.0
   path: ^1.8.3
   path_provider: ^2.1.1
-  location: ^5.0.3
-  geolocator: ^11.0.0
-  intl: ^0.18.1
+  location: ^8.0.1
   uuid: ^4.1.0
   flutter_secure_storage: ^9.0.0
   shared_preferences: ^2.2.2
   local_auth: ^2.1.8
-  local_auth_android: ^1.0.37
-  local_auth_ios: ^1.1.5
   crypto: ^3.0.3
-  google_mobile_ads: ^3.0.0
-  flutter_local_notifications: ^16.3.0
-  workmanager: ^0.5.2
+  google_mobile_ads: ^9.2.0
+  # Material widgets now ship as their own package (Flutter 3.47+).
+  material_ui: ^1.12.0
+  # Push notifications (on only when a Firebase project is given at build
+  # time with --dart-define; see lib/services/push_service.dart).
+  firebase_core: ^4.0.0
+  firebase_messaging: ^16.0.0
+  # ... or without Firebase: UnifiedPush through a push server the deployment
+  # chooses (its own ntfy server, for example), shown with local notifications.
+  # 6.0.x: later versions pull in Linux desktop libraries the Android and test
+  # builds cannot compile.
+  unifiedpush: '>=6.0.0 <6.1.0'
+  flutter_local_notifications: ^22.3.3
 
 dev_dependencies:
   flutter_test:
@@ -35,5 +41,3 @@ dev_dependencies:
 
 flutter:
   uses-material-design: true
-  assets:
-    - assets/images/

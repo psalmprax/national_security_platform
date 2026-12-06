@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"log"
 	"os"
+	"strings"
 
 	vault "github.com/hashicorp/vault/api"
 )
@@ -16,12 +17,18 @@ var (
 // InitVault initializes the Vault client and loads secrets.
 // It prioritizes reloading from Vault but falls back to env vars if Vault is unreachable in Dev.
 func InitVault() error {
+	production := strings.EqualFold(strings.TrimSpace(os.Getenv("ENV")), "production") ||
+		strings.EqualFold(strings.TrimSpace(os.Getenv("NODE_ENV")), "production")
 	vaultAddr := os.Getenv("VAULT_ADDR")
 	if vaultAddr == "" {
+		if production { return fmt.Errorf("VAULT_ADDR is required in production") }
 		log.Println("⚠️  VAULT_ADDR not set. Skipping Vault integration.")
 		return nil
 	}
 
+	if production && !strings.HasPrefix(strings.ToLower(vaultAddr), "https://") {
+		return fmt.Errorf("Vault must use HTTPS in production")
+	}
 	config := vault.DefaultConfig()
 	config.Address = vaultAddr
 
@@ -30,8 +37,9 @@ func InitVault() error {
 		return fmt.Errorf("unable to initialize Vault client: %w", err)
 	}
 
-	// For Development/POC: Use Root Token if provided
+	// Root tokens are permitted only for local development. Production uses AppRole.
 	if token := os.Getenv("VAULT_TOKEN"); token != "" {
+		if production { return fmt.Errorf("VAULT_TOKEN is forbidden in production; use Vault AppRole") }
 		client.SetToken(token)
 	} else {
 		// Production Path: AppRole
@@ -49,6 +57,7 @@ func InitVault() error {
 			}
 			client.SetToken(resp.Auth.ClientToken)
 		} else {
+			if production { return fmt.Errorf("VAULT_ROLE_ID and VAULT_SECRET_ID are required in production") }
 			log.Println("⚠️  No Vault Token or AppRole credentials found. Vault client initialized but unauthenticated.")
 		}
 	}

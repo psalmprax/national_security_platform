@@ -1,35 +1,35 @@
-import './globals.css'
-import './styles/accessibility.css'
-import type { Metadata } from 'next'
-import React from 'react'
-import { AuthProvider } from '@/lib/AuthContext'
-import { ErrorBoundary } from '@/components/ErrorBoundary'
-import { SessionProvider } from '@/components/SessionProvider'
+import '@fontsource-variable/inter';
+import '@fontsource-variable/jetbrains-mono';
+import './globals.css';
+import type { Metadata, Viewport } from 'next';
+import React from 'react';
+import { Providers } from './providers';
+
+const themeBootScript = `try{var t=localStorage.getItem('nsp.theme');document.documentElement.setAttribute('data-theme',t==='light'?'light':'dark')}catch(e){document.documentElement.setAttribute('data-theme','dark')}`;
 
 export const metadata: Metadata = {
-    title: 'National Security Platform - Dashboard',
-    description: 'AI-Augmented Situational Awareness',
-    icons: {
-        icon: '/favicon.ico',
+    title: {
+        default: 'National Security Platform',
+        template: '%s · National Security Platform',
     },
-}
+    description: 'Situational awareness and incident coordination for national security agencies.',
+    icons: { icon: '/favicon.ico' },
+    robots: { index: false, follow: false },
+};
 
-export default function RootLayout({
-    children,
-}: {
-    children: React.ReactNode
-}) {
+export const viewport: Viewport = {
+    themeColor: '#090C11',
+};
+
+export default function RootLayout({ children }: { children: React.ReactNode }) {
     return (
-        <html lang="en">
-            <body className="bg-black text-white">
-                <ErrorBoundary>
-                    <AuthProvider>
-                        <SessionProvider>
-                            {children}
-                        </SessionProvider>
-                    </AuthProvider>
-                </ErrorBoundary>
+        <html lang="en-GB" data-theme="dark" suppressHydrationWarning>
+            <head>
+                <script dangerouslySetInnerHTML={{ __html: themeBootScript }} />
+            </head>
+            <body>
+                <Providers>{children}</Providers>
             </body>
         </html>
-    )
+    );
 }

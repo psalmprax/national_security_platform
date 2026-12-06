@@ -1,12 +1,15 @@
 pipeline {
     agent any
 
+    options {
+        disableConcurrentBuilds()
+        timeout(time: 45, unit: 'MINUTES')
+    }
+
     environment {
         REMOTE_USER = 'ubuntu'
         REMOTE_HOST = '130.61.26.105'
-        // Using credentialsId 'OCI_SSH_KEY' instead of a local host path
         DEPLOY_DIR = '/home/ubuntu/national_security_platform'
-        // Host ports are unique
     }
 
     stages {
@@ -16,95 +19,220 @@ pipeline {
             }
         }
 
-        stage('Deploy to Remote Server') {
+        stage('Validate deployment access') {
             steps {
-                withCredentials([sshUserPrivateKey(credentialsId: 'OCI_SSH_KEY', keyFileVariable: 'SSH_KEY_PATH')]) {
-                    script {
-                        echo "Preparing remote deployment on ${REMOTE_HOST}..."
-                        // Create deploy directory on remote
-                        sh "ssh -i ${SSH_KEY_PATH} -o StrictHostKeyChecking=no ${REMOTE_USER}@${REMOTE_HOST} 'mkdir -p ${DEPLOY_DIR}'"
-                        
-                        // Sync files to remote via rsync
-                        sh "rsync -avz -e 'ssh -i ${SSH_KEY_PATH} -o StrictHostKeyChecking=no' --exclude '.git' --exclude 'venv' --exclude '__pycache__' . ${REMOTE_USER}@${REMOTE_HOST}:${DEPLOY_DIR}"
-                        
-                        // Generate certificates on the remote host if they don't exist
-                        echo "Ensuring certificates are present on remote..."
-                        sh "ssh -i ${SSH_KEY_PATH} -o StrictHostKeyChecking=no ${REMOTE_USER}@${REMOTE_HOST} 'cd ${DEPLOY_DIR} && chmod +x scripts/generate_certs.sh && ./scripts/generate_certs.sh'"
-                    }
+                // Provision OCI_KNOWN_HOSTS as a Jenkins Secret file containing
+                // the independently verified SSH host key for the deployment host.
+                withCredentials([
+                    sshUserPrivateKey(credentialsId: 'OCI_SSH_KEY', keyFileVariable: 'SSH_KEY_PATH'),
+                    file(credentialsId: 'OCI_KNOWN_HOSTS', variable: 'SSH_KNOWN_HOSTS')
+                ]) {
+                    sh '''
+                        set -eu
+                        test -s "$SSH_KEY_PATH"
+                        test -s "$SSH_KNOWN_HOSTS"
+                        ssh-keygen -lf "$SSH_KNOWN_HOSTS" >/dev/null
+                        ssh -i "$SSH_KEY_PATH" -o BatchMode=yes \
+                            -o StrictHostKeyChecking=yes \
+                            -o UserKnownHostsFile="$SSH_KNOWN_HOSTS" \
+                            "$REMOTE_USER@$REMOTE_HOST" 'true'
+                    '''
                 }
             }
         }
 
-        stage('Rebuild and Start Services') {
+        stage('Production preflight') {
             steps {
-                withCredentials([sshUserPrivateKey(credentialsId: 'OCI_SSH_KEY', keyFileVariable: 'SSH_KEY_PATH')]) {
-                    script {
-                        echo "Restarting Docker Compose services..."
-                        sh """
-                            ssh -i ${SSH_KEY_PATH} -o StrictHostKeyChecking=no ${REMOTE_USER}@${REMOTE_HOST} '
-                                cd ${DEPLOY_DIR}
-                                # Ensure .env exists with proper values - copy from example if needed
-                                if [ ! -f .env ]; then 
-                                    cp .env.example .env
-                                fi
-                                # Generate secrets if missing in .env
-                                source .env 2>/dev/null || true
-                                if [ -z "\${JWT_SECRET}" ]; then
-                                    echo "JWT_SECRET=\$(openssl rand -base64 32)" >> .env
-                                fi
-                                if [ -z "\${MASTER_ENCRYPTION_KEY}" ]; then
-                                    echo "MASTER_ENCRYPTION_KEY=\$(openssl rand -hex 16 | base64)" >> .env
-                                fi
-                                if [ -z "\${VAULT_ROLE_ID}" ]; then
-                                    echo "VAULT_ROLE_ID=16296aec-baed-fee5-e859-21daf3afc67e" >> .env
-                                fi
-                                if [ -z "\${VAULT_SECRET_ID}" ]; then
-                                    echo "VAULT_SECRET_ID=1a497874-91b0-79d2-89bc-add1621ebc74" >> .env
-                                fi
-                                if [ -z "\${VAULT_DEV_ROOT_TOKEN}" ]; then
-                                    echo "VAULT_DEV_ROOT_TOKEN=root" >> .env
-                                fi
-                                if [ -z "\${MINIO_ROOT_PASSWORD}" ]; then
-                                    echo "MINIO_ROOT_PASSWORD=change_this_password_123" >> .env
-                                fi
-                                if [ -z "\${NATS_TOKEN}" ]; then
-                                    echo "NATS_TOKEN=nats_token_change_immediately" >> .env
-                                fi
-                                docker-compose down --remove-orphans
-                                docker-compose build
-                                docker-compose up -d
-                            '
-                        """
-                    }
+                withCredentials([
+                    sshUserPrivateKey(credentialsId: 'OCI_SSH_KEY', keyFileVariable: 'SSH_KEY_PATH'),
+                    file(credentialsId: 'OCI_KNOWN_HOSTS', variable: 'SSH_KNOWN_HOSTS')
+                ]) {
+                    sh '''
+                        set -eu
+                        ssh -i "$SSH_KEY_PATH" -o BatchMode=yes \
+                            -o StrictHostKeyChecking=yes \
+                            -o UserKnownHostsFile="$SSH_KNOWN_HOSTS" \
+                            "$REMOTE_USER@$REMOTE_HOST" "DEPLOY_DIR='$DEPLOY_DIR' bash -s" <<'REMOTE_PREFLIGHT'
+                        set -eu
+                        cd "$DEPLOY_DIR"
+                        test -s .env
+                        grep -Eq '^ENV=production$' .env
+                        grep -Eq '^NSP_ALLOW_DEFAULT_PASSWORD=false$' .env
+
+                        required_env=(
+                          VAULT_ADDR VAULT_ROLE_ID VAULT_SECRET_ID
+                          ALLOWED_ORIGINS MQTT_PUBLIC_HOST
+                          CORE_DATABASE_URL INTELLIGENCE_DATABASE_URL SENTINEL_DATABASE_URL BACKUP_DATABASE_URL
+                          CORE_DB_CERTS_DIR INTELLIGENCE_DB_CERTS_DIR SENTINEL_DB_CERTS_DIR BACKUP_DB_CERTS_DIR COCKROACH_CERTS_DIR
+                          GRPC_CERTS_DIR PUBLIC_TLS_CERT_DIR NATS_MQTT_TLS_CERT_DIR
+                          NATS_URL NATS_AUTH_URL NATS_SYS_URL NATS_TOKEN NATS_AUTH_PASSWORD NATS_SYS_PASSWORD NATS_CALLOUT_ISSUER
+                          MINIO_ROOT_USER MINIO_ROOT_PASSWORD MINIO_APP_USER MINIO_APP_PASSWORD MINIO_BACKUP_USER MINIO_BACKUP_PASSWORD MINIO_INTERNAL_DNS MINIO_TLS_CERT_DIR MINIO_URL
+                          BACKUP_DIR BACKUP_ENCRYPTION_PASSPHRASE_FILE
+                          COCKROACH_IMAGE REDIS_IMAGE MINIO_SERVER_IMAGE MINIO_MC_IMAGE
+                          NATS_IMAGE GATEWAY_IMAGE PROMETHEUS_IMAGE GRAFANA_IMAGE JAEGER_IMAGE
+                        )
+                        for key in "${required_env[@]}"; do
+                          grep -Eq "^\${key}=.+" .env || {
+                            echo "Missing required production setting: \${key}" >&2
+                            exit 1
+                          }
+                        done
+                        env_value() {
+                          sed -n "s/^$1=//p" .env | tail -n 1
+                        }
+                        # Pin every production infrastructure image to a content
+                        # digest. Tags such as latest/alpine are mutable.
+                        for image_key in COCKROACH_IMAGE REDIS_IMAGE MINIO_SERVER_IMAGE MINIO_MC_IMAGE NATS_IMAGE GATEWAY_IMAGE PROMETHEUS_IMAGE GRAFANA_IMAGE JAEGER_IMAGE; do
+                          image_ref=$(env_value "$image_key")
+                          case "$image_ref" in
+                            *@sha256:*) digest="${image_ref##*@sha256:}" ;;
+                            *) echo "$image_key must use an immutable @sha256 digest" >&2; exit 1 ;;
+                          esac
+                          if [[ ! "$digest" =~ ^[a-f0-9]{64}$ ]]; then
+                            echo "$image_key contains an invalid sha256 digest" >&2
+                            exit 1
+                          fi
+                        done
+                        GRPC_CERTS_DIR=$(env_value GRPC_CERTS_DIR)
+                        COCKROACH_CERTS_DIR=$(env_value COCKROACH_CERTS_DIR)
+                        PUBLIC_TLS_CERT_DIR=$(env_value PUBLIC_TLS_CERT_DIR)
+                        MINIO_TLS_CERT_DIR=$(env_value MINIO_TLS_CERT_DIR)
+                        MINIO_INTERNAL_DNS=$(env_value MINIO_INTERNAL_DNS)
+                        MQTT_PUBLIC_HOST=$(env_value MQTT_PUBLIC_HOST)
+                        NATS_MQTT_TLS_CERT_DIR=$(env_value NATS_MQTT_TLS_CERT_DIR)
+                        CORE_DB_CERTS_DIR=$(env_value CORE_DB_CERTS_DIR)
+                        INTELLIGENCE_DB_CERTS_DIR=$(env_value INTELLIGENCE_DB_CERTS_DIR)
+                        SENTINEL_DB_CERTS_DIR=$(env_value SENTINEL_DB_CERTS_DIR)
+                        BACKUP_DB_CERTS_DIR=$(env_value BACKUP_DB_CERTS_DIR)
+                        BACKUP_ENCRYPTION_PASSPHRASE_FILE=$(env_value BACKUP_ENCRYPTION_PASSPHRASE_FILE)
+                        BACKUP_DIR=$(env_value BACKUP_DIR)
+
+                        NATS_URL=$(env_value NATS_URL)
+                        NATS_TOKEN=$(env_value NATS_TOKEN)
+                        NATS_AUTH_URL=$(env_value NATS_AUTH_URL)
+                        NATS_AUTH_PASSWORD=$(env_value NATS_AUTH_PASSWORD)
+                        NATS_SYS_URL=$(env_value NATS_SYS_URL)
+                        NATS_SYS_PASSWORD=$(env_value NATS_SYS_PASSWORD)
+                        case "$NATS_URL" in *"core:$NATS_TOKEN@"*) ;; *) echo "NATS_URL must use the configured NATS_TOKEN" >&2; exit 1 ;; esac
+                        case "$NATS_AUTH_URL" in *"auth:$NATS_AUTH_PASSWORD@"*) ;; *) echo "NATS_AUTH_URL must use the configured NATS_AUTH_PASSWORD" >&2; exit 1 ;; esac
+                        case "$NATS_SYS_URL" in *"sys:$NATS_SYS_PASSWORD@"*) ;; *) echo "NATS_SYS_URL must use the configured NATS_SYS_PASSWORD" >&2; exit 1 ;; esac
+
+                        grep -Eq '^VAULT_ADDR=https://' .env
+                        if grep -Eq '^(VAULT_DEV_ROOT_TOKEN=root|MINIO_ROOT_PASSWORD=minioadmin|NATS_TOKEN=nats_token_change_immediately|NATS_AUTH_PASSWORD=nats_auth_change_immediately|NATS_SYS_PASSWORD=nats_sys_change_immediately)' .env; then
+                          echo "Development placeholder credential found in production environment" >&2
+                          exit 1
+                        fi
+
+                        for url_key in CORE_DATABASE_URL INTELLIGENCE_DATABASE_URL SENTINEL_DATABASE_URL BACKUP_DATABASE_URL; do
+                          url=$(env_value "$url_key")
+                          case "$url" in
+                            *"sslmode=verify-full"*"sslrootcert=/etc/db-certs/ca.crt"*"sslcert=/etc/db-certs/client.crt"*"sslkey=/etc/db-certs/client.key"*) ;;
+                            *) echo "$url_key must use verify-full TLS and its mounted service certificate" >&2; exit 1 ;;
+                          esac
+                          case "$url" in
+                            *"postgresql://root@"*) echo "$url_key must not use the CockroachDB root identity" >&2; exit 1 ;;
+                          esac
+                        done
+
+                        cert_files=(
+                          "$GRPC_CERTS_DIR/ca.crt"
+                          "$GRPC_CERTS_DIR/core-api.crt"
+                          "$GRPC_CERTS_DIR/core-api.key"
+                          "$GRPC_CERTS_DIR/intelligence-service.crt"
+                          "$GRPC_CERTS_DIR/intelligence-service.key"
+                          "$COCKROACH_CERTS_DIR/ca.crt"
+                          "$COCKROACH_CERTS_DIR/node.crt"
+                          "$COCKROACH_CERTS_DIR/node.key"
+                          "$PUBLIC_TLS_CERT_DIR/server.crt"
+                          "$PUBLIC_TLS_CERT_DIR/server.key"
+                          "$MINIO_TLS_CERT_DIR/public.crt"
+                          "$MINIO_TLS_CERT_DIR/private.key"
+                          "$NATS_MQTT_TLS_CERT_DIR/tls.crt"
+                          "$NATS_MQTT_TLS_CERT_DIR/tls.key"
+                        )
+                        for file in "${cert_files[@]}"; do
+                          test -r "$file" || { echo "Required production certificate is missing: $file" >&2; exit 1; }
+                        done
+                        openssl x509 -in "$MINIO_TLS_CERT_DIR/public.crt" -noout -checkhost "$MINIO_INTERNAL_DNS"
+                        openssl x509 -in "$MINIO_TLS_CERT_DIR/public.crt" -noout -checkend 604800
+                        openssl x509 -in "$NATS_MQTT_TLS_CERT_DIR/tls.crt" -noout -checkhost "$MQTT_PUBLIC_HOST"
+                        openssl x509 -in "$NATS_MQTT_TLS_CERT_DIR/tls.crt" -noout -checkend 604800
+                        for dir in "$CORE_DB_CERTS_DIR" "$INTELLIGENCE_DB_CERTS_DIR" "$SENTINEL_DB_CERTS_DIR" "$BACKUP_DB_CERTS_DIR"; do
+                          for file in ca.crt client.crt client.key; do
+                            test -r "$dir/$file" || { echo "Required database client certificate is missing: $dir/$file" >&2; exit 1; }
+                          done
+                        done
+                        test -s "$BACKUP_ENCRYPTION_PASSPHRASE_FILE"
+                        test -d "$BACKUP_DIR"
+                        docker compose -f docker-compose.yml -f docker-compose.production.yml config --quiet
+REMOTE_PREFLIGHT
+                    '''
                 }
             }
         }
 
-        stage('Seed Test Data') {
+        stage('Deploy') {
             steps {
-                withCredentials([sshUserPrivateKey(credentialsId: 'OCI_SSH_KEY', keyFileVariable: 'SSH_KEY_PATH')]) {
-                    script {
-                        echo "Seeding CockroachDB with platform data..."
-                        sh """
-                            ssh -i ${SSH_KEY_PATH} -o StrictHostKeyChecking=no ${REMOTE_USER}@${REMOTE_HOST} '
-                                cd ${DEPLOY_DIR}
-                                chmod +x seed_database.sh
-                                ./seed_database.sh
-                            '
-                        """
-                    }
+                withCredentials([
+                    sshUserPrivateKey(credentialsId: 'OCI_SSH_KEY', keyFileVariable: 'SSH_KEY_PATH'),
+                    file(credentialsId: 'OCI_KNOWN_HOSTS', variable: 'SSH_KNOWN_HOSTS')
+                ]) {
+                    sh '''
+                        set -eu
+                        export RSYNC_RSH="ssh -i $SSH_KEY_PATH -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile=$SSH_KNOWN_HOSTS"
+                        rsync -avz -e "$RSYNC_RSH" \
+                            --exclude '.git' \
+                            --exclude '.env' \
+                            --exclude 'certs/' \
+                            --exclude 'cockroach-certs/' \
+                            --exclude 'gateway/certs/' \
+                            --exclude 'grpc-certs/' \
+                            --exclude 'backups/' \
+                            --exclude 'uploads/' \
+                            --exclude 'venv/' \
+                            --exclude '__pycache__/' \
+                            ./ "$REMOTE_USER@$REMOTE_HOST:$DEPLOY_DIR/"
+
+                        ssh -i "$SSH_KEY_PATH" -o BatchMode=yes \
+                            -o StrictHostKeyChecking=yes \
+                            -o UserKnownHostsFile="$SSH_KNOWN_HOSTS" \
+                            "$REMOTE_USER@$REMOTE_HOST" "DEPLOY_DIR='$DEPLOY_DIR' bash -s" <<'REMOTE_DEPLOY'
+                        set -eu
+                        cd "$DEPLOY_DIR"
+                        docker compose -f docker-compose.yml -f docker-compose.production.yml config --quiet
+                        docker compose -f docker-compose.yml -f docker-compose.production.yml up -d --build
+REMOTE_DEPLOY
+                    '''
                 }
             }
         }
 
-        stage('Final Health Check') {
+        stage('Verify health') {
             steps {
-                withCredentials([sshUserPrivateKey(credentialsId: 'OCI_SSH_KEY', keyFileVariable: 'SSH_KEY_PATH')]) {
-                    script {
-                        echo "Verifying service health..."
-                        // Check if Gateway is responding on port 8443
-                        sh "ssh -i ${SSH_KEY_PATH} -o StrictHostKeyChecking=no ${REMOTE_USER}@${REMOTE_HOST} 'curl -sk https://localhost:8443/health/core || (echo \"Health check failed\" && exit 1)'"
-                    }
+                withCredentials([
+                    sshUserPrivateKey(credentialsId: 'OCI_SSH_KEY', keyFileVariable: 'SSH_KEY_PATH'),
+                    file(credentialsId: 'OCI_KNOWN_HOSTS', variable: 'SSH_KNOWN_HOSTS')
+                ]) {
+                    sh '''
+                        set -eu
+                        ssh -i "$SSH_KEY_PATH" -o BatchMode=yes \
+                            -o StrictHostKeyChecking=yes \
+                            -o UserKnownHostsFile="$SSH_KNOWN_HOSTS" \
+                            "$REMOTE_USER@$REMOTE_HOST" 'bash -s' <<'REMOTE_HEALTH'
+                        set -eu
+                        for attempt in $(seq 1 24); do
+                            if response=$(curl --fail --silent --show-error https://localhost:8443/health/core 2>/dev/null); then
+                                if printf "%s" "$response" | jq -e '.status == "OPERATIONAL"' >/dev/null; then
+                                    echo "Production health check passed"
+                                    exit 0
+                                fi
+                            fi
+                            sleep 5
+                        done
+                        echo "Production readiness did not reach OPERATIONAL" >&2
+                        exit 1
+REMOTE_HEALTH
+                    '''
                 }
             }
         }
@@ -112,13 +240,13 @@ pipeline {
 
     post {
         always {
-            echo "CI/CD Pipeline finished execution."
+            echo 'Deployment pipeline finished.'
         }
         success {
-            echo "✅ Deployment Successful: National Security Platform is live."
+            echo 'Production deployment and readiness check succeeded.'
         }
         failure {
-            echo "❌ Deployment Failed: Please check the logs."
+            echo 'Deployment failed. Review the pipeline logs and the platform health endpoint.'
         }
     }
 }

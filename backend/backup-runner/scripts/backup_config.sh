@@ -1,36 +1,41 @@
-#!/bin/bash
-# backend/backup-runner/scripts/backup_config.sh
-
+#!/usr/bin/env bash
+# Schema-only snapshot; application settings and private keys are never copied.
 set -euo pipefail
+umask 077
 
-# Configuration
-BACKUP_DIR="/app/backups/config"
-DATE=$(date +%Y%m%d_%H%M%S)
-BACKUP_NAME="config_backup_${DATE}"
-RETENTION_DAYS=7
+: "${DATABASE_URL:?DATABASE_URL is required}"
+BACKUP_DIR="${BACKUP_DIR:-/app/backups/config}"
+RETENTION_DAYS="${BACKUP_RETENTION_DAYS:-7}"
+STAMP="$(date -u +%Y%m%dT%H%M%SZ)"
+BACKUP_NAME="schema_${STAMP}"
+TMP_DIR="$(mktemp -d)"
+trap 'rm -rf "$TMP_DIR"' EXIT
 
-# Create backup directory
-mkdir -p "${BACKUP_DIR}/${BACKUP_NAME}"
+mkdir -p "$BACKUP_DIR" "$TMP_DIR/$BACKUP_NAME"
+cockroach sql "$DATABASE_URL" --execute="SHOW CREATE ALL TABLES;" > "$TMP_DIR/$BACKUP_NAME/schema.sql"
+test -s "$TMP_DIR/$BACKUP_NAME/schema.sql"
+tar -czf "$TMP_DIR/${BACKUP_NAME}.tar.gz" -C "$TMP_DIR" "$BACKUP_NAME"
 
-# Backup Docker Compose and Env (Assuming they are available in the container or we just want to track schema)
-# Since we are in a container, we might not have direct access to the host's .env unless mounted.
-# We will focus on the database schema export which was previously done via docker exec.
+ENCRYPTION_FILE="${BACKUP_ENCRYPTION_PASSPHRASE_FILE:-}"
+if [[ "${ENV:-development}" == "production" ]]; then
+  if [[ -z "$ENCRYPTION_FILE" || ! -s "$ENCRYPTION_FILE" ]]; then
+    echo "Production backup encryption key file is required." >&2
+    exit 1
+  fi
+fi
 
-# Backup database schema as a lightweight alternative to full dumps
-echo "Exporting database schema..."
-# DATABASE_URL should be provided as an env var
-cockroach sql \
-  "${DATABASE_URL}" \
-  --execute="SHOW CREATE ALL TABLES;" > "${BACKUP_DIR}/${BACKUP_NAME}/schema.sql"
+if [[ -n "$ENCRYPTION_FILE" ]]; then
+  OUTPUT="$BACKUP_DIR/${BACKUP_NAME}.tar.gz.gpg"
+  gpg --batch --yes --pinentry-mode loopback --passphrase-file "$ENCRYPTION_FILE" \
+    --symmetric --cipher-algo AES256 --output "$OUTPUT" "$TMP_DIR/${BACKUP_NAME}.tar.gz"
+else
+  OUTPUT="$BACKUP_DIR/${BACKUP_NAME}.tar.gz"
+  cp "$TMP_DIR/${BACKUP_NAME}.tar.gz" "$OUTPUT"
+fi
 
-# Compress
-echo "Compressing Config backup..."
-tar -czf "${BACKUP_DIR}/${BACKUP_NAME}.tar.gz" -C "${BACKUP_DIR}" "${BACKUP_NAME}"
+sha256sum "$OUTPUT" > "$OUTPUT.sha256"
+find "$BACKUP_DIR" -type f \
+  \( -name '*.tar.gz' -o -name '*.tar.gz.gpg' -o -name '*.sha256' \) \
+  -mtime +"$RETENTION_DAYS" -delete
 
-# Clean up
-rm -rf "${BACKUP_DIR}/${BACKUP_NAME}"
-
-# Retention
-find "${BACKUP_DIR}" -name "*.tar.gz" -mtime +${RETENTION_DAYS} -delete
-
-echo "✅ Configuration backup completed: ${BACKUP_NAME}.tar.gz"
+echo "Schema backup created: $(basename "$OUTPUT")"

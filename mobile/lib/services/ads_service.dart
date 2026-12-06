@@ -1,8 +1,20 @@
 import 'dart:io';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:google_mobile_ads/google_mobile_ads.dart';
-import 'package:shared_preferences/shared_preferences.dart';
+import 'package:provider/provider.dart';
+import 'auth_service.dart';
 import 'subscription_service.dart';
+
+/// Whether this build may show ads at all. Off unless a public build is made
+/// with --dart-define=ENABLE_ADS=true: government and agency builds never
+/// load the ad library, so it sends nothing to Google.
+const bool buildAllowsAds = bool.fromEnvironment('ENABLE_ADS');
+
+/// Ads are only ever shown to members of the public, in a build that allows
+/// them. Officials (commanders, analysts, rulers, responders) never see ads,
+/// and nobody does before signing in.
+bool adsAllowed({required bool build, String? role}) =>
+    build && role == 'CITIZEN';
 
 /// Ad service for managing advertisements in the free tier
 class AdService {
@@ -11,9 +23,12 @@ class AdService {
   AdService._internal();
 
   // Ad units - replace with actual ad unit IDs in production
-  static const String _bannerAdUnitId = 'ca-app-pub-3940256099942544/6300978111'; // Test ID
-  static const String _interstitialAdUnitId = 'ca-app-pub-3940256099942544/1033173712'; // Test ID
-  static const String _rewardedAdUnitId = 'ca-app-pub-3940256099942544/5224354917'; // Test ID
+  static const String _bannerAdUnitId =
+      'ca-app-pub-3940256099942544/6300978111'; // Test ID
+  static const String _interstitialAdUnitId =
+      'ca-app-pub-3940256099942544/1033173712'; // Test ID
+  static const String _rewardedAdUnitId =
+      'ca-app-pub-3940256099942544/5224354917'; // Test ID
 
   // Banner ad
   BannerAd? _bannerAd;
@@ -39,6 +54,10 @@ class AdService {
 
   /// Initialize ad service
   Future<void> initialize() async {
+    if (!buildAllowsAds) {
+      _adsEnabled = false; // the ad library is never started
+      return;
+    }
     // Check subscription tier
     final subscriptionService = SubscriptionService();
     await subscriptionService.initialize();
@@ -60,7 +79,6 @@ class AdService {
     RequestConfiguration requestConfiguration = RequestConfiguration(
       testDeviceIds: ['EMULATOR', 'DEVICE_ID'],
       maxAdContentRating: MaxAdContentRating.ma,
-      tagForChildDirectedTreatment: TagForChildDirectedTreatment.unspecified,
     );
     await MobileAds.instance.updateRequestConfiguration(requestConfiguration);
 
@@ -236,22 +254,26 @@ class AdService {
 class AdBannerWidget extends StatelessWidget {
   final AdService _adService = AdService();
 
+  AdBannerWidget({super.key});
+
   @override
   Widget build(BuildContext context) {
-    if (!_adService.isAdsEnabled) {
-      return SizedBox.shrink(); // No ad for premium users
+    final role = context.watch<AuthService>().role;
+    if (!adsAllowed(build: buildAllowsAds, role: role) ||
+        !_adService.isAdsEnabled) {
+      return const SizedBox.shrink(); // No ads for officials or premium users
     }
 
     final bannerAd = _adService.getBannerAd();
     if (bannerAd == null) {
-      return SizedBox.shrink();
+      return const SizedBox.shrink();
     }
 
     return Container(
       alignment: Alignment.center,
-      child: AdWidget(ad: bannerAd),
       width: bannerAd.size.width.toDouble(),
       height: bannerAd.size.height.toDouble(),
+      child: AdWidget(ad: bannerAd),
     );
   }
 }

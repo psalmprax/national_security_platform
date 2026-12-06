@@ -89,13 +89,13 @@ class SubscriptionService {
 
   // Current tier
   SubscriptionTier get currentTier => _currentTier;
-  
+
   // Subscription status
   SubscriptionStatus? get subscriptionStatus => _subscriptionStatus;
-  
+
   // Check if premium
-  bool get isPremium => 
-      _currentTier == SubscriptionTier.guardian || 
+  bool get isPremium =>
+      _currentTier == SubscriptionTier.guardian ||
       _currentTier == SubscriptionTier.enterprise;
 
   /// Initialize subscription service
@@ -107,7 +107,7 @@ class SubscriptionService {
 
     // Try to restore subscription from local storage
     await _restoreSubscription();
-    
+
     // Try to validate with backend
     await _validateSubscription();
 
@@ -117,7 +117,7 @@ class SubscriptionService {
   /// Restore subscription from local storage
   Future<void> _restoreSubscription() async {
     final prefs = await SharedPreferences.getInstance();
-    
+
     String? tierString = prefs.getString('subscription_tier');
     if (tierString != null) {
       _currentTier = SubscriptionTier.values.firstWhere(
@@ -128,12 +128,13 @@ class SubscriptionService {
 
     String? expiration = prefs.getString('subscription_expiration');
     String? transactionId = prefs.getString('subscription_transaction_id');
-    
+
     if (tierString != null && expiration != null) {
       _subscriptionStatus = SubscriptionStatus(
         tier: _currentTier,
         expirationDate: DateTime.tryParse(expiration),
-        isActive: DateTime.tryParse(expiration)?.isAfter(DateTime.now()) ?? false,
+        isActive:
+            DateTime.tryParse(expiration)?.isAfter(DateTime.now()) ?? false,
         transactionId: transactionId,
       );
     }
@@ -145,7 +146,7 @@ class SubscriptionService {
       // Get stored user ID
       final prefs = await SharedPreferences.getInstance();
       String? userId = prefs.getString('user_id');
-      
+
       if (userId == null) return;
 
       final response = await http.get(
@@ -154,7 +155,7 @@ class SubscriptionService {
 
       if (response.statusCode == 200) {
         var data = jsonDecode(response.body);
-        
+
         // Update tier based on server response
         String tierName = data['tier'] ?? 'community';
         _currentTier = SubscriptionTier.values.firstWhere(
@@ -164,8 +165,8 @@ class SubscriptionService {
 
         _subscriptionStatus = SubscriptionStatus(
           tier: _currentTier,
-          expirationDate: data['expiration'] != null 
-              ? DateTime.tryParse(data['expiration']) 
+          expirationDate: data['expiration'] != null
+              ? DateTime.tryParse(data['expiration'])
               : null,
           isActive: data['is_active'] ?? false,
           transactionId: data['transaction_id'],
@@ -183,16 +184,16 @@ class SubscriptionService {
   /// Save subscription to local storage
   Future<void> _saveSubscription() async {
     final prefs = await SharedPreferences.getInstance();
-    
+
     await prefs.setString('subscription_tier', _currentTier.name);
-    
+
     if (_subscriptionStatus?.expirationDate != null) {
       await prefs.setString(
-        'subscription_expiration', 
+        'subscription_expiration',
         _subscriptionStatus!.expirationDate!.toIso8601String(),
       );
     }
-    
+
     if (_subscriptionStatus?.transactionId != null) {
       await prefs.setString(
         'subscription_transaction_id',
@@ -210,11 +211,11 @@ class SubscriptionService {
     try {
       // In production, this would initiate IAP flow
       // For now, we'll simulate the upgrade
-      
+
       // Get user ID
       final prefs = await SharedPreferences.getInstance();
       String? userId = prefs.getString('user_id');
-      
+
       if (userId == null) return false;
 
       // Call backend to initiate upgrade
@@ -235,16 +236,16 @@ class SubscriptionService {
           expirationDate: DateTime.now().add(const Duration(days: 30)),
           isActive: true,
         );
-        
+
         await _saveSubscription();
         _tierController.add(_currentTier);
-        
+
         return true;
       }
     } catch (e) {
       debugPrint('Upgrade error: $e');
     }
-    
+
     return false;
   }
 
@@ -255,7 +256,7 @@ class SubscriptionService {
       tier: SubscriptionTier.community,
       isActive: true, // Community is always active
     );
-    
+
     await _saveSubscription();
     _tierController.add(_currentTier);
   }
@@ -309,7 +310,8 @@ class SubscriptionService {
   }
 
   /// Process purchase result (called from IAP callback)
-  Future<void> processPurchaseResult(bool success, String? transactionId) async {
+  Future<void> processPurchaseResult(
+      bool success, String? transactionId) async {
     if (success) {
       await _validateSubscription();
     }
@@ -320,7 +322,7 @@ class SubscriptionService {
     try {
       final prefs = await SharedPreferences.getInstance();
       String? userId = prefs.getString('user_id');
-      
+
       if (userId == null) return false;
 
       final response = await http.post(
