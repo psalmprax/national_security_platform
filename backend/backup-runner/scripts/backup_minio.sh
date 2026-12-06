@@ -13,7 +13,7 @@ BACKUP_NAME="minio_backup_${STAMP}"
 TMP_DIR="$(mktemp -d)"
 trap 'rm -rf "$TMP_DIR"' EXIT
 MINIO_ALIAS="minio_backup"
-BUCKETS=(${MINIO_BACKUP_BUCKETS:-alerts-media user-uploads documents evidence})
+BUCKETS=(${MINIO_BACKUP_BUCKETS:-national-security-evidence alerts-media user-uploads documents evidence})
 
 mkdir -p "$BACKUP_DIR" "$TMP_DIR/$BACKUP_NAME"
 mc alias set "$MINIO_ALIAS" "$MINIO_URL" "$MINIO_ROOT_USER" "$MINIO_ROOT_PASSWORD" >/dev/null
