@@ -52,8 +52,10 @@ func CSRFMiddleware(next http.Handler) http.Handler {
 		// call pre-authentication endpoints such as login; authenticated browser
 		// sessions always carry the CSRF cookie and must prove possession.
 		csrfName := csrfCookieName(r)
-		_, hasAuthCookie := r.Cookie("auth_token")
-		_, hasCSRFCookie := r.Cookie(csrfName)
+		_, authCookieErr := r.Cookie("auth_token")
+		_, csrfCookieErr := r.Cookie(csrfName)
+		hasAuthCookie := authCookieErr == nil
+		hasCSRFCookie := csrfCookieErr == nil
 		browserRequest := r.Header.Get("Origin") != "" ||
 			r.Header.Get("Referer") != "" ||
 			r.Header.Get("Sec-Fetch-Site") != "" ||
