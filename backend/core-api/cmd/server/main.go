@@ -130,11 +130,19 @@ func main() {
 				log.Fatalf("Unsafe development placeholder detected in %s", key)
 			}
 		}
-		if strings.Contains(strings.ToLower(os.Getenv("ALLOWED_ORIGINS")), "localhost") || strings.Contains(strings.ToLower(os.Getenv("ALLOWED_ORIGINS")), "127.0.0.1") {
-			log.Fatalf("Production ALLOWED_ORIGINS must not contain localhost or loopback origins")
+		origins := strings.Split(os.Getenv("ALLOWED_ORIGINS"), ",")
+		for _, origin := range origins {
+			origin = strings.TrimSpace(origin)
+			if !strings.HasPrefix(strings.ToLower(origin), "https://") {
+				log.Fatalf("Production ALLOWED_ORIGINS must contain only approved HTTPS origins")
+			}
 		}
 		if !strings.EqualFold(strings.TrimSpace(os.Getenv("MQTT_PUBLIC_TLS")), "true") {
 			log.Fatalf("MQTT_PUBLIC_TLS=true is required in production")
+		}
+		mqttHost := strings.TrimSpace(os.Getenv("MQTT_PUBLIC_HOST"))
+		if mqttHost == "" || strings.EqualFold(mqttHost, "10.0.2.2") || strings.EqualFold(mqttHost, "localhost") || strings.HasPrefix(mqttHost, "127.") {
+			log.Fatalf("A public DNS name or routable MQTT_PUBLIC_HOST is required in production")
 		}
 	}
 	if err := security.ValidateMasterKey(); err != nil {
