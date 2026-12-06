@@ -57,7 +57,7 @@ func stripComments(s string) string {
 func TestLegacyFixtureQuarantineIsScoped(t *testing.T) {
   b, err := migrationFiles.ReadFile("migrations/000049_quarantine_legacy_demo_fixtures.up.sql")
   if err != nil { t.Fatalf("read fixture quarantine migration: %v", err) }
-  sql := strings.ToLower(string(b))
+  sql := strings.ToLower(stripComments(string(b)))
   required := []string{
     "where phone_number in",
     "set status = 'rejected', password_hash = null",
@@ -84,7 +84,7 @@ func TestAllNewMigrationsAvoidUnboundedDestructiveStatements(t *testing.T) {
     if !strings.HasPrefix(name, "000049_") || !strings.HasSuffix(name, ".sql") { continue }
     b, err := migrationFiles.ReadFile("migrations/" + name)
     if err != nil { t.Fatal(err) }
-    sql := strings.ToLower(string(b))
+    sql := strings.ToLower(stripComments(string(b)))
     for _, fragment := range []string{"delete from assets;", "delete from users;", "truncate "} {
       if strings.Contains(sql, fragment) { t.Errorf("%s contains unbounded destructive statement %q", name, fragment) }
     }
