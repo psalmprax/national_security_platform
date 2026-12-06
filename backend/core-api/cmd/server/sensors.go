@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"os"
 	"strconv"
+	"strings"
 	"time"
 
 	"national_security_platform/backend/core-api/internal/brokerauth"
@@ -53,8 +54,14 @@ func startSensorIngest(ctx context.Context, alerts *service.AlertService, intel 
 
 	// Each sensor and app user signs in to the broker with its own login.
 	if svc, err := brokerauth.StartFromEnv(ctx, mq.NC, sensorStore.Sensor); err != nil {
+		if isProductionEnvironment() {
+			log.Fatalf("Production broker auth callout failed to start: %v", err)
+		}
 		log.Printf("⚠️ Broker auth callout not started (sensors and apps cannot connect): %v", err)
 	} else if svc == nil {
+		if isProductionEnvironment() {
+			log.Fatal("Production broker auth callout is not configured; NATS_AUTH_URL and NATS_CALLOUT_SEED are required")
+		}
 		log.Printf("⚠️ Broker auth callout not configured (NATS_AUTH_URL, NATS_CALLOUT_SEED): sensors and apps cannot connect over MQTT")
 	} else {
 		brokerAuth = svc
@@ -348,4 +355,12 @@ func handleDeleteGeofence(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	respondJSON(w, http.StatusOK, Response{Success: true, Message: "Geofence removed"})
+}
+
+
+// isProductionEnvironment is shared by the Core API's secondary startup
+// components so that required production services fail closed consistently.
+func isProductionEnvironment() bool {
+	return strings.EqualFold(strings.TrimSpace(os.Getenv("ENV")), "production") ||
+		strings.EqualFold(strings.TrimSpace(os.Getenv("NODE_ENV")), "production")
 }
