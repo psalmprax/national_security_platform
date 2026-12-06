@@ -1,0 +1,6 @@
+# Narrowly suppress the generated protobuf descriptor sentinel. This is
+# generated runtime metadata, not a credential. All other findings remain errors.
+[[allowlists]]
+description = "Generated protobuf internal descriptor sentinel only"
+paths = ['''backend/intelligence-service/backend/national_security_pb2\.py''']
+regexes = ['''create_key=_descriptor\._internal_create_key''']
