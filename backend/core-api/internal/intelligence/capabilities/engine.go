@@ -218,11 +218,22 @@ func buildIACN(s Snapshot, generated time.Time) Result {
 }
 
 func buildNEWRE(incidents []Incident, generated, now time.Time) Result {
-	count := len(findSpikes(incidents, now))
+	spikes := findSpikes(incidents, now)
+	candidates := make([]map[string]any, 0, len(spikes))
+	for _, v := range spikes {
+		candidates = append(candidates, map[string]any{
+			"area_cell": areaName(v.Cell),
+			"current_7d": v.Current7D,
+			"previous_28d": v.Previous28D,
+			"baseline_per_7d": v.BaselinePer7D,
+			"change_percent": v.ChangePercent,
+			"disposition": "HUMAN_REVIEW_REQUIRED",
+		})
+	}
 	status := "READY"
-	if count == 0 { status = "INSUFFICIENT_DATA" }
+	if len(candidates) == 0 { status = "INSUFFICIENT_DATA" }
 	return Result{NEWRE,"Early-warning candidate triage",status,generated,len(incidents),true,
-		map[string]any{"review_required":true,"automatic_broadcast":false,"automatic_dispatch":false,"candidate_count":count,"candidate_source":"NEPR aggregate baseline deviations"},
+		map[string]any{"review_required":true,"automatic_broadcast":false,"automatic_dispatch":false,"candidate_count":len(candidates),"candidates":candidates,"candidate_source":"NEPR aggregate baseline deviations"},
 		[]string{"This endpoint never creates or publishes a public warning.","A designated human reviewer must validate source data, context and corroboration before any warning or response decision."}}
 }
 
