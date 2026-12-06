@@ -31,8 +31,7 @@ func TestAggregateEnginesSuppressSmallCellsAndRequireHumanReview(t *testing.T) {
 	for i := 0; i < 8; i++ {
 		incidents = append(incidents, Incident{
 			AlertType: "THEFT", PriorityClass: "HIGH", Status: "PENDING",
-			Severity: .7, VerificationCount: 3, CorroborationCount: 3,
-			MeanCorroborationConfidence: .8,
+			Severity: .7, VerificationCount: 3,
 			CreatedAt: now.Add(-time.Duration(i+1)*time.Hour),
 			Latitude: 6.50 + float64(i%2)*.01, Longitude: 3.30 + float64(i%2)*.01,
 		})
