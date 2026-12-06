@@ -50,6 +50,8 @@ jobs:
       MINIO_BACKUP_PASSWORD: ci-backup-password
       MINIO_ROOT_USER: ci-minio-root
       MINIO_ROOT_PASSWORD: ci-minio-root-password
+      DATA_GOVERNANCE_REGISTER_FILE: /tmp/nsp-compose-validation/governance/register.json
+      DATA_GOVERNANCE_SIGNING_PUBLIC_KEY: AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=
       JWT_SECRET: ci-jwt-secret
       MASTER_ENCRYPTION_KEY: Y2ktbWFzdGVyLWtleS1wbGFjZWhvbGRlci0zMi1ieXRlcy1wbGFjZWhvbGRlcg==
       COCKROACH_IMAGE: cockroachdb/cockroach@sha256:0000000000000000000000000000000000000000000000000000000000000000
@@ -68,6 +70,8 @@ jobs:
       - name: Prepare placeholder mount paths for static validation
         run: |
           set -eu
+          mkdir -p "$(dirname "$DATA_GOVERNANCE_REGISTER_FILE")"
+          printf '{}\n' > "$DATA_GOVERNANCE_REGISTER_FILE"
           for dir in "$CORE_DB_CERTS_DIR" "$INTELLIGENCE_DB_CERTS_DIR" "$SENTINEL_DB_CERTS_DIR" "$BACKUP_DB_CERTS_DIR" "$GRPC_CERTS_DIR" "$COCKROACH_CERTS_DIR" "$PUBLIC_TLS_CERT_DIR" "$NATS_MQTT_TLS_CERT_DIR" "$MINIO_TLS_CERT_DIR" "$BACKUP_DIR"; do
             mkdir -p "$dir"
           done
