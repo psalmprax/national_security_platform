@@ -8,7 +8,7 @@ if [[ "${ENV:-development}" == "production" || "${NODE_ENV:-}" == "production" ]
   exit 1
 fi
 
-VAULT_ADDR="${VAULT_ADDR:-http://127.0.0.1:8200}"
+VAULT_ADDR="${VAULT_ADDR:-http://vault:8200}"
 VAULT_CONTAINER="${VAULT_CONTAINER:-national_security_platform-vault-1}"
 VAULT_TOKEN="${VAULT_TOKEN:-}"
 
