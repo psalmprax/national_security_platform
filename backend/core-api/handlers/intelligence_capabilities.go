@@ -1,8 +1,10 @@
 package handlers
 
 import (
-	"github.com/go-chi/chi/v5"
+	"database/sql"
 	"net/http"
+
+	"github.com/go-chi/chi/v5"
 	"time"
 
 	"national_security_platform/backend/core-api/internal/intelligence/capabilities"
