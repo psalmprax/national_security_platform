@@ -3,6 +3,7 @@ package handlers
 import (
 	"context"
 	"encoding/json"
+	"national_security_platform/backend/core-api/internal/db"
 	"national_security_platform/backend/core-api/internal/middleware"
 	"net/http"
 	"time"
@@ -82,6 +83,7 @@ func (h *Handler) HandleDispatchAlert(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		h.logger.Printf("Error updating alert status: %v", err)
 	}
+	db.AlertsChanged()
 
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(map[string]interface{}{
@@ -159,6 +161,7 @@ func (h *Handler) HandleEngageTacticalProtocols(w http.ResponseWriter, r *http.R
 			h.logger.Printf("Error updating alert %s: %v", alertID, err)
 		}
 	}
+	db.AlertsChanged()
 
 	h.logger.Printf("TACTICAL PROTOCOLS ENGAGED for %d alerts", len(req.AlertIDs))
 

@@ -302,6 +302,22 @@ func GetAssetsByAgency(ctx context.Context, agencyID uuid.UUID) ([]models.Asset,
 
 // GetRecentAlerts retrieves the most recent alerts with a limit, filtering based on clearance
 func GetRecentAlerts(ctx context.Context, limit int, clearanceLevel string) ([]models.Alert, error) {
+	stored, err := recentAlerts.get(ctx, limit)
+	if err != nil {
+		return nil, err
+	}
+	alerts := make([]models.Alert, len(stored))
+	for i := range stored {
+		alerts[i] = stored[i]
+		// Redact below the viewer's clearance; decrypt at or above it.
+		ReleaseAlert(&alerts[i], clearanceLevel)
+	}
+	return alerts, nil
+}
+
+// queryRecentAlerts reads the newest incidents as stored (content still
+// encrypted), with their place names.
+func queryRecentAlerts(ctx context.Context, limit int) ([]models.Alert, error) {
 	// Place names come from the deployment's own areas: the area containing
 	// the incident, or failing that the nearest one within 25 km (points on a
 	// coast or a border); otherwise 'Unknown'. An incident with no location
@@ -393,9 +409,6 @@ func GetRecentAlerts(ctx context.Context, limit int, clearanceLevel string) ([]m
 		if err != nil {
 			return nil, fmt.Errorf("failed to scan alert: %w", err)
 		}
-
-		// Redact below the viewer's clearance; decrypt at or above it.
-		ReleaseAlert(&alert, clearanceLevel)
 
 		// Across the border: name the country it is in, not the nearest
 		// home area (which the 25 km fallback may have picked).
@@ -821,6 +834,7 @@ func VerifyAlert(ctx context.Context, alertID uuid.UUID) error {
 	if rowsAffected == 0 {
 		return fmt.Errorf("alert not found")
 	}
+	AlertsChanged()
 
 	return nil
 }
@@ -948,6 +962,7 @@ func UpdateAlertClassification(ctx context.Context, q DBTX, alertID uuid.UUID, f
 	if tag.RowsAffected() == 0 {
 		return ErrConflict
 	}
+	AlertsChanged()
 	return nil
 }
 
@@ -1173,5 +1188,9 @@ func DeleteUserData(ctx context.Context, userID uuid.UUID) error {
 		return err
 	}
 
-	return tx.Commit(ctx)
+	if err := tx.Commit(ctx); err != nil {
+		return err
+	}
+	AlertsChanged()
+	return nil
 }
