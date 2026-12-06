@@ -34,7 +34,7 @@ done
 
 # These are the only buckets provisioned by this bootstrap. Extend the list
 # only after the data owner approves a new storage purpose.
-BUCKETS="alerts-media user-uploads documents evidence"
+BUCKETS="national-security-evidence alerts-media user-uploads documents evidence"
 for bucket in $BUCKETS; do
   mc mb --ignore-existing "$ALIAS/$bucket" >/dev/null
 done
@@ -47,6 +47,7 @@ cat > "$WORK_DIR/app-policy.json" <<'POLICY'
       "Effect": "Allow",
       "Action": ["s3:ListBucket", "s3:GetBucketLocation", "s3:CreateBucket", "s3:ListBucketMultipartUploads"],
       "Resource": [
+        "arn:aws:s3:::national-security-evidence",
         "arn:aws:s3:::alerts-media",
         "arn:aws:s3:::user-uploads",
         "arn:aws:s3:::documents",
@@ -57,6 +58,7 @@ cat > "$WORK_DIR/app-policy.json" <<'POLICY'
       "Effect": "Allow",
       "Action": ["s3:GetObject", "s3:PutObject", "s3:DeleteObject", "s3:AbortMultipartUpload", "s3:ListMultipartUploadParts"],
       "Resource": [
+        "arn:aws:s3:::national-security-evidence/*",
         "arn:aws:s3:::alerts-media/*",
         "arn:aws:s3:::user-uploads/*",
         "arn:aws:s3:::documents/*",
