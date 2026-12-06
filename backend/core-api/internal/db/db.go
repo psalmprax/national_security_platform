@@ -83,22 +83,41 @@ func InitDB() error {
 	return nil
 }
 
+// maxDatabasePoolConns is a hard per-process ceiling. Deployments should
+// size pools against the database's connection budget and replica count;
+// accepting unbounded values risks exhausting the database.
+const maxDatabasePoolConns = 256
+
+// boundedPoolSize validates a parsed connection count before converting it
+// to the driver's int32 type. Invalid values use the safe default; excessive
+// values are capped to the hard per-process ceiling.
+func boundedPoolSize(n int) int32 {
+	if n < 1 {
+		return 4
+	}
+	if n > maxDatabasePoolConns {
+		return maxDatabasePoolConns
+	}
+	return int32(n)
+}
+
 // PoolSize is how many connections the ordinary pool may open: the
 // database URL's pool_max_conns when it names one, else NSP_DB_POOL_SIZE,
 // else the driver's default (4, or one per CPU). A larger pool is not
 // faster when the database is the busy part: in CI's load test 16
 // connections made requests wait longer than 4 did. nsp_db_pool_* in
-// /metrics shows whether requests wait for a connection.
-func PoolSize(dbURL, setting string, cpus int) int {
+// /metrics shows whether requests wait for a connection. Values are capped
+// at maxDatabasePoolConns per process.
+func PoolSize(dbURL, setting string, cpus int) int32 {
 	if strings.Contains(dbURL, "pool_max_conns") {
-		if c, err := pgxpool.ParseConfig(dbURL); err == nil {
-			return int(c.MaxConns)
+		if c, err := pgxpool.ParseConfig(dbURL); err == nil && c.MaxConns > 0 {
+			return boundedPoolSize(int(c.MaxConns))
 		}
 	}
-	if n, err := strconv.Atoi(strings.TrimSpace(setting)); err == nil && n > 0 {
-		return n
+	if n, err := strconv.Atoi(strings.TrimSpace(setting)); err == nil {
+		return boundedPoolSize(n)
 	}
-	return max(4, cpus)
+	return boundedPoolSize(max(4, cpus))
 }
 
 // FastPool is the SOS fast lane: a few connections kept for SOS reports and
@@ -117,10 +136,11 @@ func InitFastPool() error {
 		return err
 	}
 	size := 4
-	if n, err := strconv.Atoi(os.Getenv("NSP_SOS_POOL_SIZE")); err == nil && n > 0 {
+	if n, err := strconv.Atoi(os.Getenv("NSP_SOS_POOL_SIZE")); err == nil {
 		size = n
 	}
-	config.MaxConns, config.MinConns = int32(size), int32(min(size, 2))
+	maxConns := boundedPoolSize(size)
+	config.MaxConns, config.MinConns = maxConns, min(maxConns, 2)
 	config.AfterConnect = func(ctx context.Context, c *pgx.Conn) error {
 		// Older CockroachDB versions do not know the setting; the lane still
 		// has its own connections.
@@ -131,7 +151,7 @@ func InitFastPool() error {
 	if err != nil {
 		return err
 	}
-	log.Printf("🚑 SOS fast lane: %d reserved database connections at critical priority", size)
+	log.Printf("🚑 SOS fast lane: %d reserved database connections at critical priority", maxConns)
 	return nil
 }
 
