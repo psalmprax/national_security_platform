@@ -42,19 +42,23 @@ jobs:
         run: go mod download
         working-directory: backend/core-api
 
+      - name: Generate ephemeral test-only secrets
+        run: |
+          python - <<'PY' >> "$GITHUB_ENV"
+          import base64
+          import secrets
+          print("MASTER_ENCRYPTION_KEY=" + base64.b64encode(secrets.token_bytes(32)).decode())
+          print("JWT_SECRET=" + secrets.token_urlsafe(48))
+          PY
+
       - name: Run Tests
         run: go test -v ./...
         working-directory: backend/core-api
-        env:
-          MASTER_ENCRYPTION_KEY: MTIzNDU2Nzg5MDEyMzQ1Njc4OTAxMjM0NTY3ODkwMTI=
-          JWT_SECRET: ci_test_secret
 
   sensor-integration:
     name: Sensors, broker logins, inbox and country maps against NATS (MQTT over TLS) and CockroachDB, end to end
     runs-on: ubuntu-latest
     env:
-      MASTER_ENCRYPTION_KEY: MTIzNDU2Nzg5MDEyMzQ1Njc4OTAxMjM0NTY3ODkwMTI=
-      JWT_SECRET: ci_test_secret
       NSP_TEST_DATABASE_URL: postgresql://root@localhost:26257/defaultdb?sslmode=disable
       NSP_TEST_NATS_URL: nats://core:ci_core_password@localhost:4222
       NSP_TEST_AUTH_URL: nats://auth:ci_auth_password@localhost:4222
@@ -62,6 +66,15 @@ jobs:
       NSP_TEST_MQTT_ADDR: localhost:8883
     steps:
       - uses: actions/checkout@v4
+
+      - name: Generate ephemeral test-only secrets
+        run: |
+          python3 - <<'PY' >> "$GITHUB_ENV"
+          import base64
+          import secrets
+          print("MASTER_ENCRYPTION_KEY=" + base64.b64encode(secrets.token_bytes(32)).decode())
+          print("JWT_SECRET=" + secrets.token_urlsafe(48))
+          PY
 
       - name: Set up Go
         uses: actions/setup-go@v5

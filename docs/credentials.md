@@ -16,6 +16,8 @@ clones or build artifacts.
 | `cockroach-certs/node.key` and certificate | Database server identity impersonation |
 | `gateway/certs/server.key` and certificate | Gateway TLS identity impersonation |
 | `cookies.txt` | Exposed authenticated session material; revoke sessions and investigate use |
+| `VAULT_ROLE_ID` / `VAULT_SECRET_ID` values once written into `docker-compose.yml`, `Jenkinsfile.remote` and `docs/gap_analysis_2026_02_25.md` | Vault login as the core-api AppRole: revoke that secret ID (`vault write auth/approle/role/core-api/secret-id-accessor/destroy ...`) and issue a new one on every Vault that used it |
+| Test keys in old CI files and `backend/core-api/README.md` (`MASTER_ENCRYPTION_KEY`, `JWT_SECRET`) | None if they were only ever used by tests; check that no environment ever ran with them. CI now generates fresh values each run |
 
 The repository's earlier documentation recorded certificate fingerprints.
 Those fingerprints are useful to check old hosts and should be compared with
@@ -134,6 +136,19 @@ that each URL contains its configured user/password pair. The private
 (`NATS_CALLOUT_ISSUER`) is configured on the broker. The Core API now refuses
 production startup if the callout cannot connect and answer authorization
 requests.
+
+## Secret scanning
+
+`.github/workflows/secret-scan.yml` runs a pinned, checksummed Gitleaks over
+every branch and tag, full history, on each push and pull request to `stage`
+and `main`. The findings above were published before the clean-up; each is
+listed by its exact Gitleaks fingerprint (commit, path, rule, line) in
+`.gitleaksignore`, so the scan passes on old history but fails on anything
+new, including the same text committed again. Add to that file only after
+the credential has been rotated and the row added to the table above.
+`.gitleaks.toml` holds the two false positives (generated protobuf code and
+the RFC 8291 example push keys in the end-to-end test), each scoped to one
+file and one line pattern.
 
 ## Git history and distribution cleanup
 

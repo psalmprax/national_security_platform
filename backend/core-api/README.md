@@ -107,10 +107,10 @@ Three independent sources, so a failure in one does not hide the others:
 
 ## Development
 
-Tests need two variables:
+Tests need two variables; any fresh random values will do:
 
 ```sh
-MASTER_ENCRYPTION_KEY=MTIzNDU2Nzg5MDEyMzQ1Njc4OTAxMjM0NTY3ODkwMTI= JWT_SECRET=ci_test_secret go test ./...
+MASTER_ENCRYPTION_KEY=$(openssl rand -base64 32) JWT_SECRET=$(openssl rand -hex 32) go test ./...
 ```
 
 Database queries are exercised by the integration environment (CockroachDB), not by the unit tests.

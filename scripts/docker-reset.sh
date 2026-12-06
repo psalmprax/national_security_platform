@@ -17,6 +17,10 @@ docker container prune -f 2>/dev/null || true
 
 echo "🚀 Starting fresh containers..."
 cd "$(dirname "$0")"
+if [ ! -f ../.env ] && [ -z "${JWT_SECRET:-}" ]; then
+  echo "No .env: run scripts/dev_env.sh first (development secrets)." >&2
+  exit 1
+fi
 docker compose down --remove-orphans 2>/dev/null || true
 docker compose up -d
 

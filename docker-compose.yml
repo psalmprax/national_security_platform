@@ -10,8 +10,8 @@ services:
       - ENV=${ENV:-development}
       - GRPC_PORT=50051
       - DATABASE_URL=postgresql://root@cockroachdb:26257/defaultdb?sslmode=verify-ca&sslrootcert=/etc/ssl/certs/ca.crt&sslcert=/etc/ssl/certs/client.root.crt&sslkey=/etc/ssl/certs/client.root.key
-      - NATS_URL=nats://core:${NATS_TOKEN:-nats_token_change_immediately}@nats:4222
-      - NATS_AUTH_URL=nats://auth:${NATS_AUTH_PASSWORD:-nats_auth_change_immediately}@nats:4222
+      - NATS_URL=nats://core:${NATS_TOKEN:?Set NATS_TOKEN (scripts/dev_env.sh makes one for development)}@nats:4222
+      - NATS_AUTH_URL=nats://auth:${NATS_AUTH_PASSWORD:?Set NATS_AUTH_PASSWORD (scripts/dev_env.sh makes one for development)}@nats:4222
       # Development key only; core-api refuses it when ENV=production.
       - NATS_CALLOUT_SEED=${NATS_CALLOUT_SEED:-SAAANITFRWLKVHQBYWTUB6H22ZSFMMVWAKLFTNA3UEBDTDDUIWWZV5VAV4}
       - NSP_TENANT=${NSP_TENANT:-ng}
@@ -32,7 +32,7 @@ services:
       - NSP_EXCHANGE_KEY=${NSP_EXCHANGE_KEY:-}
       # Other agencies' CAP 1.2 feeds to pass on to phones (comma-separated).
       - NSP_CAP_FEEDS=${NSP_CAP_FEEDS:-}
-      - NATS_SYS_URL=nats://sys:${NATS_SYS_PASSWORD:-nats_sys_change_immediately}@nats:4222
+      - NATS_SYS_URL=nats://sys:${NATS_SYS_PASSWORD:?Set NATS_SYS_PASSWORD (scripts/dev_env.sh makes one for development)}@nats:4222
       # Where the app opens its live link. 10.0.2.2 is the host machine as
       # seen from the Android emulator; plain 1883 is for development only.
       - MQTT_PUBLIC_HOST=${MQTT_PUBLIC_HOST:-10.0.2.2}
@@ -49,8 +49,8 @@ services:
       # tools/tiles/make-tiles.sh has filled ./data/tiles. Empty = Mapbox.
       - NSP_MAP_STYLE_URL=${NSP_MAP_STYLE_URL:-}
       - INTELLIGENCE_SERVICE_URL=intelligence-service:50051
-      - JWT_SECRET=${JWT_SECRET}
-      - MASTER_ENCRYPTION_KEY=${MASTER_ENCRYPTION_KEY}
+      - JWT_SECRET=${JWT_SECRET:?Set JWT_SECRET (scripts/dev_env.sh makes one for development)}
+      - MASTER_ENCRYPTION_KEY=${MASTER_ENCRYPTION_KEY:?Set MASTER_ENCRYPTION_KEY (scripts/dev_env.sh makes one for development)}
       # Comma-separated responder numbers for CRITICAL alert SMS failover
       - CRITICAL_ALERT_SMS_RECIPIENTS=${CRITICAL_ALERT_SMS_RECIPIENTS:-}
       # Status probes (System → Network)
@@ -63,11 +63,13 @@ services:
       - UPLINK_PROVIDER=${UPLINK_PROVIDER:-}
       - UPLINK_INTERFACE=${UPLINK_INTERFACE:-}
       - UPLINK_PROBE_TARGETS=${UPLINK_PROBE_TARGETS:-1.1.1.1:443,8.8.8.8:443}
-      - ALLOWED_ORIGINS=http://localhost:8085,http://localhost:3000,http://130.61.26.105:8086,http://130.61.26.105:3000,http://130.61.26.105:3001
-      # Vault Integration (AppRole)
+      - ALLOWED_ORIGINS=${ALLOWED_ORIGINS:?Set ALLOWED_ORIGINS (scripts/dev_env.sh makes one for development)}
+      # Vault Integration (AppRole). Empty in development until
+      # scripts/setup_vault.sh has made them; docker-compose.production.yml
+      # requires both.
       - VAULT_ADDR=${VAULT_ADDR:-http://vault:8200}
-      - VAULT_ROLE_ID=${VAULT_ROLE_ID}
-      - VAULT_SECRET_ID=${VAULT_SECRET_ID}
+      - VAULT_ROLE_ID=${VAULT_ROLE_ID:-}
+      - VAULT_SECRET_ID=${VAULT_SECRET_ID:-}
       - OTEL_EXPORTER_OTLP_ENDPOINT=http://jaeger:4317
       - OTEL_SERVICE_NAME=core-api
     volumes:
@@ -94,7 +96,7 @@ services:
       - "8002:8000"
     environment:
       - ENV=${ENV:-development}
-      - NATS_URL=nats://core:${NATS_TOKEN:-nats_token_change_immediately}@nats:4222
+      - NATS_URL=nats://core:${NATS_TOKEN:?Set NATS_TOKEN (scripts/dev_env.sh makes one for development)}@nats:4222
       - DATABASE_URL=postgresql://root@cockroachdb:26257/defaultdb?sslmode=verify-ca&sslrootcert=/etc/ssl/certs/ca.crt&sslcert=/etc/ssl/certs/client.root.crt&sslkey=/etc/ssl/certs/client.root.key
       - PROTOCOL_BUFFERS_PYTHON_IMPLEMENTATION=python
       - OTEL_EXPORTER_OTLP_ENDPOINT=http://jaeger:4317
@@ -170,9 +172,9 @@ services:
     image: nats:2.11-alpine
     command: "-c /etc/nats/nats.conf"
     environment:
-      - NATS_TOKEN=${NATS_TOKEN:-nats_token_change_immediately}
-      - NATS_AUTH_PASSWORD=${NATS_AUTH_PASSWORD:-nats_auth_change_immediately}
-      - NATS_SYS_PASSWORD=${NATS_SYS_PASSWORD:-nats_sys_change_immediately}
+      - NATS_TOKEN=${NATS_TOKEN:?Set NATS_TOKEN (scripts/dev_env.sh makes one for development)}
+      - NATS_AUTH_PASSWORD=${NATS_AUTH_PASSWORD:?Set NATS_AUTH_PASSWORD (scripts/dev_env.sh makes one for development)}
+      - NATS_SYS_PASSWORD=${NATS_SYS_PASSWORD:?Set NATS_SYS_PASSWORD (scripts/dev_env.sh makes one for development)}
       # Development key only; core-api refuses it when ENV=production.
       - NATS_CALLOUT_ISSUER=${NATS_CALLOUT_ISSUER:-ABNRODBD5AWQ542WVHZFTWFJMGOOZXCDHOK3R3FSMEEUUGDK2XF2GP36}
     ports:
@@ -204,15 +206,15 @@ services:
       context: ./web
       dockerfile: Dockerfile
       args:
-        - NEXT_PUBLIC_MAPBOX_TOKEN=${NEXT_PUBLIC_MAPBOX_TOKEN:-pk.eyJ1IjoicHNhbG1wcmF4IiwiYSI6ImNta3lsdnNtajA4M2ozZXM2Mnd0cWF0OHMifQ.mI66qXgyqyh6kRVSoJYLhQ}
-        - NEXT_PUBLIC_API_URL=http://130.61.26.105:8086/api/v1
-        - NEXT_PUBLIC_BASE_URL=http://130.61.26.105:8086
+        - NEXT_PUBLIC_MAPBOX_TOKEN=${NEXT_PUBLIC_MAPBOX_TOKEN:-}
+        - NEXT_PUBLIC_API_URL=${NEXT_PUBLIC_API_URL:?Set NEXT_PUBLIC_API_URL (scripts/dev_env.sh sets the local one)}
+        - NEXT_PUBLIC_BASE_URL=${NEXT_PUBLIC_BASE_URL:?Set NEXT_PUBLIC_BASE_URL (scripts/dev_env.sh sets the local one)}
     # Ports removed: Now accessible via gateway
     environment:
-      - NEXT_PUBLIC_MAPBOX_TOKEN=${NEXT_PUBLIC_MAPBOX_TOKEN:-pk.eyJ1IjoicHNhbG1wcmF4IiwiYSI6ImNta3lsdnNtajA4M2ozZXM2Mnd0cWF0OHMifQ.mI66qXgyqyh6kRVSoJYLhQ}
-      - NEXT_PUBLIC_API_URL=http://130.61.26.105:8086/api/v1
-      - NEXT_PUBLIC_BASE_URL=http://130.61.26.105:8086
-      - JWT_SECRET=${JWT_SECRET}
+      - NEXT_PUBLIC_MAPBOX_TOKEN=${NEXT_PUBLIC_MAPBOX_TOKEN:-}
+      - NEXT_PUBLIC_API_URL=${NEXT_PUBLIC_API_URL:?Set NEXT_PUBLIC_API_URL (scripts/dev_env.sh sets the local one)}
+      - NEXT_PUBLIC_BASE_URL=${NEXT_PUBLIC_BASE_URL:?Set NEXT_PUBLIC_BASE_URL (scripts/dev_env.sh sets the local one)}
+      - JWT_SECRET=${JWT_SECRET:?Set JWT_SECRET (scripts/dev_env.sh makes one for development)}
     depends_on:
       - core-api
     networks:

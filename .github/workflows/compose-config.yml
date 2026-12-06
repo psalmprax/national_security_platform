@@ -52,8 +52,6 @@ jobs:
       MINIO_ROOT_PASSWORD: ci-minio-root-password
       DATA_GOVERNANCE_REGISTER_FILE: /tmp/nsp-compose-validation/governance/register.json
       DATA_GOVERNANCE_SIGNING_PUBLIC_KEY: AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=
-      JWT_SECRET: ci-jwt-secret
-      MASTER_ENCRYPTION_KEY: Y2ktbWFzdGVyLWtleS1wbGFjZWhvbGRlci0zMi1ieXRlcy1wbGFjZWhvbGRlcg==
       COCKROACH_IMAGE: cockroachdb/cockroach@sha256:0000000000000000000000000000000000000000000000000000000000000000
       REDIS_IMAGE: redis@sha256:0000000000000000000000000000000000000000000000000000000000000000
       MINIO_SERVER_IMAGE: minio/minio@sha256:0000000000000000000000000000000000000000000000000000000000000000
@@ -65,8 +63,20 @@ jobs:
       JAEGER_IMAGE: jaegertracing/all-in-one@sha256:0000000000000000000000000000000000000000000000000000000000000000
       PUBLIC_HTTP_PORT: 8080
       PUBLIC_HTTPS_PORT: 8443
+      NEXT_PUBLIC_API_URL: https://api.example.invalid/api/v1
+      NEXT_PUBLIC_BASE_URL: https://dashboard.example.invalid
     steps:
       - uses: actions/checkout@v4
+      - name: Generate throwaway secrets for this run
+        run: |
+          set -eu
+          echo "JWT_SECRET=$(openssl rand -hex 32)" >> "$GITHUB_ENV"
+          echo "MASTER_ENCRYPTION_KEY=$(openssl rand -base64 32)" >> "$GITHUB_ENV"
+      - name: Validate certificate bootstrap syntax and production fail-closed behaviour
+        run: |
+          bash -n scripts/generate_certs.sh
+          bash -n scripts/tests/test_generate_certs.sh
+          bash scripts/tests/test_generate_certs.sh
       - name: Prepare placeholder mount paths for static validation
         run: |
           set -eu
@@ -102,6 +112,16 @@ jobs:
           awk '/cat > "\$WORK_DIR\/app-policy.json"/,/^POLICY$/' scripts/provision_minio.sh | grep -q 'national-security-evidence'
           if awk '/cat > "\$WORK_DIR\/app-policy.json"/,/^POLICY$/' scripts/provision_minio.sh | grep -Eq 'alerts-media|user-uploads|documents|arn:aws:s3:::evidence|CreateBucket'; then
             echo "Application MinIO policy must be limited to the evidence bucket" >&2
+            exit 1
+          fi
+      - name: Validate the development setup (scripts/dev_env.sh, then Compose alone)
+        run: |
+          set -eu
+          env -i PATH="$PATH" HOME="$HOME" NSP_DEV_ENV_FILE="$RUNNER_TEMP/dev.env" bash scripts/dev_env.sh
+          test "$(stat -c %a "$RUNNER_TEMP/dev.env")" = 600
+          env -i PATH="$PATH" HOME="$HOME" docker compose --env-file "$RUNNER_TEMP/dev.env" -f docker-compose.yml config --quiet
+          if env -i PATH="$PATH" HOME="$HOME" docker compose --env-file /dev/null -f docker-compose.yml config --quiet 2>/dev/null; then
+            echo "Compose must refuse to start without the development secrets" >&2
             exit 1
           fi
       - name: Validate development and production Compose merge

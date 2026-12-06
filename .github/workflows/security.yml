@@ -5,27 +5,15 @@ on:
     branches: [main, stage]
   pull_request:
     branches: [main, stage]
+  schedule:
+    - cron: '23 4 * * 1'
   workflow_dispatch:
 
 permissions:
   contents: read
 
+# Secrets are scanned in secret-scan.yml (every ref, full history).
 jobs:
-  secret-scan:
-    name: Detect committed secrets
-    runs-on: ubuntu-latest
-    steps:
-      - name: Check out full history
-        uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-
-      - name: Scan repository history for secrets
-        uses: gitleaks/gitleaks-action@v2
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          GITLEAKS_ENABLE_COMMENTS: "false"
-
   codeql:
     name: CodeQL (${{ matrix.language }})
     runs-on: ubuntu-latest
