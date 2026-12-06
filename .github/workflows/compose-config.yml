@@ -72,5 +72,9 @@ jobs:
           touch "$MINIO_TLS_CERT_DIR/public.crt" "$MINIO_TLS_CERT_DIR/private.key"
           touch "$NATS_MQTT_TLS_CERT_DIR/tls.crt" "$NATS_MQTT_TLS_CERT_DIR/tls.key"
           printf 'ci-only-placeholder\n' > "$BACKUP_ENCRYPTION_PASSPHRASE_FILE"
+      - name: Validate shell scripts
+        run: |
+          bash -n scripts/backup_cockroachdb.sh scripts/backup_minio.sh scripts/backup_config.sh scripts/setup_vault.sh
+          sh -n scripts/provision_minio.sh
       - name: Validate development and production Compose merge
         run: docker compose -f docker-compose.yml -f docker-compose.production.yml config --quiet
