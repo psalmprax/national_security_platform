@@ -26,7 +26,7 @@
 | NSAE | Aggregate 24-hour/7-day security indicators | Independently validated national-level analytic quality and complete source coverage |
 | IACN | Mission workload and trusted-partner summary | Live command workflow, data-sharing governance and cross-agency operational exercise |
 | NEWRE | Human-review-only early-warning candidates derived from aggregate trend deviations | Approved reviewer workflow, public-warning integration, measured detection quality |
-| TVE | Corroboration count/confidence summary excluding coercion-flagged corroborations | Source authenticity, identity independence and independent evidence validation |
+| TVE | Summary of the existing alerts.verification_count field; no verifier join is assumed | Distinct verifier provenance, source independence, coercion controls and independent evidence validation |
 | NCIX | Trusted exchange partner and queue health | New partner onboarding, real cross-border feeds and legally approved exchange programme |
 | SDGA | Coarse geographic aggregation with suppression | Authorised geospatial source catalogue and independently validated strategic analysis |
 
