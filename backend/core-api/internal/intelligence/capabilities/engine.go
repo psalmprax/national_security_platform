@@ -213,10 +213,15 @@ func buildNSAE(incidents []Incident, generated, now time.Time) Result {
 
 func buildIACN(s Snapshot, generated time.Time) Result {
 	missions:=map[string]int{}
-	for state,count:=range s.MissionByState { missions[strings.ToUpper(strings.TrimSpace(state))]=count }
+	totalMissions:=0
+	for state,count:=range s.MissionByState {
+		missions[strings.ToUpper(strings.TrimSpace(state))]=count
+		if count > 0 { totalMissions += count }
+	}
 	active:=missions["ASSIGNED"]+missions["EN_ROUTE"]+missions["ON_SITE"]
-	return Result{IACN,"Inter-agency coordination overview","READY",generated,0,false,
-		map[string]any{"missions_by_status":missions,"active_missions":active,"partner_deployments":s.Exchange.ActivePeers,"trusted_partner_records":s.Exchange.PeerCount,"outbox_pending":s.Exchange.PendingOutbox,"outbox_failed":s.Exchange.FailedOutbox},
+	sourceRecords:=totalMissions+s.Exchange.PeerCount
+	return Result{IACN,"Inter-agency coordination overview","READY",generated,sourceRecords,false,
+		map[string]any{"missions_by_status":missions,"active_missions":active,"active_partner_connections":s.Exchange.ActivePeers,"configured_trusted_partners":s.Exchange.PeerCount,"outbox_pending":s.Exchange.PendingOutbox,"outbox_failed":s.Exchange.FailedOutbox},
 		[]string{"Read-only coordination indicators. They do not dispatch personnel, move assets, or grant access.","Partner identities and incident payloads are not included in this aggregate view."}}
 }
 
@@ -267,7 +272,8 @@ func buildTVE(incidents []Incident, generated, now time.Time) Result {
 }
 
 func buildNCIX(s Snapshot, generated time.Time) Result {
-	return Result{NCIX,"Trusted inter-deployment exchange health","READY",generated,0,false,
+	sourceRecords:=s.Exchange.PeerCount+s.Exchange.PendingOutbox+s.Exchange.FailedOutbox+s.Exchange.ReceivedLast24H
+	return Result{NCIX,"Trusted inter-deployment exchange health","READY",generated,sourceRecords,false,
 		map[string]any{"configured_partners":s.Exchange.PeerCount,"active_partners":s.Exchange.ActivePeers,"outbox_pending":s.Exchange.PendingOutbox,"outbox_failed":s.Exchange.FailedOutbox,"received_last_24h":s.Exchange.ReceivedLast24H},
 		[]string{"Reports only aggregate counts from existing trusted exchange; no raw partner incident data or watchlists are exposed.","Cross-deployment sharing remains governed by partner trust, signatures, classification limits and data minimisation."}}
 }
