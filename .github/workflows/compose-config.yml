@@ -81,9 +81,17 @@ jobs:
           touch "$MINIO_TLS_CERT_DIR/public.crt" "$MINIO_TLS_CERT_DIR/private.key"
           touch "$NATS_MQTT_TLS_CERT_DIR/tls.crt" "$NATS_MQTT_TLS_CERT_DIR/tls.key"
           printf 'ci-only-placeholder\n' > "$BACKUP_ENCRYPTION_PASSPHRASE_FILE"
-      - name: Validate shell scripts
+      - name: Validate shell scripts and MinIO least-privilege contract
         run: |
           bash -n backend/backup-runner/scripts/backup_cockroachdb.sh backend/backup-runner/scripts/backup_minio.sh backend/backup-runner/scripts/backup_config.sh scripts/setup_vault.sh
           sh -n scripts/provision_minio.sh
+          grep -q 'national-security-evidence' scripts/provision_minio.sh
+          grep -q 'national-security-evidence' backend/backup-runner/scripts/backup_minio.sh
+          grep -q 'MINIO_BACKUP_USER' backend/backup-runner/scripts/backup_minio.sh
+          grep -q 'MINIO_BACKUP_PASSWORD' backend/backup-runner/scripts/backup_minio.sh
+          if grep -Eq 'MINIO_ROOT_(USER|PASSWORD)' backend/backup-runner/scripts/backup_minio.sh; then
+            echo "Backup worker must never use MinIO root credentials" >&2
+            exit 1
+          fi
       - name: Validate development and production Compose merge
         run: docker compose -f docker-compose.yml -f docker-compose.production.yml config --quiet
