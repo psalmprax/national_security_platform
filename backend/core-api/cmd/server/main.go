@@ -118,7 +118,7 @@ func main() {
 	}
 
 	// Inject Vault secrets before validating keys or initializing services.
-	for _, key := range []string{"JWT_SECRET", "MASTER_ENCRYPTION_KEY", "NATS_TOKEN", "NATS_AUTH_PASSWORD", "NATS_SYS_PASSWORD", "NATS_CALLOUT_SEED", "MINIO_APP_USER", "MINIO_APP_PASSWORD", "AT_API_KEY", "AT_USERNAME", "EVIDENCE_SIGNING_PRIVATE_KEY", "EVIDENCE_SIGNING_PUBLIC_KEY", "EVIDENCE_SIGNING_KEY_ID"} {
+	for _, key := range []string{"JWT_SECRET", "MASTER_ENCRYPTION_KEY", "NATS_CALLOUT_SEED", "AT_API_KEY", "AT_USERNAME", "EVIDENCE_SIGNING_PRIVATE_KEY", "EVIDENCE_SIGNING_PUBLIC_KEY", "EVIDENCE_SIGNING_KEY_ID"} {
 		if val := config.GetSecret(key); val != "" { _ = os.Setenv(key, val) }
 	}
 	if production {
