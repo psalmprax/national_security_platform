@@ -51,7 +51,7 @@ func handleIntelligenceCapabilities(pool *pgxpool.Pool) http.HandlerFunc {
 						FROM corroborations c
 						WHERE c.alert_id = a.id AND c.is_coerced_report = false AND c.verifier_id IS NOT NULL
 					), 0)::INT AS non_coerced_verifier_count,
-					a.created_at AS created_at,
+					a.created_at::TIMESTAMPTZ AS created_at,
 					ST_Y(a.location::geometry)::FLOAT8 AS latitude,
 					ST_X(a.location::geometry)::FLOAT8 AS longitude,
 					'LOCAL_ALERT'::STRING AS source,
