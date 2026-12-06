@@ -71,7 +71,7 @@ function getCsrfToken(): string {
     // local HTTP development and older development environments.
     for (const name of ['__Host-csrf_token=', 'csrf_token=']) {
         for (let i = 0; i < ca.length; i++) {
-            let c = ca[i].trim();
+            const c = ca[i].trim();
             if (c.startsWith(name)) return c.substring(name.length);
         }
     }
