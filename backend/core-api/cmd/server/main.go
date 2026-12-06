@@ -118,12 +118,15 @@ func main() {
 	}
 
 	// Inject Vault secrets before validating keys or initializing services.
-	for _, key := range []string{"JWT_SECRET", "MASTER_ENCRYPTION_KEY", "NATS_TOKEN", "NATS_AUTH_PASSWORD", "NATS_SYS_PASSWORD", "AT_API_KEY", "AT_USERNAME", "EVIDENCE_SIGNING_PRIVATE_KEY", "EVIDENCE_SIGNING_PUBLIC_KEY", "EVIDENCE_SIGNING_KEY_ID"} {
+	for _, key := range []string{"JWT_SECRET", "MASTER_ENCRYPTION_KEY", "NATS_TOKEN", "NATS_AUTH_PASSWORD", "NATS_SYS_PASSWORD", "NATS_CALLOUT_SEED", "MINIO_APP_USER", "MINIO_APP_PASSWORD", "AT_API_KEY", "AT_USERNAME", "EVIDENCE_SIGNING_PRIVATE_KEY", "EVIDENCE_SIGNING_PUBLIC_KEY", "EVIDENCE_SIGNING_KEY_ID"} {
 		if val := config.GetSecret(key); val != "" { _ = os.Setenv(key, val) }
 	}
 	if production {
-		for _, key := range []string{"JWT_SECRET", "MASTER_ENCRYPTION_KEY", "DATABASE_URL", "NATS_URL", "NATS_AUTH_URL", "NATS_SYS_URL", "ALLOWED_ORIGINS", "EVIDENCE_SIGNING_PRIVATE_KEY", "EVIDENCE_SIGNING_KEY_ID"} {
+		for _, key := range []string{"JWT_SECRET", "MASTER_ENCRYPTION_KEY", "DATABASE_URL", "NATS_URL", "NATS_AUTH_URL", "NATS_SYS_URL", "NATS_CALLOUT_SEED", "MINIO_ENDPOINT", "MINIO_APP_USER", "MINIO_APP_PASSWORD", "MINIO_USE_SSL", "ALLOWED_ORIGINS", "EVIDENCE_SIGNING_PRIVATE_KEY", "EVIDENCE_SIGNING_KEY_ID"} {
 			if strings.TrimSpace(os.Getenv(key)) == "" { log.Fatalf("Required production secret %s is missing", key) }
+		}
+		if !strings.EqualFold(strings.TrimSpace(os.Getenv("MINIO_USE_SSL")), "true") {
+			log.Fatalf("MINIO_USE_SSL=true is required in production")
 		}
 		for _, key := range []string{"NATS_URL", "NATS_AUTH_URL", "NATS_SYS_URL"} {
 			if strings.Contains(strings.ToLower(os.Getenv(key)), "change_immediately") {
@@ -258,17 +261,21 @@ func main() {
 		minioEndpoint = "minio:9000"
 	}
 	minioAccessKey := os.Getenv("MINIO_ACCESS_KEY")
-	if minioAccessKey == "" {
-		minioAccessKey = "minioadmin"
-	}
 	minioSecretKey := os.Getenv("MINIO_SECRET_KEY")
-	if minioSecretKey == "" {
-		minioSecretKey = "minioadmin"
+	if production {
+		minioAccessKey = os.Getenv("MINIO_APP_USER")
+		minioSecretKey = os.Getenv("MINIO_APP_PASSWORD")
+		if minioEndpoint == "" || minioAccessKey == "" || minioSecretKey == "" {
+			log.Fatal("Production object storage requires an explicit endpoint and application identity")
+		}
 	}
+	if minioAccessKey == "" { minioAccessKey = "minioadmin" }
+	if minioSecretKey == "" { minioSecretKey = "minioadmin" }
 	minioUseSSL := os.Getenv("MINIO_USE_SSL") == "true"
 
 	storageProvider, err := storage.NewS3Provider(minioEndpoint, minioAccessKey, minioSecretKey, minioUseSSL, "MINIO")
 	if err != nil {
+		if production { log.Fatalf("Production object storage initialization failed: %v", err) }
 		log.Printf("⚠️ Warning: Failed to initialize storage provider: %v", err)
 	}
 
