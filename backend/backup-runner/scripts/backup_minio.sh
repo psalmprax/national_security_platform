@@ -4,8 +4,8 @@ set -euo pipefail
 umask 077
 
 : "${MINIO_URL:?MINIO_URL is required}"
-: "${MINIO_ROOT_USER:?MINIO backup username is required}"
-: "${MINIO_ROOT_PASSWORD:?MINIO backup password is required}"
+: "${MINIO_BACKUP_USER:?MINIO backup username is required}"
+: "${MINIO_BACKUP_PASSWORD:?MINIO backup password is required}"
 BACKUP_DIR="${BACKUP_DIR:-/app/backups/minio}"
 RETENTION_DAYS="${BACKUP_RETENTION_DAYS:-7}"
 STAMP="$(date -u +%Y%m%dT%H%M%SZ)"
