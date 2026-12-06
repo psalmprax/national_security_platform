@@ -44,6 +44,8 @@ jobs:
       MINIO_INTERNAL_DNS: minio.internal.example.invalid
       MINIO_TLS_CERT_DIR: /tmp/nsp-compose-validation/minio-tls
       MINIO_URL: https://minio.internal.example.invalid:9000
+      MINIO_APP_USER: ci-app
+      MINIO_APP_PASSWORD: ci-app-password
       MINIO_BACKUP_USER: ci-backup
       MINIO_BACKUP_PASSWORD: ci-backup-password
       MINIO_ROOT_USER: ci-minio-root
