@@ -14,7 +14,7 @@ import (
 // RegisterIntelligenceCapabilityRoutes exposes aggregate-only intelligence
 // views. The route is intentionally permission-gated and read-only.
 func RegisterIntelligenceCapabilityRoutes(r chi.Router, pool *pgxpool.Pool) {
-	r.With(middleware.RequirePermission("alerts.read")).Get("/api/v1/intelligence/capabilities", handleIntelligenceCapabilities(pool))
+	r.With(middleware.RequirePermission("intelligence.read")).Get("/api/v1/intelligence/capabilities", handleIntelligenceCapabilities(pool))
 }
 
 func handleIntelligenceCapabilities(pool *pgxpool.Pool) http.HandlerFunc {
