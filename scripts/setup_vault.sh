@@ -84,7 +84,9 @@ vault auth enable approle >/dev/null 2>&1 || true
 vault write auth/approle/role/core-api \
   token_policies=core-api-policy \
   token_ttl=1h \
-  token_max_ttl=4h >/dev/null
+  token_max_ttl=4h \
+  secret_id_ttl=1h \
+  secret_id_num_uses=1 >/dev/null
 
 role_id=$(vault read -field=role_id auth/approle/role/core-api/role-id)
 secret_id=$(vault write -f -field=secret_id auth/approle/role/core-api/secret-id)
