@@ -1,31 +1,44 @@
 package handlers
 
 import (
+	"bytes"
 	"crypto/sha256"
+	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io"
 	"net/http"
+	"strings"
 	"time"
+
+	"national_security_platform/backend/core-api/internal/evidence"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
-// EvidenceLedgerEntry represents an immutable chain-linked evidence record
+// EvidenceLedgerEntry exposes signed provenance metadata, never the source
+// evidence content or any private signing material.
 type EvidenceLedgerEntry struct {
-	ID           uuid.UUID       `json:"id"`
-	EntityType   string          `json:"entity_type"`
-	EntityID     uuid.UUID       `json:"entity_id"`
-	ContentHash  string          `json:"content_hash"`
-	PreviousHash string          `json:"previous_hash"`
-	RecordedBy   *uuid.UUID      `json:"recorded_by,omitempty"`
-	Metadata     json.RawMessage `json:"metadata,omitempty"`
-	CreatedAt    time.Time       `json:"created_at"`
+	ID              uuid.UUID       `json:"id"`
+	Sequence        int64           `json:"sequence"`
+	EntityType      string          `json:"entity_type"`
+	EntityID        uuid.UUID       `json:"entity_id"`
+	ContentHash     string          `json:"content_hash"`
+	PreviousHash    string          `json:"previous_hash"`
+	RecordHash      string          `json:"record_hash,omitempty"`
+	Signature       string          `json:"signature,omitempty"`
+	KeyID           string          `json:"key_id,omitempty"`
+	IntegrityVersion int            `json:"integrity_version"`
+	RecordedBy      *uuid.UUID      `json:"recorded_by,omitempty"`
+	Metadata        json.RawMessage `json:"metadata,omitempty"`
+	CreatedAt       time.Time       `json:"created_at"`
 }
 
-// RecordEvidenceRequest represents the payload for recording evidence
 type RecordEvidenceRequest struct {
 	EntityType string          `json:"entity_type"`
 	EntityID   string          `json:"entity_id"`
@@ -33,155 +46,255 @@ type RecordEvidenceRequest struct {
 	Metadata   json.RawMessage `json:"metadata,omitempty"`
 }
 
-// RegisterEvidenceLedgerRoutes registers the evidence ledger API routes
 func RegisterEvidenceLedgerRoutes(r chi.Router, pool *pgxpool.Pool) {
 	r.Get("/api/v1/evidence/ledger", handleGetLedger(pool))
 	r.Post("/api/v1/evidence/record", handleRecordEvidence(pool))
 	r.Get("/api/v1/evidence/verify/{hash}", handleVerifyEvidence(pool))
 }
 
+const evidenceLedgerColumns = `id, sequence, entity_type, entity_id, content_hash,
+	previous_hash, record_hash, signature, key_id, integrity_version,
+	recorded_by, metadata, created_at`
+
+func scanEvidenceEntry(row interface{ Scan(...any) error }) (EvidenceLedgerEntry, error) {
+	var entry EvidenceLedgerEntry
+	err := row.Scan(
+		&entry.ID, &entry.Sequence, &entry.EntityType, &entry.EntityID,
+		&entry.ContentHash, &entry.PreviousHash, &entry.RecordHash,
+		&entry.Signature, &entry.KeyID, &entry.IntegrityVersion,
+		&entry.RecordedBy, &entry.Metadata, &entry.CreatedAt,
+	)
+	return entry, err
+}
+
 func handleGetLedger(pool *pgxpool.Pool) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		entityType := r.URL.Query().Get("entity_type")
-		entityID := r.URL.Query().Get("entity_id")
-
-		query := `SELECT id, entity_type, entity_id, content_hash, previous_hash, recorded_by, metadata, created_at
-			FROM evidence_ledger ORDER BY created_at DESC LIMIT 100`
-		args := []interface{}{}
-
+		entityType := strings.TrimSpace(r.URL.Query().Get("entity_type"))
+		entityID := strings.TrimSpace(r.URL.Query().Get("entity_id"))
+		query := `SELECT ` + evidenceLedgerColumns + ` FROM evidence_ledger ORDER BY sequence DESC LIMIT 100`
+		args := []any{}
 		if entityType != "" && entityID != "" {
-			query = `SELECT id, entity_type, entity_id, content_hash, previous_hash, recorded_by, metadata, created_at
-				FROM evidence_ledger WHERE entity_type = $1 AND entity_id = $2 ORDER BY created_at DESC LIMIT 100`
-			args = append(args, entityType, entityID)
+			parsedID, err := uuid.Parse(entityID)
+			if err != nil {
+				respondJSON(w, http.StatusBadRequest, map[string]string{"error": "Invalid entity_id format"})
+				return
+			}
+			query = `SELECT ` + evidenceLedgerColumns + ` FROM evidence_ledger
+				WHERE entity_type = $1 AND entity_id = $2 ORDER BY sequence DESC LIMIT 100`
+			args = append(args, entityType, parsedID)
 		}
-
 		rows, err := pool.Query(r.Context(), query, args...)
 		if err != nil {
-			respondJSON(w, http.StatusInternalServerError, map[string]string{"error": "Failed to query ledger"})
+			respondJSON(w, http.StatusInternalServerError, map[string]string{"error": "Failed to query evidence ledger"})
 			return
 		}
 		defer rows.Close()
-
-		entries := []EvidenceLedgerEntry{}
+		entries := make([]EvidenceLedgerEntry, 0, 100)
 		for rows.Next() {
-			var e EvidenceLedgerEntry
-			if err := rows.Scan(&e.ID, &e.EntityType, &e.EntityID, &e.ContentHash, &e.PreviousHash, &e.RecordedBy, &e.Metadata, &e.CreatedAt); err != nil {
-				continue
+			entry, scanErr := scanEvidenceEntry(rows)
+			if scanErr != nil {
+				respondJSON(w, http.StatusInternalServerError, map[string]string{"error": "Failed to read evidence ledger"})
+				return
 			}
-			entries = append(entries, e)
+			entries = append(entries, entry)
 		}
-
-		respondJSON(w, http.StatusOK, map[string]interface{}{
-			"entries": entries,
-			"count":   len(entries),
-		})
+		if err := rows.Err(); err != nil {
+			respondJSON(w, http.StatusInternalServerError, map[string]string{"error": "Failed while reading evidence ledger"})
+			return
+		}
+		respondJSON(w, http.StatusOK, map[string]any{"entries": entries, "count": len(entries)})
 	}
 }
 
 func handleRecordEvidence(pool *pgxpool.Pool) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
+		r.Body = http.MaxBytesReader(w, r.Body, 2<<20)
+		decoder := json.NewDecoder(r.Body)
+		decoder.DisallowUnknownFields()
 		var req RecordEvidenceRequest
-		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		if err := decoder.Decode(&req); err != nil {
 			respondJSON(w, http.StatusBadRequest, map[string]string{"error": "Invalid request body"})
 			return
 		}
-
-		if req.EntityType == "" || req.EntityID == "" || req.Content == "" {
-			respondJSON(w, http.StatusBadRequest, map[string]string{"error": "entity_type, entity_id, and content are required"})
+		var extra any
+		if err := decoder.Decode(&extra); err != io.EOF {
+			respondJSON(w, http.StatusBadRequest, map[string]string{"error": "Request must contain one JSON object"})
 			return
 		}
-
+		req.EntityType = strings.TrimSpace(req.EntityType)
+		req.EntityID = strings.TrimSpace(req.EntityID)
+		if req.EntityType == "" || len(req.EntityType) > 50 || req.EntityID == "" || req.Content == "" {
+			respondJSON(w, http.StatusBadRequest, map[string]string{"error": "entity_type, entity_id and content are required"})
+			return
+		}
 		entityID, err := uuid.Parse(req.EntityID)
 		if err != nil {
 			respondJSON(w, http.StatusBadRequest, map[string]string{"error": "Invalid entity_id format"})
 			return
 		}
-
-		// Generate SHA-256 hash of the content
-		hash := sha256.Sum256([]byte(req.Content))
-		contentHash := hex.EncodeToString(hash[:])
-
-		// Get the previous hash for chain linking
-		var previousHash string
-		err = pool.QueryRow(r.Context(),
-			`SELECT content_hash FROM evidence_ledger ORDER BY created_at DESC LIMIT 1`,
-		).Scan(&previousHash)
+		signer, err := evidence.LoadSignerFromEnv()
 		if err != nil {
-			previousHash = "GENESIS"
-		}
-
-		// Get actor from context
-		var recordedBy *uuid.UUID
-		if userID, ok := r.Context().Value("user_id").(uuid.UUID); ok {
-			recordedBy = &userID
-		}
-
-		metadata := req.Metadata
-		if metadata == nil {
-			metadata = json.RawMessage(`{}`)
-		}
-
-		// Insert the immutable record
-		var id uuid.UUID
-		var createdAt time.Time
-		err = pool.QueryRow(r.Context(),
-			`INSERT INTO evidence_ledger (entity_type, entity_id, content_hash, previous_hash, recorded_by, metadata)
-			 VALUES ($1, $2, $3, $4, $5, $6)
-			 RETURNING id, created_at`,
-			req.EntityType, entityID, contentHash, previousHash, recordedBy, metadata,
-		).Scan(&id, &createdAt)
-		if err != nil {
-			respondJSON(w, http.StatusInternalServerError, map[string]string{"error": fmt.Sprintf("Failed to record evidence: %v", err)})
+			respondJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "Evidence signing is not configured"})
 			return
 		}
+		metadata := req.Metadata
+		if len(bytes.TrimSpace(metadata)) == 0 { metadata = json.RawMessage(`{}`) }
+		contentDigest := sha256.Sum256([]byte(req.Content))
+		contentHash := hex.EncodeToString(contentDigest[:])
+		now := time.Now().UTC()
 
-		respondJSON(w, http.StatusCreated, map[string]interface{}{
-			"id":            id,
-			"content_hash":  contentHash,
-			"previous_hash": previousHash,
-			"chain_valid":   true,
-			"created_at":    createdAt,
+		var recordedBy *uuid.UUID
+		var actorID string
+		if userID, ok := r.Context().Value("user_id").(uuid.UUID); ok {
+			recordedBy = &userID
+			actorID = userID.String()
+		}
+
+		// Serialize all writers through the single state row. CockroachDB may
+		// abort a contending serializable transaction; in that case we fail
+		// closed and ask the caller to retry rather than fork the chain.
+		tx, err := pool.BeginTx(r.Context(), pgx.TxOptions{IsoLevel: pgx.Serializable})
+		if err != nil {
+			respondJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "Evidence store is unavailable"})
+			return
+		}
+		defer tx.Rollback(r.Context())
+		var head string
+		var sequence int64
+		if err := tx.QueryRow(r.Context(), `SELECT head_hash, next_sequence FROM evidence_chain_state WHERE chain_id = 'GLOBAL' FOR UPDATE`).Scan(&head, &sequence); err != nil {
+			respondJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "Evidence chain state is unavailable"})
+			return
+		}
+		publicKey := base64.StdEncoding.EncodeToString(signer.PublicKey)
+		if _, err := tx.Exec(r.Context(), `
+			INSERT INTO evidence_signing_keys (key_id, public_key, status)
+			VALUES ($1, $2, 'ACTIVE') ON CONFLICT (key_id) DO NOTHING`, signer.KeyID, publicKey); err != nil {
+			respondJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "Evidence signing key registry is unavailable"})
+			return
+		}
+		var registeredKey, keyStatus string
+		if err := tx.QueryRow(r.Context(), `SELECT public_key, status FROM evidence_signing_keys WHERE key_id = $1`, signer.KeyID).Scan(&registeredKey, &keyStatus); err != nil ||
+			registeredKey != publicKey || keyStatus != "ACTIVE" {
+			respondJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "Evidence signing key is not active or does not match its registry entry"})
+			return
+		}
+		record := evidence.Record{
+			Sequence: sequence, ID: uuid.NewString(), EntityType: req.EntityType,
+			EntityID: entityID.String(), ContentHash: contentHash, PreviousHash: head,
+			RecordedBy: actorID, Metadata: metadata, CreatedAt: now,
+		}
+		signed, err := signer.Sign(record)
+		if err != nil {
+			respondJSON(w, http.StatusBadRequest, map[string]string{"error": "Evidence metadata or signing configuration is invalid"})
+			return
+		}
+		if err := evidence.Verify(signed, head, signer.PublicKey); err != nil {
+			respondJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "Evidence signature self-check failed"})
+			return
+		}
+		var id uuid.UUID
+		err = tx.QueryRow(r.Context(), `
+			INSERT INTO evidence_ledger
+			(sequence, entity_type, entity_id, content_hash, previous_hash, record_hash,
+			 signature, key_id, integrity_version, recorded_by, metadata, created_at)
+			VALUES ($1,$2,$3,$4,$5,$6,$7,$8,1,$9,$10,$11)
+			RETURNING id`,
+			sequence, req.EntityType, entityID, contentHash, head, signed.RecordHash,
+			signed.Signature, signed.KeyID, recordedBy, metadata, now,
+		).Scan(&id)
+		if err != nil {
+			respondJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "Could not append evidence; retry the request"})
+			return
+		}
+		if _, err := tx.Exec(r.Context(), `
+			UPDATE evidence_chain_state SET head_hash = $1, next_sequence = $2, updated_at = now()
+			WHERE chain_id = 'GLOBAL'`, signed.RecordHash, sequence+1); err != nil {
+			respondJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "Could not advance evidence chain; retry the request"})
+			return
+		}
+		if err := tx.Commit(r.Context()); err != nil {
+			respondJSON(w, http.StatusConflict, map[string]string{"error": "Concurrent evidence append; retry the request"})
+			return
+		}
+		respondJSON(w, http.StatusCreated, map[string]any{
+			"id": id, "sequence": sequence, "content_hash": contentHash,
+			"previous_hash": head, "record_hash": signed.RecordHash,
+			"signature": signed.Signature, "key_id": signed.KeyID,
+			"integrity_version": 1, "chain_valid": true, "created_at": now,
 		})
 	}
 }
 
 func handleVerifyEvidence(pool *pgxpool.Pool) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		hashParam := chi.URLParam(r, "hash")
+		hashParam := strings.TrimSpace(chi.URLParam(r, "hash"))
 		if hashParam == "" {
 			respondJSON(w, http.StatusBadRequest, map[string]string{"error": "hash parameter required"})
 			return
 		}
-
-		var entry EvidenceLedgerEntry
-		err := pool.QueryRow(r.Context(),
-			`SELECT id, entity_type, entity_id, content_hash, previous_hash, recorded_by, metadata, created_at
-			 FROM evidence_ledger WHERE content_hash = $1`,
-			hashParam,
-		).Scan(&entry.ID, &entry.EntityType, &entry.EntityID, &entry.ContentHash, &entry.PreviousHash, &entry.RecordedBy, &entry.Metadata, &entry.CreatedAt)
+		entry, err := scanEvidenceEntry(pool.QueryRow(r.Context(),
+			`SELECT `+evidenceLedgerColumns+` FROM evidence_ledger WHERE content_hash = $1 ORDER BY sequence DESC LIMIT 1`, hashParam))
 		if err != nil {
-			respondJSON(w, http.StatusNotFound, map[string]interface{}{
-				"verified": false,
-				"error":    "Evidence hash not found in ledger",
+			if errors.Is(err, pgx.ErrNoRows) {
+				respondJSON(w, http.StatusNotFound, map[string]any{"verified": false, "error": "Evidence hash not found"})
+				return
+			}
+			respondJSON(w, http.StatusInternalServerError, map[string]string{"error": "Evidence lookup failed"})
+			return
+		}
+		if entry.IntegrityVersion != 1 || entry.RecordHash == "" || entry.Signature == "" || entry.KeyID == "" {
+			respondJSON(w, http.StatusOK, map[string]any{
+				"verified": false, "integrity_state": "LEGACY_UNSIGNED",
+				"reason": "This historical row predates canonical hashes and cryptographic signing",
+				"entry": entry,
 			})
 			return
 		}
 
-		// Verify chain integrity by checking the previous hash exists
-		chainValid := entry.PreviousHash == "GENESIS"
-		if !chainValid {
-			var count int
-			_ = pool.QueryRow(r.Context(),
-				`SELECT COUNT(*) FROM evidence_ledger WHERE content_hash = $1`,
-				entry.PreviousHash,
-			).Scan(&count)
-			chainValid = count > 0
+		expectedPrevious := "GENESIS"
+		if entry.Sequence > 1 {
+			err := pool.QueryRow(r.Context(), `SELECT COALESCE(NULLIF(record_hash, ''), content_hash)
+				FROM evidence_ledger WHERE sequence = $1`, entry.Sequence-1).Scan(&expectedPrevious)
+			if err != nil {
+				respondJSON(w, http.StatusOK, map[string]any{"verified": false, "chain_valid": false, "integrity_state": "BROKEN_CHAIN", "entry": entry})
+				return
+			}
 		}
-
-		respondJSON(w, http.StatusOK, map[string]interface{}{
-			"verified":    true,
-			"chain_valid": chainValid,
-			"entry":       entry,
+		var encodedPublicKey, keyStatus string
+		if err := pool.QueryRow(r.Context(), `SELECT public_key, status FROM evidence_signing_keys WHERE key_id = $1`, entry.KeyID).Scan(&encodedPublicKey, &keyStatus); err != nil || keyStatus == "REVOKED" {
+			respondJSON(w, http.StatusOK, map[string]any{"verified": false, "chain_valid": false, "integrity_state": "SIGNING_KEY_UNAVAILABLE_OR_REVOKED", "entry": entry})
+			return
+		}
+		publicKey, err := evidence.DecodePublicKey(encodedPublicKey)
+		if err != nil {
+			respondJSON(w, http.StatusOK, map[string]any{"verified": false, "chain_valid": false, "integrity_state": "INVALID_PUBLIC_KEY", "entry": entry})
+			return
+		}
+		record := evidence.Record{
+			Sequence: entry.Sequence, ID: entry.ID.String(), EntityType: entry.EntityType,
+			EntityID: entry.EntityID.String(), ContentHash: entry.ContentHash,
+			PreviousHash: entry.PreviousHash, Metadata: entry.Metadata,
+			CreatedAt: entry.CreatedAt, RecordHash: entry.RecordHash,
+			Signature: entry.Signature, KeyID: entry.KeyID,
+		}
+		if err := evidence.Verify(record, expectedPrevious, publicKey); err != nil {
+			respondJSON(w, http.StatusOK, map[string]any{"verified": false, "chain_valid": false, "integrity_state": "VERIFICATION_FAILED", "reason": err.Error(), "entry": entry})
+			return
+		}
+		respondJSON(w, http.StatusOK, map[string]any{
+			"verified": true, "chain_valid": true, "integrity_state": "SIGNED",
+			"anchored_to_legacy_unsigned_record": entry.Sequence > 1 && isLegacyPredecessor(pool, r, entry.Sequence),
+			"entry": entry,
 		})
 	}
 }
+
+func isLegacyPredecessor(pool *pgxpool.Pool, r *http.Request, sequence int64) bool {
+	var version int
+	if err := pool.QueryRow(r.Context(), `SELECT integrity_version FROM evidence_ledger WHERE sequence = $1`, sequence-1).Scan(&version); err != nil {
+		return false
+	}
+	return version == 0
+}
+
+var _ = fmt.Sprintf
