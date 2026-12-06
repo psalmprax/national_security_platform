@@ -1,0 +1,22 @@
+name: Backup archive integrity tests
+
+on:
+  pull_request:
+    branches: [stage]
+  push:
+    branches: [stage]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  archive-integrity:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Test encrypted database and MinIO archive verification
+        run: |
+          chmod +x backend/backup-runner/scripts/verify_backup_archive.sh
+          chmod +x backend/backup-runner/tests/test_backup_archive_verify.sh
+          backend/backup-runner/tests/test_backup_archive_verify.sh
