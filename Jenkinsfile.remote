@@ -22,14 +22,14 @@ pipeline {
                     script {
                         echo "Preparing remote deployment on ${REMOTE_HOST}..."
                         // Create deploy directory on remote
-                        sh "ssh -i ${SSH_KEY_PATH} -o StrictHostKeyChecking=no ${REMOTE_USER}@${REMOTE_HOST} 'mkdir -p ${DEPLOY_DIR}'"
+                        sh "ssh -i ${SSH_KEY_PATH} -o StrictHostKeyChecking=yes -o UserKnownHostsFile=${SSH_KNOWN_HOSTS_FILE} ${REMOTE_USER}@${REMOTE_HOST} 'mkdir -p ${DEPLOY_DIR}'"
                         
                         // Sync files to remote via rsync
-                        sh "rsync -avz -e 'ssh -i ${SSH_KEY_PATH} -o StrictHostKeyChecking=no' --exclude '.git' --exclude 'venv' --exclude '__pycache__' . ${REMOTE_USER}@${REMOTE_HOST}:${DEPLOY_DIR}"
+                        sh "rsync -avz -e 'ssh -i ${SSH_KEY_PATH} -o StrictHostKeyChecking=yes -o UserKnownHostsFile=${SSH_KNOWN_HOSTS_FILE}' --exclude '.git' --exclude 'venv' --exclude '__pycache__' . ${REMOTE_USER}@${REMOTE_HOST}:${DEPLOY_DIR}"
                         
                         // Generate certificates on the remote host if they don't exist
                         echo "Ensuring certificates are present on remote..."
-                        sh "ssh -i ${SSH_KEY_PATH} -o StrictHostKeyChecking=no ${REMOTE_USER}@${REMOTE_HOST} 'cd ${DEPLOY_DIR} && chmod +x scripts/generate_certs.sh && ./scripts/generate_certs.sh'"
+                        sh "ssh -i ${SSH_KEY_PATH} -o StrictHostKeyChecking=yes -o UserKnownHostsFile=${SSH_KNOWN_HOSTS_FILE} ${REMOTE_USER}@${REMOTE_HOST} 'cd ${DEPLOY_DIR} && chmod +x scripts/generate_certs.sh && ./scripts/generate_certs.sh'"
                     }
                 }
             }
@@ -41,35 +41,20 @@ pipeline {
                     script {
                         echo "Restarting Docker Compose services..."
                         sh """
-                            ssh -i ${SSH_KEY_PATH} -o StrictHostKeyChecking=no ${REMOTE_USER}@${REMOTE_HOST} '
+                            ssh -i ${SSH_KEY_PATH} -o StrictHostKeyChecking=yes -o UserKnownHostsFile=${SSH_KNOWN_HOSTS_FILE} ${REMOTE_USER}@${REMOTE_HOST} '
                                 cd ${DEPLOY_DIR}
-                                # Ensure .env exists with proper values - copy from example if needed
-                                if [ ! -f .env ]; then 
-                                    cp .env.example .env
-                                fi
-                                # Generate secrets if missing in .env
-                                source .env 2>/dev/null || true
-                                if [ -z "\${JWT_SECRET}" ]; then
-                                    echo "JWT_SECRET=\$(openssl rand -base64 32)" >> .env
-                                fi
-                                if [ -z "\${MASTER_ENCRYPTION_KEY}" ]; then
-                                    echo "MASTER_ENCRYPTION_KEY=\$(openssl rand -hex 16 | base64)" >> .env
-                                fi
-                                if [ -z "\${VAULT_ROLE_ID}" ]; then
-                                    echo "VAULT_ROLE_ID=16296aec-baed-fee5-e859-21daf3afc67e" >> .env
-                                fi
-                                if [ -z "\${VAULT_SECRET_ID}" ]; then
-                                    echo "VAULT_SECRET_ID=1a497874-91b0-79d2-89bc-add1621ebc74" >> .env
-                                fi
-                                if [ -z "\${VAULT_DEV_ROOT_TOKEN}" ]; then
-                                    echo "VAULT_DEV_ROOT_TOKEN=root" >> .env
-                                fi
-                                if [ -z "\${MINIO_ROOT_PASSWORD}" ]; then
-                                    echo "MINIO_ROOT_PASSWORD=change_this_password_123" >> .env
-                                fi
-                                if [ -z "\${NATS_TOKEN}" ]; then
-                                    echo "NATS_TOKEN=nats_token_change_immediately" >> .env
-                                fi
+                                # Production deployments must provision the environment file
+                                # from the approved secret manager before this pipeline runs.
+                                test -s .env || { echo "Missing provisioned deployment .env" >&2; exit 1; }
+                                set -a
+                                . ./.env
+                                set +a
+                                : "${JWT_SECRET:?JWT_SECRET is required}"
+                                : "${MASTER_ENCRYPTION_KEY:?MASTER_ENCRYPTION_KEY is required}"
+                                : "${VAULT_ROLE_ID:?VAULT_ROLE_ID is required}"
+                                : "${VAULT_SECRET_ID:?VAULT_SECRET_ID is required}"
+                                : "${MINIO_ROOT_PASSWORD:?MINIO_ROOT_PASSWORD is required}"
+                                : "${NATS_TOKEN:?NATS_TOKEN is required}"
                                 docker-compose down --remove-orphans
                                 docker-compose build
                                 docker-compose up -d
@@ -86,7 +71,7 @@ pipeline {
                     script {
                         echo "Seeding CockroachDB with platform data..."
                         sh """
-                            ssh -i ${SSH_KEY_PATH} -o StrictHostKeyChecking=no ${REMOTE_USER}@${REMOTE_HOST} '
+                            ssh -i ${SSH_KEY_PATH} -o StrictHostKeyChecking=yes -o UserKnownHostsFile=${SSH_KNOWN_HOSTS_FILE} ${REMOTE_USER}@${REMOTE_HOST} '
                                 cd ${DEPLOY_DIR}
                                 chmod +x seed_database.sh
                                 ./seed_database.sh
@@ -103,7 +88,7 @@ pipeline {
                     script {
                         echo "Verifying service health..."
                         // Check if Gateway is responding on port 8443
-                        sh "ssh -i ${SSH_KEY_PATH} -o StrictHostKeyChecking=no ${REMOTE_USER}@${REMOTE_HOST} 'curl -sk https://localhost:8443/health/core || (echo \"Health check failed\" && exit 1)'"
+                        sh "ssh -i ${SSH_KEY_PATH} -o StrictHostKeyChecking=yes -o UserKnownHostsFile=${SSH_KNOWN_HOSTS_FILE} ${REMOTE_USER}@${REMOTE_HOST} 'curl -sk https://localhost:8443/health/core || (echo \"Health check failed\" && exit 1)'"
                     }
                 }
             }
