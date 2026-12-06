@@ -6,21 +6,21 @@
 services:
   core-api:
     environment:
-      ENV: production
-      NSP_ALLOW_DEFAULT_PASSWORD: "false"
-      ALLOWED_ORIGINS: ${ALLOWED_ORIGINS:?Set ALLOWED_ORIGINS to approved HTTPS origins}
-      MQTT_PUBLIC_TLS: "true"
-      MQTT_PUBLIC_HOST: ${MQTT_PUBLIC_HOST:?Set public MQTT DNS name}
-      MQTT_PUBLIC_PORT: ${MQTT_PUBLIC_PORT:-8883}
-      VAULT_ADDR: ${VAULT_ADDR:?Set an HTTPS Vault address}
-      VAULT_ROLE_ID: ${VAULT_ROLE_ID:?Set Vault AppRole role ID}
-      VAULT_SECRET_ID: ${VAULT_SECRET_ID:?Set Vault AppRole secret ID}
-      NATS_URL: ${NATS_URL:?Set authenticated NATS_URL}
-      NATS_AUTH_URL: ${NATS_AUTH_URL:?Set authenticated NATS_AUTH_URL}
-      NATS_SYS_URL: ${NATS_SYS_URL:?Set authenticated NATS_SYS_URL}
-      GRPC_CA_CERT: /etc/grpc-certs/ca.crt
-      GRPC_CLIENT_CERT: /etc/grpc-certs/core-api.crt
-      GRPC_CLIENT_KEY: /etc/grpc-certs/core-api.key
+      - ENV=production
+      - NSP_ALLOW_DEFAULT_PASSWORD=false
+      - ALLOWED_ORIGINS=${ALLOWED_ORIGINS:?Set ALLOWED_ORIGINS to approved HTTPS origins}
+      - MQTT_PUBLIC_TLS=true
+      - MQTT_PUBLIC_HOST=${MQTT_PUBLIC_HOST:?Set public MQTT DNS name}
+      - MQTT_PUBLIC_PORT=${MQTT_PUBLIC_PORT:-8883}
+      - VAULT_ADDR=${VAULT_ADDR:?Set an HTTPS Vault address}
+      - VAULT_ROLE_ID=${VAULT_ROLE_ID:?Set Vault AppRole role ID}
+      - VAULT_SECRET_ID=${VAULT_SECRET_ID:?Set Vault AppRole secret ID}
+      - NATS_URL=${NATS_URL:?Set authenticated NATS_URL}
+      - NATS_AUTH_URL=${NATS_AUTH_URL:?Set authenticated NATS_AUTH_URL}
+      - NATS_SYS_URL=${NATS_SYS_URL:?Set authenticated NATS_SYS_URL}
+      - GRPC_CA_CERT=/etc/grpc-certs/ca.crt
+      - GRPC_CLIENT_CERT=/etc/grpc-certs/core-api.crt
+      - GRPC_CLIENT_KEY=/etc/grpc-certs/core-api.key
     volumes:
       - ${GRPC_CERTS_DIR:-./grpc-certs}/ca.crt:/etc/grpc-certs/ca.crt:ro
       - ${GRPC_CERTS_DIR:-./grpc-certs}/core-api.crt:/etc/grpc-certs/core-api.crt:ro
@@ -28,11 +28,11 @@ services:
 
   intelligence-service:
     environment:
-      ENV: production
-      NATS_URL: ${NATS_URL:?Set authenticated NATS_URL}
-      GRPC_CA_CERT: /etc/grpc-certs/ca.crt
-      GRPC_SERVER_CERT: /etc/grpc-certs/intelligence-service.crt
-      GRPC_SERVER_KEY: /etc/grpc-certs/intelligence-service.key
+      - ENV=production
+      - NATS_URL=${NATS_URL:?Set authenticated NATS_URL}
+      - GRPC_CA_CERT=/etc/grpc-certs/ca.crt
+      - GRPC_SERVER_CERT=/etc/grpc-certs/intelligence-service.crt
+      - GRPC_SERVER_KEY=/etc/grpc-certs/intelligence-service.key
     volumes:
       - ${GRPC_CERTS_DIR:-./grpc-certs}/ca.crt:/etc/grpc-certs/ca.crt:ro
       - ${GRPC_CERTS_DIR:-./grpc-certs}/intelligence-service.crt:/etc/grpc-certs/intelligence-service.crt:ro
