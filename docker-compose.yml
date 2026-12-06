@@ -9,15 +9,15 @@ services:
       - PORT=8080
       - GRPC_PORT=50051
       - DATABASE_URL=postgresql://root@cockroachdb:26257/defaultdb?sslmode=verify-ca&sslrootcert=/etc/ssl/certs/ca.crt&sslcert=/etc/ssl/certs/client.root.crt&sslkey=/etc/ssl/certs/client.root.key
-      - NATS_URL=nats://${NATS_TOKEN:-nats_token_change_immediately}@nats:4222
+      - NATS_URL=nats://${NATS_TOKEN:?Set NATS_TOKEN in the deployment environment}@nats:4222
       - INTELLIGENCE_SERVICE_URL=intelligence-service:50051
-      - JWT_SECRET=${JWT_SECRET}
-      - MASTER_ENCRYPTION_KEY=${MASTER_ENCRYPTION_KEY}
-      - ALLOWED_ORIGINS=http://localhost:8085,http://localhost:3000,http://130.61.26.105:8086,http://130.61.26.105:3000,http://130.61.26.105:3001
+      - JWT_SECRET=${JWT_SECRET:?Set JWT_SECRET in the deployment environment}
+      - MASTER_ENCRYPTION_KEY=${MASTER_ENCRYPTION_KEY:?Set MASTER_ENCRYPTION_KEY in the deployment environment}
+      - ALLOWED_ORIGINS=http://localhost:8085,http://localhost:3000,\${NEXT_PUBLIC_BASE_URL:?Set NEXT_PUBLIC_BASE_URL},http://130.61.26.105:3000,http://130.61.26.105:3001
       # Vault Integration (AppRole)
       - VAULT_ADDR=${VAULT_ADDR:-http://vault:8200}
-      - VAULT_ROLE_ID=${VAULT_ROLE_ID}
-      - VAULT_SECRET_ID=${VAULT_SECRET_ID}
+      - VAULT_ROLE_ID=${VAULT_ROLE_ID:?Set VAULT_ROLE_ID in the deployment environment}
+      - VAULT_SECRET_ID=${VAULT_SECRET_ID:?Set VAULT_SECRET_ID in the deployment environment}
       - OTEL_EXPORTER_OTLP_ENDPOINT=http://jaeger:4317
       - OTEL_SERVICE_NAME=core-api
     volumes:
@@ -44,7 +44,7 @@ services:
       - "8002:8000"
     environment:
       - ENV=development
-      - NATS_URL=nats://${NATS_TOKEN:-nats_token_change_immediately}@nats:4222
+      - NATS_URL=nats://${NATS_TOKEN:?Set NATS_TOKEN in the deployment environment}@nats:4222
       - DATABASE_URL=postgresql://root@cockroachdb:26257/defaultdb?sslmode=verify-ca&sslrootcert=/etc/ssl/certs/ca.crt&sslcert=/etc/ssl/certs/client.root.crt&sslkey=/etc/ssl/certs/client.root.key
       - PROTOCOL_BUFFERS_PYTHON_IMPLEMENTATION=python
       - OTEL_EXPORTER_OTLP_ENDPOINT=http://jaeger:4317
@@ -141,14 +141,14 @@ services:
       dockerfile: Dockerfile
       args:
         - NEXT_PUBLIC_MAPBOX_TOKEN=${NEXT_PUBLIC_MAPBOX_TOKEN:-pk.eyJ1IjoicHNhbG1wcmF4IiwiYSI6ImNta3lsdnNtajA4M2ozZXM2Mnd0cWF0OHMifQ.mI66qXgyqyh6kRVSoJYLhQ}
-        - NEXT_PUBLIC_API_URL=http://130.61.26.105:8086/api/v1
-        - NEXT_PUBLIC_BASE_URL=http://130.61.26.105:8086
+        - NEXT_PUBLIC_API_URL=\${NEXT_PUBLIC_API_URL:?Set NEXT_PUBLIC_API_URL}
+        - NEXT_PUBLIC_BASE_URL=\${NEXT_PUBLIC_BASE_URL:?Set NEXT_PUBLIC_BASE_URL}
     # Ports removed: Now accessible via gateway
     environment:
       - NEXT_PUBLIC_MAPBOX_TOKEN=${NEXT_PUBLIC_MAPBOX_TOKEN:-pk.eyJ1IjoicHNhbG1wcmF4IiwiYSI6ImNta3lsdnNtajA4M2ozZXM2Mnd0cWF0OHMifQ.mI66qXgyqyh6kRVSoJYLhQ}
-      - NEXT_PUBLIC_API_URL=http://130.61.26.105:8086/api/v1
-      - NEXT_PUBLIC_BASE_URL=http://130.61.26.105:8086
-      - JWT_SECRET=${JWT_SECRET}
+      - NEXT_PUBLIC_API_URL=\${NEXT_PUBLIC_API_URL:?Set NEXT_PUBLIC_API_URL}
+      - NEXT_PUBLIC_BASE_URL=\${NEXT_PUBLIC_BASE_URL:?Set NEXT_PUBLIC_BASE_URL}
+      - JWT_SECRET=${JWT_SECRET:?Set JWT_SECRET in the deployment environment}
     depends_on:
       - core-api
     networks:
