@@ -43,6 +43,7 @@ type canonicalRecord struct {
 	RecordedBy   string          `json:"recorded_by,omitempty"`
 	Metadata     json.RawMessage `json:"metadata"`
 	CreatedAt    string          `json:"created_at"`
+	KeyID        string          `json:"key_id,omitempty"`
 }
 
 
@@ -108,7 +109,7 @@ func CanonicalBytes(record Record) ([]byte, error) {
 		Sequence: record.Sequence, ID: record.ID, EntityType: record.EntityType, EntityID: record.EntityID,
 		ContentHash: record.ContentHash, PreviousHash: record.PreviousHash,
 		RecordedBy: record.RecordedBy, Metadata: metadata,
-		CreatedAt: record.CreatedAt.UTC().Format(time.RFC3339Nano),
+		CreatedAt: record.CreatedAt.UTC().Format(time.RFC3339Nano), KeyID: record.KeyID,
 	}
 	return json.Marshal(payload)
 }
@@ -123,10 +124,10 @@ func Hash(record Record) (string, error) {
 func Sign(record Record, privateKey ed25519.PrivateKey, keyID string) (Record, error) {
 	if len(privateKey) != ed25519.PrivateKeySize { return Record{}, fmt.Errorf("invalid Ed25519 private key length") }
 	if strings.TrimSpace(keyID) == "" { return Record{}, fmt.Errorf("evidence signing key id is required") }
+	record.KeyID = keyID
 	hash, err := Hash(record)
 	if err != nil { return Record{}, err }
 	record.RecordHash = hash
-	record.KeyID = keyID
 	record.Signature = base64.StdEncoding.EncodeToString(ed25519.Sign(privateKey, []byte(hash)))
 	return record, nil
 }
