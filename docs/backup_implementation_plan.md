@@ -17,7 +17,7 @@ The scripts are:
   application database (default `defaultdb`), compresses the SQL dump and
   writes a checksum;
 - `scripts/backup_minio.sh`: mirrors the configured buckets
-  (`alerts-media`, `user-uploads`, `documents`, `evidence` by default),
+  (`national-security-evidence`, `alerts-media`, `user-uploads`, `documents`, `evidence` by default),
   compresses the mirror and writes a checksum;
 - `scripts/backup_config.sh`: exports schema DDL with
   `SHOW CREATE ALL TABLES`. It is a schema snapshot, not a backup of all
