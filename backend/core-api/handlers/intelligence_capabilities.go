@@ -56,7 +56,6 @@ func handleIntelligenceCapabilities(pool *pgxpool.Pool) http.HandlerFunc {
 				&incident.AlertType, &incident.PriorityClass, &incident.Status,
 				&incident.Severity, &incident.VerificationCount, &incident.CreatedAt,
 				&incident.Latitude, &incident.Longitude,
-				&incident.CorroborationCount, &incident.MeanCorroborationConfidence,
 			); err != nil {
 				rows.Close()
 				respondJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "Intelligence source data could not be decoded"})
