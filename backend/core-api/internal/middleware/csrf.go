@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"os"
 	"strings"
+	"time"
 )
 
 // CSRFMiddleware implements a simple double-submit cookie pattern
@@ -30,7 +31,6 @@ func CSRFMiddleware(next http.Handler) http.Handler {
 			return
 		}
 		if path == "/api/v1/tips/submit" ||
-			(len(path) >= 13 && path[:13] == "/api/v1/auth/") ||
 			path == "/api/v1/events/stream" ||
 			path == "/api/v1/logs" ||
 			path == "/api/v1/logs/batch" {
@@ -47,8 +47,24 @@ func CSRFMiddleware(next http.Handler) http.Handler {
 			return
 		}
 
+		// Browser requests are identified by standard Fetch Metadata or origin
+		// headers. A native client without cookies/browser metadata can still
+		// call pre-authentication endpoints such as login; authenticated browser
+		// sessions always carry the CSRF cookie and must prove possession.
+		csrfName := csrfCookieName(r)
+		_, hasAuthCookie := r.Cookie("auth_token")
+		_, hasCSRFCookie := r.Cookie(csrfName)
+		browserRequest := r.Header.Get("Origin") != "" ||
+			r.Header.Get("Referer") != "" ||
+			r.Header.Get("Sec-Fetch-Site") != "" ||
+			hasAuthCookie || hasCSRFCookie
+		if !browserRequest {
+			next.ServeHTTP(w, r)
+			return
+		}
+
 		// 3. Extract tokens
-		cookie, err := r.Cookie("csrf_token")
+		cookie, err := r.Cookie(csrfName)
 		if err != nil {
 			http.Error(w, "CSRF token missing in cookie", http.StatusForbidden)
 			return
@@ -70,17 +86,41 @@ func CSRFMiddleware(next http.Handler) http.Handler {
 	})
 }
 
+// RefreshCSRFCookie rotates the readable double-submit token on authentication
+// transitions. Over HTTPS it uses the __Host- prefix, which forbids Domain
+// scoping and requires Secure + Path=/, protecting against sibling-subdomain
+// cookie injection. Local HTTP development retains the legacy cookie name.
+func RefreshCSRFCookie(w http.ResponseWriter, r *http.Request) {
+	setCSRFCookie(w, r)
+}
+
+func csrfCookieName(r *http.Request) string {
+	if SecureRequest(r) {
+		return "__Host-csrf_token"
+	}
+	return "csrf_token"
+}
+
 func setCSRFCookie(w http.ResponseWriter, r *http.Request) {
+	secure := SecureRequest(r)
+	name := csrfCookieName(r)
 	token := generateRandomToken(32)
 	http.SetCookie(w, &http.Cookie{
-		Name:     "csrf_token",
+		Name:     name,
 		Value:    token,
 		Path:     "/",
 		HttpOnly: false, // Must be readable by frontend JS
-		Secure:   SecureRequest(r),
-		SameSite: http.SameSiteLaxMode,
+		Secure:   secure,
+		SameSite: http.SameSiteStrictMode,
 	})
-}
+	if secure {
+		// Expire the former unprefixed cookie so it cannot shadow the host-only
+		// token in older browsers or survive a deployment upgrade.
+		http.SetCookie(w, &http.Cookie{
+			Name: "csrf_token", Value: "", Path: "/", MaxAge: -1,
+			Expires: time.Unix(0, 0), Secure: true, SameSite: http.SameSiteStrictMode,
+		})
+	}
 
 func generateRandomToken(n int) string {
 	b := make([]byte, n)
