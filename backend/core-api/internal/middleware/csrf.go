@@ -15,7 +15,7 @@ func CSRFMiddleware(next http.Handler) http.Handler {
 		// 1. Skip check for safe methods
 		if r.Method == "GET" || r.Method == "HEAD" || r.Method == "OPTIONS" || r.Method == "TRACE" {
 			// Ensure a CSRF token exists for the next request
-			if _, err := r.Cookie("csrf_token"); err != nil {
+			if _, err := r.Cookie(csrfCookieName(r)); err != nil {
 				setCSRFCookie(w, r)
 			}
 			next.ServeHTTP(w, r)
@@ -121,6 +121,7 @@ func setCSRFCookie(w http.ResponseWriter, r *http.Request) {
 			Expires: time.Unix(0, 0), Secure: true, SameSite: http.SameSiteStrictMode,
 		})
 	}
+}
 
 func generateRandomToken(n int) string {
 	b := make([]byte, n)
