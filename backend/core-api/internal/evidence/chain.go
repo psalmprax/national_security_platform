@@ -13,10 +13,13 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"os"
+	"strings"
 	"time"
 )
 
 type Record struct {
+	Sequence     int64           `json:"sequence"`
 	ID           string          `json:"id"`
 	EntityType   string          `json:"entity_type"`
 	EntityID     string          `json:"entity_id"`
@@ -31,6 +34,7 @@ type Record struct {
 }
 
 type canonicalRecord struct {
+	Sequence     int64           `json:"sequence"`
 	ID           string          `json:"id"`
 	EntityType   string          `json:"entity_type"`
 	EntityID     string          `json:"entity_id"`
@@ -39,6 +43,44 @@ type canonicalRecord struct {
 	RecordedBy   string          `json:"recorded_by,omitempty"`
 	Metadata     json.RawMessage `json:"metadata"`
 	CreatedAt    string          `json:"created_at"`
+}
+
+
+type Signer struct {
+	PrivateKey ed25519.PrivateKey
+	PublicKey  ed25519.PublicKey
+	KeyID      string
+}
+
+// LoadSigner validates that the public key corresponds to the private key.
+// Encoded keys are base64; private material must be injected by Vault/KMS and
+// is never persisted by this package.
+func LoadSigner(privateEncoded, publicEncoded, keyID string) (Signer, error) {
+	if strings.TrimSpace(privateEncoded) == "" || strings.TrimSpace(keyID) == "" {
+		return Signer{}, fmt.Errorf("evidence signing private key and key id are required")
+	}
+	privateKey, err := DecodePrivateKey(strings.TrimSpace(privateEncoded))
+	if err != nil { return Signer{}, err }
+	derived := privateKey.Public().(ed25519.PublicKey)
+	var publicKey ed25519.PublicKey
+	if strings.TrimSpace(publicEncoded) == "" {
+		publicKey = derived
+	} else {
+		publicKey, err = DecodePublicKey(strings.TrimSpace(publicEncoded))
+		if err != nil { return Signer{}, err }
+		if !bytes.Equal(publicKey, derived) {
+			return Signer{}, fmt.Errorf("evidence signing public key does not match private key")
+		}
+	}
+	return Signer{PrivateKey: privateKey, PublicKey: publicKey, KeyID: strings.TrimSpace(keyID)}, nil
+}
+
+func LoadSignerFromEnv() (Signer, error) {
+	return LoadSigner(os.Getenv("EVIDENCE_SIGNING_PRIVATE_KEY"), os.Getenv("EVIDENCE_SIGNING_PUBLIC_KEY"), os.Getenv("EVIDENCE_SIGNING_KEY_ID"))
+}
+
+func (s Signer) Sign(record Record) (Record, error) {
+	return Sign(record, s.PrivateKey, s.KeyID)
 }
 
 func canonicalJSON(raw json.RawMessage) (json.RawMessage, error) {
@@ -55,6 +97,7 @@ func canonicalJSON(raw json.RawMessage) (json.RawMessage, error) {
 }
 
 func CanonicalBytes(record Record) ([]byte, error) {
+	if record.Sequence < 1 { return nil, fmt.Errorf("evidence record requires a positive sequence") }
 	if record.ID == "" || record.EntityType == "" || record.EntityID == "" || record.ContentHash == "" {
 		return nil, fmt.Errorf("evidence record requires id, entity_type, entity_id and content_hash")
 	}
@@ -62,7 +105,7 @@ func CanonicalBytes(record Record) ([]byte, error) {
 	metadata, err := canonicalJSON(record.Metadata)
 	if err != nil { return nil, err }
 	payload := canonicalRecord{
-		ID: record.ID, EntityType: record.EntityType, EntityID: record.EntityID,
+		Sequence: record.Sequence, ID: record.ID, EntityType: record.EntityType, EntityID: record.EntityID,
 		ContentHash: record.ContentHash, PreviousHash: record.PreviousHash,
 		RecordedBy: record.RecordedBy, Metadata: metadata,
 		CreatedAt: record.CreatedAt.UTC().Format(time.RFC3339Nano),
@@ -79,6 +122,7 @@ func Hash(record Record) (string, error) {
 
 func Sign(record Record, privateKey ed25519.PrivateKey, keyID string) (Record, error) {
 	if len(privateKey) != ed25519.PrivateKeySize { return Record{}, fmt.Errorf("invalid Ed25519 private key length") }
+	if strings.TrimSpace(keyID) == "" { return Record{}, fmt.Errorf("evidence signing key id is required") }
 	hash, err := Hash(record)
 	if err != nil { return Record{}, err }
 	record.RecordHash = hash
