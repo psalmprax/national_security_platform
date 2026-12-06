@@ -372,6 +372,7 @@ func main() {
 		json.NewEncoder(w).Encode(resp)
 	})
 
+	r.Get("/api/v1/csrf", func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(http.StatusNoContent) })
 	r.Post("/api/v1/auth/login", handleLogin)
 	// Server time for sensors without a reliable clock (no sign-in needed).
 	r.Get("/api/v1/time", handleTime)
