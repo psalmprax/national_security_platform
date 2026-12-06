@@ -2,18 +2,19 @@ package handlers
 
 import (
 	"bytes"
+	"context"
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"io"
 	"net/http"
 	"strings"
 	"time"
 
 	"national_security_platform/backend/core-api/internal/evidence"
+	"national_security_platform/backend/core-api/internal/middleware"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
@@ -47,9 +48,30 @@ type RecordEvidenceRequest struct {
 }
 
 func RegisterEvidenceLedgerRoutes(r chi.Router, pool *pgxpool.Pool) {
-	r.Get("/api/v1/evidence/ledger", handleGetLedger(pool))
-	r.Post("/api/v1/evidence/record", handleRecordEvidence(pool))
-	r.Get("/api/v1/evidence/verify/{hash}", handleVerifyEvidence(pool))
+	r.With(middleware.RequirePermission("alerts.read")).Get("/api/v1/evidence/ledger", handleGetLedger(pool))
+	r.With(middleware.RequirePermission("alerts.verify")).Post("/api/v1/evidence/record", handleRecordEvidence(pool))
+	r.With(middleware.RequirePermission("alerts.read")).Get("/api/v1/evidence/verify/{hash}", handleVerifyEvidence(pool))
+}
+
+// InitEvidenceSigningKey registers the active public key. Existing keys are
+// immutable by key ID, so a rotation must use a new key ID and old public keys
+// remain available to verify historical records.
+func InitEvidenceSigningKey(ctx context.Context, pool *pgxpool.Pool) error {
+	signer, err := evidence.LoadSignerFromEnv()
+	if err != nil { return err }
+	publicKey := base64.StdEncoding.EncodeToString(signer.PublicKey)
+	if _, err := pool.Exec(ctx, `INSERT INTO evidence_signing_keys (key_id, public_key, status)
+		VALUES ($1, $2, 'ACTIVE') ON CONFLICT (key_id) DO NOTHING`, signer.KeyID, publicKey); err != nil {
+		return fmt.Errorf("register evidence public key: %w", err)
+	}
+	var registeredKey, status string
+	if err := pool.QueryRow(ctx, `SELECT public_key, status FROM evidence_signing_keys WHERE key_id = $1`, signer.KeyID).Scan(&registeredKey, &status); err != nil {
+		return fmt.Errorf("read registered evidence public key: %w", err)
+	}
+	if registeredKey != publicKey || status != "ACTIVE" {
+		return fmt.Errorf("configured evidence signing key does not match an active registry key")
+	}
+	return nil
 }
 
 const evidenceLedgerColumns = `id, sequence, entity_type, entity_id, content_hash,
@@ -141,7 +163,7 @@ func handleRecordEvidence(pool *pgxpool.Pool) http.HandlerFunc {
 		if len(bytes.TrimSpace(metadata)) == 0 { metadata = json.RawMessage(`{}`) }
 		contentDigest := sha256.Sum256([]byte(req.Content))
 		contentHash := hex.EncodeToString(contentDigest[:])
-		now := time.Now().UTC()
+		now := time.Now().UTC().Truncate(time.Microsecond)
 
 		var recordedBy *uuid.UUID
 		var actorID string
@@ -270,10 +292,12 @@ func handleVerifyEvidence(pool *pgxpool.Pool) http.HandlerFunc {
 			respondJSON(w, http.StatusOK, map[string]any{"verified": false, "chain_valid": false, "integrity_state": "INVALID_PUBLIC_KEY", "entry": entry})
 			return
 		}
+		recordedBy := ""
+		if entry.RecordedBy != nil { recordedBy = entry.RecordedBy.String() }
 		record := evidence.Record{
 			Sequence: entry.Sequence, ID: entry.ID.String(), EntityType: entry.EntityType,
 			EntityID: entry.EntityID.String(), ContentHash: entry.ContentHash,
-			PreviousHash: entry.PreviousHash, Metadata: entry.Metadata,
+			PreviousHash: entry.PreviousHash, RecordedBy: recordedBy, Metadata: entry.Metadata,
 			CreatedAt: entry.CreatedAt, RecordHash: entry.RecordHash,
 			Signature: entry.Signature, KeyID: entry.KeyID,
 		}
