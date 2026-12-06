@@ -30,17 +30,15 @@ func handleIntelligenceCapabilities(pool *pgxpool.Pool) http.HandlerFunc {
 				COALESCE(a.status, ''),
 				COALESCE(a.severity_score, 0)::FLOAT8,
 				COALESCE(a.verification_count, 0),
-				COALESCE(c.non_coerced_verifier_count, 0),
+				COALESCE((
+					SELECT COUNT(DISTINCT c.verifier_id)::INT
+					FROM corroborations c
+					WHERE c.alert_id = a.id AND c.is_coerced_report = false AND c.verifier_id IS NOT NULL
+				), 0),
 				a.created_at,
 				ST_Y(a.location::geometry)::FLOAT8,
 				ST_X(a.location::geometry)::FLOAT8
 			FROM alerts a
-			LEFT JOIN (
-				SELECT alert_id,
-				       COUNT(DISTINCT CASE WHEN is_coerced_report = false THEN verifier_id END)::INT AS non_coerced_verifier_count
-				FROM corroborations
-				GROUP BY alert_id
-			) c ON c.alert_id = a.id
 			WHERE a.created_at >= now() - INTERVAL '90 days'
 			ORDER BY a.created_at DESC, a.id DESC
 			LIMIT 10000`)
