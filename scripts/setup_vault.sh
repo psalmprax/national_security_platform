@@ -30,9 +30,21 @@ command -v docker >/dev/null || { echo "docker is required" >&2; exit 1; }
 dev_db_password="${DEV_DB_PASSWORD:-$(openssl rand -hex 24)}"
 dev_jwt_secret="${DEV_JWT_SECRET:-$(openssl rand -hex 32)}"
 dev_nats_token="${DEV_NATS_TOKEN:-$(openssl rand -hex 24)}"
+dev_nats_auth_password="${DEV_NATS_AUTH_PASSWORD:-$(openssl rand -hex 24)}"
+dev_nats_sys_password="${DEV_NATS_SYS_PASSWORD:-$(openssl rand -hex 24)}"
+dev_master_key="${DEV_MASTER_ENCRYPTION_KEY:-$(openssl rand -base64 32)}"
 dev_at_api_key="${DEV_AT_API_KEY:-$(openssl rand -hex 24)}"
 dev_evidence_private="${DEV_EVIDENCE_SIGNING_PRIVATE_KEY:-$(openssl rand -base64 32 | tr -d '\n')}"
 dev_evidence_key_id="${DEV_EVIDENCE_SIGNING_KEY_ID:-dev-evidence-$(date +%Y%m%d)}"
+repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+command -v go >/dev/null || { echo "go is required to generate a development NATS callout key" >&2; exit 1; }
+callout_pair="$(cd "$repo_root/backend/core-api" && go run ./cmd/nats-callout-key)"
+dev_nats_callout_issuer="$(printf "%s\n" "$callout_pair" | sed -n 's/^NATS_CALLOUT_ISSUER=//p')"
+dev_nats_callout_seed="$(printf "%s\n" "$callout_pair" | sed -n 's/^NATS_CALLOUT_SEED=//p')"
+if [[ -z "$dev_nats_callout_issuer" || -z "$dev_nats_callout_seed" ]]; then
+  echo "Could not generate the development NATS account callout key." >&2
+  exit 1
+fi
 
 vault() {
   docker exec \
@@ -51,7 +63,11 @@ echo "Writing randomly generated development-only secrets..."
 vault kv put secret/national-security-platform/core-api \
   DB_PASSWORD="$dev_db_password" \
   JWT_SECRET="$dev_jwt_secret" \
+  MASTER_ENCRYPTION_KEY="$dev_master_key" \
   NATS_TOKEN="$dev_nats_token" \
+  NATS_AUTH_PASSWORD="$dev_nats_auth_password" \
+  NATS_SYS_PASSWORD="$dev_nats_sys_password" \
+  NATS_CALLOUT_SEED="$dev_nats_callout_seed" \
   AT_API_KEY="$dev_at_api_key" \
   EVIDENCE_SIGNING_PRIVATE_KEY="$dev_evidence_private" \
   EVIDENCE_SIGNING_KEY_ID="$dev_evidence_key_id" >/dev/null
@@ -83,8 +99,13 @@ cat > .vault-dev-approle.env <<EOF
 VAULT_ADDR=$VAULT_ADDR
 VAULT_ROLE_ID=$role_id
 VAULT_SECRET_ID=$secret_id
+NATS_TOKEN=$dev_nats_token
+NATS_AUTH_PASSWORD=$dev_nats_auth_password
+NATS_SYS_PASSWORD=$dev_nats_sys_password
+NATS_CALLOUT_ISSUER=$dev_nats_callout_issuer
 EOF
 
 echo "Local development Vault bootstrap complete."
-echo "AppRole values were written to .vault-dev-approle.env (mode 0600)."
+echo "AppRole credentials and non-secret development broker settings were written to .vault-dev-approle.env (mode 0600)."
+echo "Load it into your shell before starting Compose: set -a; . ./.vault-dev-approle.env; set +a"
 echo "Never use these development secrets or this script in production."
