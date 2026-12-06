@@ -104,6 +104,37 @@ can be derived from the private key at startup, or supplied as
 `EVIDENCE_SIGNING_PUBLIC_KEY` and checked against it. Private signing keys
 must never be put in Git or in the evidence database.
 
+## MinIO identities and storage TLS
+
+The production Compose overlay runs `scripts/provision_minio.sh` as a
+one-shot dependency before the Core API and backup worker. It creates the
+approved application buckets, attaches a bucket-scoped read/write policy to
+the application identity, and a read-only policy to the backup identity.
+The provisioner uses the MinIO root identity only for this bootstrap; neither
+runtime identity receives the root credentials.
+
+The MinIO TLS certificate must be trusted by the `minio/mc` provisioner,
+Core API and backup worker, and its SAN must match `MINIO_INTERNAL_DNS`.
+Use a certificate chain trusted by the container runtime; do not disable TLS
+verification to make an internal self-signed certificate work.
+
+The provisioner is idempotent for bucket/policy attachment, but it does not
+automatically rotate the password of an already-existing MinIO user. Rotate
+application and backup identities through an approved change procedure:
+create or rotate the identity, update the protected deployment environment,
+redeploy the dependent services, verify bucket-scoped access, then disable
+the old identity. Do not copy MinIO root credentials into application or
+backup containers.
+
+NATS broker user passwords and the NATS connection URLs are supplied through
+the protected host deployment environment so that the NATS server, Core API
+and broker-auth service use the same values. The deployment preflight checks
+that each URL contains its configured user/password pair. The private
+`NATS_CALLOUT_SEED` is held in Vault; the corresponding public account key
+(`NATS_CALLOUT_ISSUER`) is configured on the broker. The Core API now refuses
+production startup if the callout cannot connect and answer authorization
+requests.
+
 ## Git history and distribution cleanup
 
 This branch adds ignore rules and automated secret scanning, but it does not
