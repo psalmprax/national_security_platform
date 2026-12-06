@@ -118,8 +118,8 @@ func TestLocationlessAlertsCountInNationalMetricsButNotSpatialModules(t *testing
 	byCode := map[string]Result{}
 	for _, result := range results { byCode[result.Code] = result }
 	nsae := decode(t, byCode[NSAE].Data)
-	if int(nsae["incidents_last_24h"].(float64)) != 5 { t.Fatalf("NSAE should count all five locationless alerts: %#v", nsae) }
-	if int(nsae["incidents_last_7d"].(float64)) != 5 { t.Fatalf("NSAE 7-day count should include locationless alerts: %#v", nsae) }
+	if int(nsae["records_last_24h"].(float64)) != 5 { t.Fatalf("NSAE should count all five locationless alerts: %#v", nsae) }
+	if int(nsae["records_last_7d"].(float64)) != 5 { t.Fatalf("NSAE 7-day count should include locationless alerts: %#v", nsae) }
 	if byCode[NIFE].Status != "INSUFFICIENT_DATA" { t.Fatalf("NIFE must not fabricate coordinates for locationless alerts: %#v", byCode[NIFE].Data) }
 	if byCode[NEPR].Status != "INSUFFICIENT_DATA" { t.Fatalf("NEPR must omit alerts without a valid area cell: %#v", byCode[NEPR].Data) }
 	if byCode[SDGA].Status != "INSUFFICIENT_DATA" { t.Fatalf("SDGA must omit alerts without a valid area cell: %#v", byCode[SDGA].Data) }
@@ -142,5 +142,56 @@ func TestTVERequiresTwoDistinctNonCoercedVerifierAccounts(t *testing.T) {
 	}
 	if got := int(data["alerts_with_3plus_legacy_verification_marks"].(float64)); got != 2 {
 		t.Fatalf("TVE legacy marker count = %d, want 2", got)
+	}
+}
+
+func TestNIFEFusesPartnerReportsAndLinkedSensorEvidence(t *testing.T) {
+	now := time.Date(2026, 12, 6, 12, 0, 0, 0, time.UTC)
+	incidents := []Incident{
+		{Source: "LOCAL_ALERT", AlertType: "GUNFIRE", CreatedAt: now.Add(-time.Hour), HasLocation: true, Latitude: 6.51, Longitude: 3.31, HasSeverity: true, Severity: 0.8, NonCoercedVerifierCount: 1, SensorEventCount: 2, SensorDeviceCount: 1},
+		{Source: "LOCAL_ALERT", AlertType: "GUNFIRE", CreatedAt: now.Add(-2*time.Hour), HasLocation: true, Latitude: 6.52, Longitude: 3.32, HasSeverity: true, Severity: 0.6, NonCoercedVerifierCount: 1},
+		{Source: "PARTNER_EXCHANGE", AlertType: "GUNFIRE", CreatedAt: now.Add(-30*time.Minute), HasLocation: true, Latitude: 6.53, Longitude: 3.33, Severity: 0, HasSeverity: false, NonCoercedVerifierCount: 99},
+	}
+	results := Build(Snapshot{Incidents: incidents}, now)
+	byCode := map[string]Result{}
+	for _, result := range results {
+		byCode[result.Code] = result
+	}
+
+	nife := decode(t, byCode[NIFE].Data)
+	clusters := nife["clusters"].([]any)
+	if len(clusters) != 1 {
+		t.Fatalf("NIFE should fuse three same-cell records, got %#v", nife["clusters"])
+	}
+	cluster := clusters[0].(map[string]any)
+	for key, want := range map[string]int{
+		"record_count": 3,
+		"local_alert_records": 2,
+		"partner_exchange_records": 1,
+		"sensor_backed_alerts": 1,
+		"linked_sensor_event_records": 2,
+		"sensor_device_alert_links": 1,
+		"reported_severity_records": 2,
+	} {
+		if got := int(cluster[key].(float64)); got != want {
+			t.Fatalf("NIFE %s = %d, want %d", key, got, want)
+		}
+	}
+	if got := cluster["mean_reported_severity"].(float64); got != 0.7 {
+		t.Fatalf("partner's missing severity was fabricated: mean = %v, want 0.7", got)
+	}
+
+	nsae := decode(t, byCode[NSAE].Data)
+	mix := nsae["source_mix_90d"].(map[string]any)
+	if int(mix["LOCAL_ALERT"].(float64)) != 2 || int(mix["PARTNER_EXCHANGE"].(float64)) != 1 {
+		t.Fatalf("NSAE source mix = %#v", mix)
+	}
+	if int(nsae["severity_records_7d"].(float64)) != 2 {
+		t.Fatalf("NSAE counted a partner record with no severity: %#v", nsae)
+	}
+
+	tve := decode(t, byCode[TVE].Data)
+	if int(tve["alerts_with_2plus_distinct_noncoerced_verifier_accounts"].(float64)) != 0 {
+		t.Fatalf("TVE must not treat a partner report as locally corroborated: %#v", tve)
 	}
 }
