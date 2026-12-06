@@ -13,6 +13,7 @@ Thumbs.db
 
 # Secrets and local credentials
 .env
+.vault-dev-approle.env
 .env.example
 cookies.txt
 **/cookies.txt
