@@ -145,6 +145,8 @@ If you see "WebGL is not supported" in Chrome, follow these steps to enable hard
 - [Feature Expansion Blueprint](docs/expansion_blueprint.md) ⭐ **V2.0+ Roadmap**
 - [Eight Intelligence Capabilities](docs/intelligence_capabilities.md)
 - [Data Governance](docs/data_governance.md)
+- [Production Environment Template](docs/production_environment_template.env.example)
+- [Production MinIO Provisioner](scripts/provision_minio.sh)
 - [Production Remediation Gates](docs/PRODUCTION_SECURITY_REMEDIATION_GATES.md)
 - [Implementation Plan](docs/implementation_plan.md)
 - [Investor Proposal](docs/Investor_proposal.md)
