@@ -61,8 +61,8 @@ func TestAggregateEnginesSuppressSmallCellsAndRequireHumanReview(t *testing.T) {
 	}
 	if byCode[TVE].Status != "READY" { t.Fatal("TVE should report a sufficient sample") }
 	tve := decode(t, byCode[TVE].Data)
-	if tver := int(tve["alerts_with_3plus_independent_corroborations"].(float64)); tver != 8 {
-		t.Fatalf("TVE corroborated count = %d, want 8", tver)
+	if tver := int(tve["alerts_with_3plus_verification_marks"].(float64)); tver != 8 {
+		t.Fatalf("TVE verification-mark count = %d, want 8", tver)
 	}
 	if byCode[SDGA].Status != "READY" { t.Fatal("SDGA should disclose a coarse cell above its privacy threshold") }
 	sdga := decode(t, byCode[SDGA].Data)
