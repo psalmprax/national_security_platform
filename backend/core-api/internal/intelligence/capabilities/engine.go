@@ -31,6 +31,7 @@ type Incident struct {
 	Status                     string
 	Severity                   float64
 	VerificationCount          int
+	NonCoercedVerifierCount    int
 	CreatedAt                  time.Time
 	Latitude                   float64
 	Longitude                  float64
@@ -240,17 +241,29 @@ func buildNEWRE(incidents []Incident, generated, now time.Time) Result {
 }
 
 func buildTVE(incidents []Incident, generated, now time.Time) Result {
-	var observed, marked float64
+	var observed, legacyMarked, distinctNonCoercedMarked int
 	for _, in := range incidents {
 		if in.CreatedAt.Before(now.Add(-90*24*time.Hour)) { continue }
 		observed++
-		if in.VerificationCount >= 3 { marked++ }
+		if in.VerificationCount >= 3 { legacyMarked++ }
+		// These are distinct verifier account IDs whose corroboration rows are
+		// not coercion-flagged. They are not proof of distinct human sources.
+		if in.NonCoercedVerifierCount >= 2 { distinctNonCoercedMarked++ }
 	}
 	status := "READY"
 	if observed == 0 { status = "INSUFFICIENT_DATA" }
-	return Result{TVE,"Threat-report verification-mark summary",status,generated,int(observed),false,
-		map[string]any{"alerts_with_3plus_verification_marks":int(marked),"alerts_observed":int(observed)},
-		[]string{"The current schema exposes only alerts.verification_count; it does not expose distinct verifier identities, source independence or coercion status.","A verification count is not proof of truth and must not be interpreted as three independent corroborations.","This summary does not certify report accuracy and does not replace signed chain-of-custody verification."}}
+	return Result{TVE,"Threat-report corroboration indicators",status,generated,observed,false,
+		map[string]any{
+			"alerts_with_2plus_distinct_noncoerced_verifier_accounts": distinctNonCoercedMarked,
+			"alerts_with_3plus_legacy_verification_marks": legacyMarked,
+			"alerts_observed": observed,
+		},
+		[]string{
+			"Distinct verifier account IDs are counted only when their corroboration rows are not marked as coercion-related.",
+			"Distinct accounts do not establish independent human sources, source independence, report accuracy or absence of collusion.",
+			"The legacy alerts.verification_count field is reported separately and is not substituted for distinct verifier provenance.",
+			"This aggregate does not certify report accuracy and does not replace signed chain-of-custody verification.",
+		}}
 }
 
 func buildNCIX(s Snapshot, generated time.Time) Result {
