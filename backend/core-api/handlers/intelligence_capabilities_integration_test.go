@@ -99,7 +99,7 @@ func TestIntelligenceCapabilitiesCockroachClearanceAndTVE(t *testing.T) {
 			t.Fatalf("insert test verifier: %v", err)
 		}
 	}
-	_, err = pool.Exec(ctx, "INSERT INTO alerts (id, alert_type, priority_class, status, classification_level, location) VALUES ($1, 'CI_MULTI_SOURCE', 'ROUTINE', 'PENDING', 'RESTRICTED', ST_SetSRID(ST_MakePoint(3.31, 6.51), 4326)), ($2, 'CI_MULTI_SOURCE', 'ROUTINE', 'PENDING', 'RESTRICTED', ST_SetSRID(ST_MakePoint(3.32, 6.52), 4326))", alertRestricted, alertSecond)
+	_, err = pool.Exec(ctx, "INSERT INTO alerts (id, alert_type, priority_class, status, classification_level, location) VALUES ($1, 'CI_MULTI_SOURCE', 'ROUTINE', 'PENDING', 'RESTRICTED', ST_SetSRID(ST_MakePoint(3.31, 6.51), 4326)), ($2, 'CI_MULTI_SOURCE', 'ROUTINE', 'PENDING', 'SECRET', ST_SetSRID(ST_MakePoint(3.32, 6.52), 4326))", alertRestricted, alertSecond)
 	if err != nil {
 		t.Fatalf("insert test alerts: %v", err)
 	}
@@ -128,8 +128,8 @@ func TestIntelligenceCapabilitiesCockroachClearanceAndTVE(t *testing.T) {
 	if restrictedCode != http.StatusOK || topCode != http.StatusOK {
 		t.Fatalf("capability calls returned %d and %d", restrictedCode, topCode)
 	}
-	if got := int(restricted["records_loaded"].(float64)) - int(baseRestricted["records_loaded"].(float64)); got != 2 {
-		t.Fatalf("restricted caller saw %d extra local records, want 2", got)
+	if got := int(restricted["records_loaded"].(float64)) - int(baseRestricted["records_loaded"].(float64)); got != 1 {
+		t.Fatalf("restricted caller saw %d extra local records, want 1", got)
 	}
 	if got := int(top["records_loaded"].(float64)) - int(baseTop["records_loaded"].(float64)); got != 3 {
 		t.Fatalf("top-secret caller saw %d extra records (2 local + 1 partner), want 3", got)
