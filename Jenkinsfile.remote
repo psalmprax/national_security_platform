@@ -1,12 +1,15 @@
 pipeline {
     agent any
 
+    options {
+        disableConcurrentBuilds()
+        timeout(time: 45, unit: 'MINUTES')
+    }
+
     environment {
         REMOTE_USER = 'ubuntu'
         REMOTE_HOST = '130.61.26.105'
-        // Using credentialsId 'OCI_SSH_KEY' instead of a local host path
         DEPLOY_DIR = '/home/ubuntu/national_security_platform'
-        // Host ports are unique
     }
 
     stages {
@@ -16,95 +19,119 @@ pipeline {
             }
         }
 
-        stage('Deploy to Remote Server') {
+        stage('Validate deployment access') {
             steps {
-                withCredentials([sshUserPrivateKey(credentialsId: 'OCI_SSH_KEY', keyFileVariable: 'SSH_KEY_PATH')]) {
-                    script {
-                        echo "Preparing remote deployment on ${REMOTE_HOST}..."
-                        // Create deploy directory on remote
-                        sh "ssh -i ${SSH_KEY_PATH} -o StrictHostKeyChecking=no ${REMOTE_USER}@${REMOTE_HOST} 'mkdir -p ${DEPLOY_DIR}'"
-                        
-                        // Sync files to remote via rsync
-                        sh "rsync -avz -e 'ssh -i ${SSH_KEY_PATH} -o StrictHostKeyChecking=no' --exclude '.git' --exclude 'venv' --exclude '__pycache__' . ${REMOTE_USER}@${REMOTE_HOST}:${DEPLOY_DIR}"
-                        
-                        // Generate certificates on the remote host if they don't exist
-                        echo "Ensuring certificates are present on remote..."
-                        sh "ssh -i ${SSH_KEY_PATH} -o StrictHostKeyChecking=no ${REMOTE_USER}@${REMOTE_HOST} 'cd ${DEPLOY_DIR} && chmod +x scripts/generate_certs.sh && ./scripts/generate_certs.sh'"
-                    }
+                // Configure OCI_KNOWN_HOSTS as a Jenkins Secret file containing
+                // the verified host key. Never disable SSH host verification.
+                withCredentials([
+                    sshUserPrivateKey(credentialsId: 'OCI_SSH_KEY', keyFileVariable: 'SSH_KEY_PATH'),
+                    file(credentialsId: 'OCI_KNOWN_HOSTS', variable: 'SSH_KNOWN_HOSTS')
+                ]) {
+                    sh '''
+                        set -eu
+                        test -s "$SSH_KEY_PATH"
+                        test -s "$SSH_KNOWN_HOSTS"
+                        ssh-keygen -lf "$SSH_KNOWN_HOSTS" >/dev/null
+                        ssh -i "$SSH_KEY_PATH" -o BatchMode=yes \
+                            -o StrictHostKeyChecking=yes \
+                            -o UserKnownHostsFile="$SSH_KNOWN_HOSTS" \
+                            "$REMOTE_USER@$REMOTE_HOST" 'true'
+                    '''
                 }
             }
         }
 
-        stage('Rebuild and Start Services') {
+        stage('Production preflight') {
             steps {
-                withCredentials([sshUserPrivateKey(credentialsId: 'OCI_SSH_KEY', keyFileVariable: 'SSH_KEY_PATH')]) {
-                    script {
-                        echo "Restarting Docker Compose services..."
-                        sh """
-                            ssh -i ${SSH_KEY_PATH} -o StrictHostKeyChecking=no ${REMOTE_USER}@${REMOTE_HOST} '
-                                cd ${DEPLOY_DIR}
-                                # Ensure .env exists with proper values - copy from example if needed
-                                if [ ! -f .env ]; then 
-                                    cp .env.example .env
-                                fi
-                                # Generate secrets if missing in .env
-                                source .env 2>/dev/null || true
-                                if [ -z "\${JWT_SECRET}" ]; then
-                                    echo "JWT_SECRET=\$(openssl rand -base64 32)" >> .env
-                                fi
-                                if [ -z "\${MASTER_ENCRYPTION_KEY}" ]; then
-                                    echo "MASTER_ENCRYPTION_KEY=\$(openssl rand -hex 16 | base64)" >> .env
-                                fi
-                                if [ -z "\${VAULT_ROLE_ID}" ]; then
-                                    echo "VAULT_ROLE_ID=16296aec-baed-fee5-e859-21daf3afc67e" >> .env
-                                fi
-                                if [ -z "\${VAULT_SECRET_ID}" ]; then
-                                    echo "VAULT_SECRET_ID=1a497874-91b0-79d2-89bc-add1621ebc74" >> .env
-                                fi
-                                if [ -z "\${VAULT_DEV_ROOT_TOKEN}" ]; then
-                                    echo "VAULT_DEV_ROOT_TOKEN=root" >> .env
-                                fi
-                                if [ -z "\${MINIO_ROOT_PASSWORD}" ]; then
-                                    echo "MINIO_ROOT_PASSWORD=change_this_password_123" >> .env
-                                fi
-                                if [ -z "\${NATS_TOKEN}" ]; then
-                                    echo "NATS_TOKEN=nats_token_change_immediately" >> .env
-                                fi
-                                docker-compose down --remove-orphans
-                                docker-compose build
-                                docker-compose up -d
+                withCredentials([
+                    sshUserPrivateKey(credentialsId: 'OCI_SSH_KEY', keyFileVariable: 'SSH_KEY_PATH'),
+                    file(credentialsId: 'OCI_KNOWN_HOSTS', variable: 'SSH_KNOWN_HOSTS')
+                ]) {
+                    sh '''
+                        set -eu
+                        ssh -i "$SSH_KEY_PATH" -o BatchMode=yes \
+                            -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$SSH_KNOWN_HOSTS" \
+                            "$REMOTE_USER@$REMOTE_HOST" "set -eu
+                                cd '$DEPLOY_DIR'
+                                test -s .env
+                                grep -Eq '^ENV=production$' .env
+                                grep -Eq '^NSP_ALLOW_DEFAULT_PASSWORD=false$' .env
+                                for key in VAULT_ADDR VAULT_ROLE_ID VAULT_SECRET_ID ALLOWED_ORIGINS MQTT_PUBLIC_HOST NATS_URL NATS_AUTH_URL NATS_SYS_URL; do
+                                    grep -Eq \"^\${key}=.\+\" .env || { echo \"Missing required production setting: \${key}\" >&2; exit 1; }
+                                done
+                                ! grep -Eq '^(VAULT_DEV_ROOT_TOKEN=root|MINIO_ROOT_PASSWORD=minioadmin|NATS_TOKEN=nats_token_change_immediately)' .env
+                                test -r \\"\${GRPC_CERTS_DIR:-./grpc-certs}/ca.crt\\"
+                                test -r \\"\${GRPC_CERTS_DIR:-./grpc-certs}/core-api.crt\\"
+                                test -r \\"\${GRPC_CERTS_DIR:-./grpc-certs}/core-api.key\\"
+                                test -r \\"\${GRPC_CERTS_DIR:-./grpc-certs}/intelligence-service.crt\\"
+                                test -r \\"\${GRPC_CERTS_DIR:-./grpc-certs}/intelligence-service.key\\"
+                                docker compose -f docker-compose.yml -f docker-compose.production.yml config --quiet
+                            "
+                    '''
+                }
+            }
+        }
+
+        stage('Deploy') {
+            steps {
+                withCredentials([
+                    sshUserPrivateKey(credentialsId: 'OCI_SSH_KEY', keyFileVariable: 'SSH_KEY_PATH'),
+                    file(credentialsId: 'OCI_KNOWN_HOSTS', variable: 'SSH_KNOWN_HOSTS')
+                ]) {
+                    sh '''
+                        set -eu
+                        export RSYNC_RSH="ssh -i $SSH_KEY_PATH -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile=$SSH_KNOWN_HOSTS"
+                        rsync -avz -e "$RSYNC_RSH" \
+                            --exclude '.git' \
+                            --exclude '.env' \
+                            --exclude 'certs/' \
+                            --exclude 'cockroach-certs/' \
+                            --exclude 'gateway/certs/' \
+                            --exclude 'grpc-certs/' \
+                            --exclude 'backups/' \
+                            --exclude 'uploads/' \
+                            --exclude 'venv/' \
+                            --exclude '__pycache__/' \
+                            ./ "$REMOTE_USER@$REMOTE_HOST:$DEPLOY_DIR/"
+
+                        ssh -i "$SSH_KEY_PATH" -o BatchMode=yes \
+                            -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$SSH_KNOWN_HOSTS" \
+                            "$REMOTE_USER@$REMOTE_HOST" "set -eu
+                                cd '$DEPLOY_DIR'
+                                docker compose -f docker-compose.yml -f docker-compose.production.yml config --quiet
+                                docker compose -f docker-compose.yml -f docker-compose.production.yml up -d --build
+                            "
+                    '''
+                }
+            }
+        }
+
+        stage('Verify health') {
+            steps {
+                withCredentials([
+                    sshUserPrivateKey(credentialsId: 'OCI_SSH_KEY', keyFileVariable: 'SSH_KEY_PATH'),
+                    file(credentialsId: 'OCI_KNOWN_HOSTS', variable: 'SSH_KNOWN_HOSTS')
+                ]) {
+                    sh '''
+                        set -eu
+                        ssh -i "$SSH_KEY_PATH" -o BatchMode=yes \
+                            -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$SSH_KNOWN_HOSTS" \
+                            "$REMOTE_USER@$REMOTE_HOST" '
+                                set -eu
+                                response=""
+                                for attempt in $(seq 1 24); do
+                                    if response=$(curl --fail --silent --show-error https://localhost:8443/health/core 2>/dev/null); then
+                                        if printf "%s" "$response" | jq -e ".status == \"OPERATIONAL\"" >/dev/null; then
+                                            echo "Production health check passed"
+                                            exit 0
+                                        fi
+                                    fi
+                                    sleep 5
+                                done
+                                echo "Production readiness did not reach OPERATIONAL" >&2
+                                exit 1
                             '
-                        """
-                    }
-                }
-            }
-        }
-
-        stage('Seed Test Data') {
-            steps {
-                withCredentials([sshUserPrivateKey(credentialsId: 'OCI_SSH_KEY', keyFileVariable: 'SSH_KEY_PATH')]) {
-                    script {
-                        echo "Seeding CockroachDB with platform data..."
-                        sh """
-                            ssh -i ${SSH_KEY_PATH} -o StrictHostKeyChecking=no ${REMOTE_USER}@${REMOTE_HOST} '
-                                cd ${DEPLOY_DIR}
-                                chmod +x seed_database.sh
-                                ./seed_database.sh
-                            '
-                        """
-                    }
-                }
-            }
-        }
-
-        stage('Final Health Check') {
-            steps {
-                withCredentials([sshUserPrivateKey(credentialsId: 'OCI_SSH_KEY', keyFileVariable: 'SSH_KEY_PATH')]) {
-                    script {
-                        echo "Verifying service health..."
-                        // Check if Gateway is responding on port 8443
-                        sh "ssh -i ${SSH_KEY_PATH} -o StrictHostKeyChecking=no ${REMOTE_USER}@${REMOTE_HOST} 'curl -sk https://localhost:8443/health/core || (echo \"Health check failed\" && exit 1)'"
-                    }
+                    '''
                 }
             }
         }
@@ -112,13 +139,13 @@ pipeline {
 
     post {
         always {
-            echo "CI/CD Pipeline finished execution."
+            echo 'Deployment pipeline finished.'
         }
         success {
-            echo "✅ Deployment Successful: National Security Platform is live."
+            echo 'Production deployment and readiness check succeeded.'
         }
         failure {
-            echo "❌ Deployment Failed: Please check the logs."
+            echo 'Deployment failed. Review the pipeline logs and the platform health endpoint.'
         }
     }
 }
