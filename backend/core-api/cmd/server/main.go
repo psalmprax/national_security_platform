@@ -118,11 +118,11 @@ func main() {
 	}
 
 	// Inject Vault secrets before validating keys or initializing services.
-	for _, key := range []string{"JWT_SECRET", "MASTER_ENCRYPTION_KEY", "NATS_TOKEN", "NATS_AUTH_PASSWORD", "NATS_SYS_PASSWORD", "AT_API_KEY", "AT_USERNAME"} {
+	for _, key := range []string{"JWT_SECRET", "MASTER_ENCRYPTION_KEY", "NATS_TOKEN", "NATS_AUTH_PASSWORD", "NATS_SYS_PASSWORD", "AT_API_KEY", "AT_USERNAME", "EVIDENCE_SIGNING_PRIVATE_KEY", "EVIDENCE_SIGNING_PUBLIC_KEY", "EVIDENCE_SIGNING_KEY_ID"} {
 		if val := config.GetSecret(key); val != "" { _ = os.Setenv(key, val) }
 	}
 	if production {
-		for _, key := range []string{"JWT_SECRET", "MASTER_ENCRYPTION_KEY", "NATS_URL", "NATS_AUTH_URL", "NATS_SYS_URL", "ALLOWED_ORIGINS"} {
+		for _, key := range []string{"JWT_SECRET", "MASTER_ENCRYPTION_KEY", "NATS_URL", "NATS_AUTH_URL", "NATS_SYS_URL", "ALLOWED_ORIGINS", "EVIDENCE_SIGNING_PRIVATE_KEY", "EVIDENCE_SIGNING_PUBLIC_KEY", "EVIDENCE_SIGNING_KEY_ID"} {
 			if strings.TrimSpace(os.Getenv(key)) == "" { log.Fatalf("Required production secret %s is missing", key) }
 		}
 		for _, key := range []string{"NATS_URL", "NATS_AUTH_URL", "NATS_SYS_URL"} {
@@ -166,6 +166,12 @@ func main() {
 	// Run Database Migrations
 	if err := db.RunMigrations(); err != nil {
 		log.Fatalf("Failed to run database migrations: %v", err)
+	}
+	if os.Getenv("EVIDENCE_SIGNING_PRIVATE_KEY") != "" || production {
+		if err := handlers.InitEvidenceSigningKey(ctx, db.Pool); err != nil {
+			if production { log.Fatalf("Evidence signing configuration failed: %v", err) }
+			log.Printf("⚠️ Evidence signing is disabled: %v", err)
+		}
 	}
 	initCountry()
 
