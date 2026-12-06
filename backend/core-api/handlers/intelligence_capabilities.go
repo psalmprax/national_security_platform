@@ -126,7 +126,7 @@ func handleIntelligenceCapabilities(pool *pgxpool.Pool) http.HandlerFunc {
 			       COALESCE(SUM(CASE WHEN status = 'FAILED' THEN 1 ELSE 0 END),0)
 			FROM exchange_outbox o
 			LEFT JOIN alerts a ON a.id = o.alert_id
-			WHERE a.id IS NULL OR CASE UPPER(COALESCE(a.classification_level, 'UNCLASSIFIED'))
+			WHERE a.id IS NOT NULL AND CASE UPPER(COALESCE(a.classification_level, 'UNCLASSIFIED'))
 			  WHEN 'UNCLASSIFIED' THEN 1 WHEN 'RESTRICTED' THEN 2
 			  WHEN 'CONFIDENTIAL' THEN 3 WHEN 'SECRET' THEN 4
 			  WHEN 'TOP_SECRET' THEN 5 ELSE 999 END <= $1`, clearanceRank).Scan(&exchange.PendingOutbox, &exchange.FailedOutbox); err != nil {
@@ -148,9 +148,12 @@ func handleIntelligenceCapabilities(pool *pgxpool.Pool) http.HandlerFunc {
 			Incidents: incidents, MissionByState: missionByState,
 			Exchange: exchange, GeneratedAt: now,
 		}, now)
+		clearance, _ := r.Context().Value(middleware.UserClearanceKey).(string)
 		respondJSON(w, http.StatusOK, map[string]any{
 			"generated_at": now,
 			"window": "90d",
+			"classification_ceiling": strings.ToUpper(strings.TrimSpace(clearance)),
+			"data_scope": "TENANT_DATABASE_RECORDS_AT_OR_BELOW_CALLER_CLEARANCE",
 			"records_loaded": len(incidents),
 			"record_limit": 10000,
 			"capabilities": results,
