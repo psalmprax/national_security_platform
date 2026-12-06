@@ -187,7 +187,7 @@ jobs:
             echo '```'
             echo "runner: $(nproc) CPUs"
             # CPU % per 2 s sample during the surge (100% = one CPU).
-            awk '{gsub("%","",$1); if ($1+0>0) {n++; d+=$1; if ($1>dm) dm=$1}}
+            awk '{gsub("%","",$1); v = $1 + 0; if (v > 0) {n++; d += v; if (v > dm) dm = v}}
                  END {if (n) printf "database CPU during the surge: mean %.0f%%, peak %.0f%% (%d samples)\n", d/n, dm, n}' cpu.log 2>/dev/null || true
             echo "API CPU during the test: mean $(cat api-cpu.txt 2>/dev/null)%"
             docker exec crdb ./cockroach sql --insecure --format=table -e "
