@@ -282,24 +282,82 @@ func handleVerifyEvidence(pool *pgxpool.Pool) http.HandlerFunc {
 			return
 		}
 
-		expectedPrevious := "GENESIS"
-		if entry.Sequence > 1 {
-			err := pool.QueryRow(r.Context(), `SELECT COALESCE(NULLIF(record_hash, ''), content_hash)
-				FROM evidence_ledger WHERE sequence = $1`, entry.Sequence-1).Scan(&expectedPrevious)
-			if err != nil {
-				respondJSON(w, http.StatusOK, map[string]any{"verified": false, "chain_valid": false, "integrity_state": "BROKEN_CHAIN", "entry": entry})
-				return
-			}
+		verified, legacyAnchor, state, reason := verifySignedChain(r.Context(), pool, entry)
+		respondJSON(w, http.StatusOK, map[string]any{
+			"verified": verified,
+			"chain_valid": verified,
+			"integrity_state": state,
+			"anchored_to_legacy_unsigned_record": legacyAnchor,
+			"reason": reason,
+			"entry": entry,
+		})
+}
+
+// verifySignedChain verifies the entire signed suffix from the first v1
+// record through the requested entry. Historical unsigned rows are not
+// promoted to trusted; their final content hash is an explicit legacy anchor.
+func verifySignedChain(ctx context.Context, pool *pgxpool.Pool, target EvidenceLedgerEntry) (bool, bool, string, string) {
+	var firstSigned int64
+	if err := pool.QueryRow(ctx, `SELECT COALESCE(MIN(sequence), 0) FROM evidence_ledger WHERE integrity_version = 1`).Scan(&firstSigned); err != nil || firstSigned == 0 {
+		return false, false, "NO_SIGNED_CHAIN", "No signed evidence records are available"
+	}
+	previous := "GENESIS"
+	legacyAnchor := false
+	if firstSigned > 1 {
+		var predecessorVersion int
+		if err := pool.QueryRow(ctx, `SELECT COALESCE(NULLIF(record_hash,''), content_hash), integrity_version
+			FROM evidence_ledger WHERE sequence = $1`, firstSigned-1).Scan(&previous, &predecessorVersion); err != nil {
+			return false, false, "BROKEN_LEGACY_ANCHOR", "The predecessor of the first signed record is missing"
 		}
-		var encodedPublicKey, keyStatus string
-		if err := pool.QueryRow(r.Context(), `SELECT public_key, status FROM evidence_signing_keys WHERE key_id = $1`, entry.KeyID).Scan(&encodedPublicKey, &keyStatus); err != nil || keyStatus == "REVOKED" {
-			respondJSON(w, http.StatusOK, map[string]any{"verified": false, "chain_valid": false, "integrity_state": "SIGNING_KEY_UNAVAILABLE_OR_REVOKED", "entry": entry})
-			return
+		legacyAnchor = predecessorVersion == 0
+		if predecessorVersion != 0 {
+			return false, false, "BROKEN_CHAIN", "Unexpected record version before first signed record"
 		}
-		publicKey, err := evidence.DecodePublicKey(encodedPublicKey)
+	}
+
+	keys := make(map[string]struct{ publicKey []byte; status string })
+	keyRows, err := pool.Query(ctx, `SELECT key_id, public_key, status FROM evidence_signing_keys`)
+	if err != nil { return false, legacyAnchor, "KEY_REGISTRY_UNAVAILABLE", "Could not read the public key registry" }
+	for keyRows.Next() {
+		var id, encoded, status string
+		if err := keyRows.Scan(&id, &encoded, &status); err != nil {
+			keyRows.Close()
+			return false, legacyAnchor, "KEY_REGISTRY_INVALID", "Could not decode the public key registry"
+		}
+		pub, err := evidence.DecodePublicKey(encoded)
 		if err != nil {
-			respondJSON(w, http.StatusOK, map[string]any{"verified": false, "chain_valid": false, "integrity_state": "INVALID_PUBLIC_KEY", "entry": entry})
-			return
+			keyRows.Close()
+			return false, legacyAnchor, "KEY_REGISTRY_INVALID", "A registered public key is malformed"
+		}
+		keys[id] = struct{ publicKey []byte; status string }{pub, status}
+	}
+	if err := keyRows.Err(); err != nil {
+		keyRows.Close()
+		return false, legacyAnchor, "KEY_REGISTRY_INVALID", "The public key registry stream failed"
+	}
+	keyRows.Close()
+
+	const maxVerifiedRecords = 10000
+	rows, err := pool.Query(ctx, `SELECT `+evidenceLedgerColumns+`
+		FROM evidence_ledger WHERE sequence >= $1 AND sequence <= $2 ORDER BY sequence ASC LIMIT $3`,
+		firstSigned, target.Sequence, maxVerifiedRecords+1)
+	if err != nil { return false, legacyAnchor, "LEDGER_UNAVAILABLE", "Could not read the signed evidence chain" }
+	defer rows.Close()
+	var expectedSequence = firstSigned
+	verifiedCount := 0
+	foundTarget := false
+	for rows.Next() {
+		if verifiedCount >= maxVerifiedRecords {
+			return false, legacyAnchor, "VERIFY_LIMIT", "Signed chain exceeds the online verification limit; use the offline verifier"
+		}
+		entry, scanErr := scanEvidenceEntry(rows)
+		if scanErr != nil { return false, legacyAnchor, "LEDGER_INVALID", "Could not decode a chain record" }
+		if entry.Sequence != expectedSequence || entry.IntegrityVersion != 1 {
+			return false, legacyAnchor, "BROKEN_CHAIN", "The signed chain contains a sequence gap or unsigned record"
+		}
+		key, ok := keys[entry.KeyID]
+		if !ok || key.status == "REVOKED" {
+			return false, legacyAnchor, "SIGNING_KEY_UNAVAILABLE_OR_REVOKED", "A chain record references an unavailable or revoked key"
 		}
 		recordedBy := ""
 		if entry.RecordedBy != nil { recordedBy = entry.RecordedBy.String() }
@@ -310,24 +368,28 @@ func handleVerifyEvidence(pool *pgxpool.Pool) http.HandlerFunc {
 			CreatedAt: entry.CreatedAt, RecordHash: entry.RecordHash,
 			Signature: entry.Signature, KeyID: entry.KeyID,
 		}
-		if err := evidence.Verify(record, expectedPrevious, publicKey); err != nil {
-			respondJSON(w, http.StatusOK, map[string]any{"verified": false, "chain_valid": false, "integrity_state": "VERIFICATION_FAILED", "reason": err.Error(), "entry": entry})
-			return
+		if err := evidence.Verify(record, previous, key.publicKey); err != nil {
+			return false, legacyAnchor, "VERIFICATION_FAILED", err.Error()
 		}
-		respondJSON(w, http.StatusOK, map[string]any{
-			"verified": true, "chain_valid": true, "integrity_state": "SIGNED",
-			"anchored_to_legacy_unsigned_record": entry.Sequence > 1 && isLegacyPredecessor(pool, r, entry.Sequence),
-			"entry": entry,
-		})
+		previous = entry.RecordHash
+		expectedSequence++
+		verifiedCount++
+		if entry.Sequence == target.Sequence && entry.ID == target.ID {
+			foundTarget = true
+		}
 	}
-}
+	if err := rows.Err(); err != nil { return false, legacyAnchor, "LEDGER_INVALID", "The signed chain stream failed" }
+	if !foundTarget { return false, legacyAnchor, "TARGET_NOT_IN_SIGNED_CHAIN", "The target record was not found in the verified signed suffix" }
 
-func isLegacyPredecessor(pool *pgxpool.Pool, r *http.Request, sequence int64) bool {
-	var version int
-	if err := pool.QueryRow(r.Context(), `SELECT integrity_version FROM evidence_ledger WHERE sequence = $1`, sequence-1).Scan(&version); err != nil {
-		return false
+	var head string
+	var nextSequence int64
+	if err := pool.QueryRow(ctx, `SELECT head_hash, next_sequence FROM evidence_chain_state WHERE chain_id = 'GLOBAL'`).Scan(&head, &nextSequence); err != nil {
+		return false, legacyAnchor, "CHAIN_STATE_UNAVAILABLE", "The chain head state could not be read"
 	}
-	return version == 0
+	if target.Sequence == nextSequence-1 && head != target.RecordHash {
+		return false, legacyAnchor, "CHAIN_HEAD_MISMATCH", "The chain head does not match the final signed record"
+	}
+	return true, legacyAnchor, "SIGNED_CHAIN_VERIFIED", ""
 }
 
 var _ = fmt.Sprintf
