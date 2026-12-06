@@ -9,15 +9,11 @@ sys.path.append(os.path.join(os.path.dirname(__file__), 'backend'))
 
 import national_security_pb2
 import national_security_pb2_grpc
+from grpc_security import is_production_environment
 from nlp_analyzer import analyze_alert_description
 from pipeline_metrics import metrics
 
 logger = logging.getLogger("intelligence-service-grpc")
-
-
-def is_production_environment():
-    return (os.getenv("ENV", "").strip().lower() == "production" or
-            os.getenv("NODE_ENV", "").strip().lower() == "production")
 
 class IntelligenceServiceServicer(national_security_pb2_grpc.IntelligenceServiceServicer):
     """Analyses alerts sent by core-api.
