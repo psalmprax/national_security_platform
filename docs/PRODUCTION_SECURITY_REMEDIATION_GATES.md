@@ -22,14 +22,14 @@
 
 | Code | Current implementation | Not yet demonstrated |
 |---|---|---|
-| NIFE | Recent incident clusters by type and coarse area, with a minimum group size | Independent incident fusion across external/partner feeds; coordination inference validation |
-| NEPR | Historical baseline comparison for aggregate incident counts | Independently labelled preparedness forecast; calibration and false-alert testing |
-| NSAE | Aggregate 24-hour/7-day security indicators | Independently validated national-level analytic quality and complete source coverage |
+| NIFE | Recent clusters fuse local alerts and received trusted-partner records; linked sensor detections enrich parent alerts without double counting; coarse cells and minimum group size | Cross-organisation deduplication, additional authorised external feeds and independently validated source/incident matching |
+| NEPR | Seven-day versus prior-28-day area-level volume comparison using clearance-filtered local and partner records | Independently labelled preparedness forecast; calibration and false-alert testing |
+| NSAE | Aggregate 24-hour/7-day indicators with local-versus-partner source mix and no fabricated partner severity | Independently validated national-level analytic quality and complete source coverage |
 | IACN | Mission workload and trusted-partner summary | Live command workflow, data-sharing governance and cross-agency operational exercise |
 | NEWRE | Human-review-only early-warning candidates derived from aggregate trend deviations | Approved reviewer workflow, public-warning integration, measured detection quality |
 | TVE | Aggregates distinct verifier account IDs from non-coercion-flagged corroboration rows and reports the legacy marker separately | Human/account identity assurance, independent-source validation, anti-collusion checks and externally validated evidence quality |
 | NCIX | Trusted exchange partner and queue health | New partner onboarding, real cross-border feeds and legally approved exchange programme |
-| SDGA | Coarse geographic aggregation with suppression | Authorised geospatial source catalogue and independently validated strategic analysis |
+| SDGA | Coarse geographic aggregation with minimum-count suppression across the authorised local/partner record sample | Broader authorised geospatial source catalogue and independently validated strategic analysis |
 
 The acronyms were not defined in the repository. Their full names in the documentation are working interpretations and require programme-owner approval before formal use. This first layer is deterministic aggregate decision support, not eight trained prediction engines. It has not been validated on independently labelled operational data. It does not expose person-level threat scores, identify actors, dispatch personnel, or automatically issue public warnings.
 
@@ -113,7 +113,7 @@ Do not ingest new external sources or expand a capability's purpose or granulari
 
 ## Intelligence capability acceptance
 
-For the initial deterministic modules, add and pass API-level integration tests against authorised source fixtures, test permission denial/allow paths, verify aggregation suppression, validate query performance at production-scale volumes and exercise missing-data/outage cases. The engine unit tests alone do not prove the integrated data path.
+For the initial deterministic modules, pass API-level CockroachDB integration tests against local alert, linked sensor-event and trusted-partner fixtures; test caller-clearance filtering, TVE coercion filtering, permission denial/allow paths, aggregation suppression, query performance at production-scale volumes and missing-data/outage cases. The new CI tests exercise some of these database/API boundaries but do not validate operational-scale performance, external ground truth or cross-partner deduplication. The engine unit tests alone do not prove the integrated data path.
 
 For any later predictive capability, require independently labelled time-separated holdout data and publish precision, recall, calibration, false-alert rates per area/time window, geographic coverage, drift and latency. Include adversarial and missing-data tests. NEWRE remains human-review-only. No operational deployment should treat an unverified model output as fact or automatically trigger coercive action.
 
