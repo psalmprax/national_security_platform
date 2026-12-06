@@ -125,3 +125,13 @@ export function DeploymentEffects() {
     }, [data]);
     return null;
 }
+
+/**
+ * A level name as it reads inside a sentence: "Districts" becomes
+ * "districts", but acronyms stay as they are ("LGAs", "CDs").
+ */
+export function inSentence(name: string): string {
+    const first = name.split(/\s+/)[0] ?? '';
+    if (/^[A-Z]{2,}s?$/.test(first)) return name;
+    return name.charAt(0).toLowerCase() + name.slice(1);
+}

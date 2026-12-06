@@ -24,12 +24,17 @@ export const Select = React.forwardRef<HTMLSelectElement, React.SelectHTMLAttrib
     { className, children, ...rest },
     ref
 ) {
+    // A list box (several choices, or several rows shown) is as tall as its
+    // rows and has no drop-down arrow.
+    const listBox = !!rest.multiple || (rest.size ?? 1) > 1;
     return (
         <div className={cn('relative', className)}>
-            <select ref={ref} className={cn(CONTROL, 'h-9 appearance-none pl-3 pr-8')} {...rest}>
+            <select ref={ref} className={cn(CONTROL, listBox ? 'h-auto px-1 py-1' : 'h-9 appearance-none pl-3 pr-8')} {...rest}>
                 {children}
             </select>
-            <ChevronDown className="pointer-events-none absolute right-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-fg-subtle" aria-hidden />
+            {!listBox && (
+                <ChevronDown className="pointer-events-none absolute right-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-fg-subtle" aria-hidden />
+            )}
         </div>
     );
 });

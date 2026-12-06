@@ -5,7 +5,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import { Megaphone, Rss } from 'lucide-react';
 import { ApiError, request } from '@/lib/queries';
-import { formatDateTime, timeAgo } from '@/lib/format';
+import { formatDateTime, formatNumber, timeAgo } from '@/lib/format';
 import { PublicWarning, warningActive } from '@/lib/warnings';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -77,7 +77,7 @@ export function WarningsPanel({ canIssue, onNew }: { canIssue: boolean; onNew: (
                                         : active
                                           ? `in force until ${formatDateTime(w.expires)}`
                                           : `expired ${formatDateTime(w.expires)}`}
-                                    {w.source === 'LOCAL' && w.delivered_count > 0 && ` · ${w.delivered_count} phones notified`}
+                                    {w.source === 'LOCAL' && w.delivered_count > 0 && ` · ${formatNumber(w.delivered_count)} phones notified`}
                                 </div>
                                 {canIssue && active && w.source === 'LOCAL' && (
                                     <Button size="sm" variant="ghost" loading={cancel.isPending && cancel.variables === w.id} onClick={() => cancel.mutate(w.id)}>

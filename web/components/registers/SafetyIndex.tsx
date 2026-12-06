@@ -11,7 +11,7 @@ import { EmptyState, ErrorState } from '@/components/ui/feedback';
 import { SearchInput } from '@/components/ui/form';
 import { Segmented } from '@/components/ui/tabs';
 import { Column, DataTable } from '@/components/ui/table';
-import { useAdminLabels } from '@/lib/deployment';
+import { inSentence, useAdminLabels } from '@/lib/deployment';
 
 const RISK: Record<string, { label: string; tone: Tone; bar: string }> = {
     very_safe: { label: 'Very safe', tone: 'success', bar: 'bg-success' },
@@ -122,7 +122,7 @@ export function SafetyIndex() {
                     empty={
                         <EmptyState
                             title="No safety scores yet"
-                            description={`Scores are computed per ${labels.level2} once this country's ${labels.level2_plural.toLowerCase()} are loaded and incidents are recorded.`}
+                            description={`Scores are computed per ${labels.level2} once this country's ${inSentence(labels.level2_plural)} are loaded and incidents are recorded.`}
                         />
                     }
                 />

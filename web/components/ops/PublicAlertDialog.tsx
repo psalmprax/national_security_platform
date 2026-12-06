@@ -7,7 +7,7 @@ import { Megaphone, TriangleAlert } from 'lucide-react';
 import { Alert } from '@/lib/api';
 import { request } from '@/lib/queries';
 import { humanize } from '@/lib/format';
-import { useAdminLabels, useAreas } from '@/lib/deployment';
+import { inSentence, useAdminLabels, useAreas } from '@/lib/deployment';
 import { CATEGORIES, CERTAINTIES, EMPTY_WARNING, PublicWarning, RESPONSES, SEVERITIES, URGENCIES, WarningForm, warningRequest } from '@/lib/warnings';
 import { Button } from '@/components/ui/button';
 import { FormField, Input, Select, Textarea } from '@/components/ui/form';
@@ -56,10 +56,13 @@ export function PublicAlertDialog({ open, onClose, alert }: { open: boolean; onC
     }, [open, alert, level2.data]);
 
     const areaOptions = useMemo(
-        () => [
-            ...(level1.data ?? []).map((a) => ({ id: a.id, label: `${a.name} (${labels.level1})` })),
-            ...(level2.data ?? []).map((a) => ({ id: a.id, label: a.parent_name ? `${a.name}, ${a.parent_name}` : a.name })),
-        ],
+        () => {
+            const byName = (x: { label: string }, y: { label: string }) => x.label.localeCompare(y.label);
+            return [
+                ...(level1.data ?? []).map((a) => ({ id: a.id, label: `${a.name} (${labels.level1})` })).sort(byName),
+                ...(level2.data ?? []).map((a) => ({ id: a.id, label: a.parent_name ? `${a.name}, ${a.parent_name}` : a.name })).sort(byName),
+            ];
+        },
         [level1.data, level2.data, labels.level1]
     );
     const chosen = areaOptions.filter((o) => form.areas.includes(o.id));
@@ -89,7 +92,7 @@ export function PublicAlertDialog({ open, onClose, alert }: { open: boolean; onC
     };
 
     const whereText =
-        form.where === 'country' ? 'the whole country' : form.where === 'areas' ? chosen.map((c) => c.label).join(', ') : `${form.radiusKm} km around ${form.lat}, ${form.lon}`;
+        form.where === 'country' ? 'the whole country' : form.where === 'areas' ? chosen.map((c) => c.label).join('; ') : `${form.radiusKm} km around ${form.lat}, ${form.lon}`;
 
     return (
         <Dialog
@@ -202,7 +205,7 @@ export function PublicAlertDialog({ open, onClose, alert }: { open: boolean; onC
                             value={form.where}
                             onChange={(v) => set('where', v)}
                             items={[
-                                { id: 'areas', label: `${labels.level1_plural} and ${labels.level2_plural.toLowerCase()}` },
+                                { id: 'areas', label: `${labels.level1_plural} and ${inSentence(labels.level2_plural)}` },
                                 { id: 'circle', label: 'Around a point' },
                                 { id: 'country', label: 'Whole country' },
                             ]}

@@ -26,7 +26,7 @@ import { Button } from '@/components/ui/button';
 import { Field } from '@/components/ui/panel';
 import { Notice, Spinner } from '@/components/ui/feedback';
 import { Select } from '@/components/ui/form';
-import { useAdminLabels, useDeployment } from '@/lib/deployment';
+import { inSentence, useAdminLabels, useDeployment } from '@/lib/deployment';
 import { ShareDialog } from './ShareDialog';
 
 const REDACTED = '[REDACTED';
@@ -201,7 +201,7 @@ export function AlertDetail({ alert, compact }: { alert: Alert; compact?: boolea
                 </dl>
                 {alert.country_name && (
                     <p className="mt-3 text-xs text-fg-subtle">
-                        Reported across the border, in {alert.country_name}. {labels.level1_plural}, {labels.level2_plural.toLowerCase()} and safety scores
+                        Reported across the border, in {alert.country_name}. {labels.level1_plural}, {inSentence(labels.level2_plural)} and safety scores
                         here cover {homeCountry ?? 'this country'} only.
                     </p>
                 )}
@@ -411,7 +411,7 @@ export function locationSourceLabel(source: string | null | undefined): string {
     if (s === 'SENSOR') return 'Field sensor';
     if (s === 'UNKNOWN') return 'No position fix';
     if (s === 'LASTKNOWN') return 'Last known position';
-    if (s === 'AREA') return 'Area named in an SMS or USSD report (approximate)';
+    if (s === 'AREA') return 'Area named by SMS or USSD';
     return 'Device GPS';
 }
 

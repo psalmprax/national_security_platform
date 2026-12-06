@@ -22,7 +22,7 @@ import { AlertDrawer, useSelectedAlert } from '@/components/incidents/AlertDrawe
 import { SafetyIndex } from '@/components/registers/SafetyIndex';
 import { TipsBoard } from '@/components/registers/TipsBoard';
 import { MissingPersonsRegister } from '@/components/registers/MissingPersons';
-import { GENERIC_LABELS, useDeployment } from '@/lib/deployment';
+import { GENERIC_LABELS, inSentence, useDeployment } from '@/lib/deployment';
 
 const TABS = ['overview', 'safety', 'tips', 'missing'] as const;
 type Tab = (typeof TABS)[number];
@@ -82,7 +82,7 @@ function Overview({ onSelect, selectedId }: { onSelect: (id: string) => void; se
     const deployment = useDeployment().data;
     const labels = deployment?.labels ?? GENERIC_LABELS;
     const l1 = labels.level1_plural.toLowerCase();
-    const l2 = labels.level2_plural.toLowerCase();
+    const l2 = inSentence(labels.level2_plural);
 
     const queue = useMemo(
         () =>

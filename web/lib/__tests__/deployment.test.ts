@@ -1,4 +1,4 @@
-import { GENERIC_LABELS, normalizeDeployment, phonePlaceholder } from '../deployment';
+import { GENERIC_LABELS, inSentence, normalizeDeployment, phonePlaceholder } from '../deployment';
 
 const ghana = {
     country: { iso2: 'GH', iso3: 'GHA', name: 'Ghana' },
@@ -33,5 +33,15 @@ describe('deployment', () => {
         expect(d.timezone).toBe('');
         expect(phonePlaceholder(d)).toBe('+…');
         expect(phonePlaceholder(null)).toBe('+…');
+    });
+});
+
+describe('inSentence', () => {
+    it('lowercases ordinary names and keeps acronyms', () => {
+        expect(inSentence('Districts')).toBe('districts');
+        expect(inSentence('Local government areas')).toBe('local government areas');
+        expect(inSentence('LGAs')).toBe('LGAs');
+        expect(inSentence('CDs')).toBe('CDs');
+        expect(inSentence('')).toBe('');
     });
 });
