@@ -11,9 +11,17 @@ tmp/
 # OS
 Thumbs.db
 
-# Secrets
+# Secrets and local credentials
 .env
 .env.example
+cookies.txt
+**/cookies.txt
+**/ca.key
+**/client.root.key
+**/node.key
+**/server.key
+*.p12
+*.pfx
 
 # Web
 node_modules/
