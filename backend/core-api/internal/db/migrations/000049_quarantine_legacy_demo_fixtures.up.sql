@@ -37,7 +37,30 @@ WHERE alert_id IN (
 );
 
 DELETE FROM media_attachments
-WHERE storage_path = 'alerts/2026/01/kidnap_scene_01.jpg';
+WHERE alert_id IN (
+  '4b23dadc-da14-4eb4-9944-55b2a1c31d3f',
+  '5c34ebe1-eb25-5fc5-0055-66c3b2d42e40',
+  '6d45fcf2-fc36-6fd6-1166-77d4c3e53f51'
+);
+
+DELETE FROM missions
+WHERE alert_id IN (
+  '4b23dadc-da14-4eb4-9944-55b2a1c31d3f',
+  '5c34ebe1-eb25-5fc5-0055-66c3b2d42e40',
+  '6d45fcf2-fc36-6fd6-1166-77d4c3e53f51'
+) OR asset_id IN (
+  SELECT id FROM assets WHERE (agency_id, name) IN (
+    ('a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11', 'Eagle Patrol Alpha'),
+    ('a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11', 'FOB Konduga'),
+    ('a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11', 'Air Support Bravo'),
+    ('b1eebc99-9c0b-4ef8-bb6d-6bb9bd380a12', 'QRT Maiduguri'),
+    ('b1eebc99-9c0b-4ef8-bb6d-6bb9bd380a12', 'SARS Team 1'),
+    ('c2eebc99-9c0b-4ef8-bb6d-6bb9bd380a13', 'Cyber Response Team 1'),
+    ('c2eebc99-9c0b-4ef8-bb6d-6bb9bd380a13', 'Tactical Squad FCT'),
+    ('d3eebc99-9c0b-4ef8-bb6d-6bb9bd380a14', 'Marine Patrol Delta'),
+    ('d3eebc99-9c0b-4ef8-bb6d-6bb9bd380a14', 'Drone Surv Unit')
+  )
+);
 
 DELETE FROM alerts
 WHERE id IN (
