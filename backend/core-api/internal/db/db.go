@@ -67,7 +67,7 @@ func InitDB() error {
 	if err != nil {
 		return fmt.Errorf("unable to parse database URL: %w", err)
 	}
-	config.MaxConns = int32(PoolSize(dbURL, os.Getenv("NSP_DB_POOL_SIZE"), runtime.NumCPU()))
+	config.MaxConns = PoolSize(dbURL, os.Getenv("NSP_DB_POOL_SIZE"), runtime.NumCPU())
 
 	Pool, err = pgxpool.NewWithConfig(context.Background(), config)
 	if err != nil {
