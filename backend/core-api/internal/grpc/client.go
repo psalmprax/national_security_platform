@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"log"
 	"os"
+	"strings"
 	"sync"
 	"time"
 
@@ -108,8 +109,12 @@ func NewIntelligenceClient(url string) (*IntelligenceClient, error) {
 		mtls = true
 		log.Printf("📡 gRPC client using mTLS for %s", url)
 	} else {
+		production := strings.EqualFold(strings.TrimSpace(os.Getenv("ENV")), "production") || strings.EqualFold(strings.TrimSpace(os.Getenv("NODE_ENV")), "production")
+		if production {
+			return nil, fmt.Errorf("mTLS is required in production: set GRPC_CA_CERT, GRPC_CLIENT_CERT and GRPC_CLIENT_KEY")
+		}
 		opts = append(opts, grpc.WithTransportCredentials(insecure.NewCredentials()))
-		log.Printf("⚠️ gRPC client using insecure credentials for %s", url)
+		log.Printf("⚠️ gRPC client using insecure credentials for %s (development only)", url)
 	}
 
 	conn, err := grpc.Dial(url, opts...)
