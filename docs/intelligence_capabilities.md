@@ -64,11 +64,12 @@ The API reads the existing CockroachDB alert, corroboration, mission and trusted
 - The endpoint has no write access to public warnings and explicitly returns `automatic_broadcast=false` and `automatic_dispatch=false`.
 - A designated reviewer must validate context, source quality, corroboration and the proposed public-safety message before any separate authorised warning workflow is used.
 
-### TVE — corroboration evidence summary
+### TVE — verification-mark summary
 
-- Counts reports with at least three distinct corroborators and reports the mean recorded confidence for corroborated reports.
-- The API query excludes corroborations flagged as coerced.
-- Corroboration is not proof of truth. This module does not automatically verify or reject reports, and does not replace signed chain-of-custody checks in the evidence ledger.
+- Counts reports whose existing `alerts.verification_count` is at least three.
+- The current schema does not expose a distinct verifier identity relation, source independence or coercion status. TVE therefore reports only the stored count and does not claim independent corroboration.
+- A verification count is not proof of truth. This module does not automatically verify or reject reports, and does not replace signed chain-of-custody checks in the evidence ledger.
+- A future enhancement requires an approved, migrated verification relation with provenance, distinct verifier references, confidence semantics, coercion safeguards and audit history before it can claim independent verification.
 
 ### NCIX — trusted exchange health
 
