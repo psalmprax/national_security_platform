@@ -186,7 +186,7 @@ func buildNEPR(incidents []Incident, generated, now time.Time) Result {
 }
 
 func buildNSAE(incidents []Incident, generated, now time.Time) Result {
-	var last24, last7, severitySum float64
+	var last24, severitySum float64
 	var n7 int
 	priorities:=map[string]int{}
 	statuses:=map[string]int{}
@@ -267,7 +267,7 @@ func buildSDGA(incidents []Incident, generated, now time.Time) Result {
 	type area struct { Cell string `json:"area_cell"`; Reports int `json:"reports"` }
 	out:=make([]area,0)
 	for c,n:=range cells { if n>=5 { out=append(out,area{areaName(c),n}) } }
-	sort.Slice(out,func(i,j int)bool{return out[i].Reports>out[j].Reports})
+	sort.Slice(out,func(i,j int)bool{if out[i].Reports==out[j].Reports{return out[i].Cell<out[j].Cell};return out[i].Reports>out[j].Reports})
 	if len(out)>20 { out=out[:20] }
 	status:="READY";if len(out)==0{status="INSUFFICIENT_DATA"}
 	return Result{SDGA,"Strategic geographic aggregate analytics",status,generated,len(incidents),false,
