@@ -215,9 +215,31 @@ func main() {
 	}
 	pos := func() (float64, float64) { return *lat0 + rand.Float64()*0.2 - 0.1, *lon0 + rand.Float64()*0.2 - 0.1 }
 
+	// The API's database pools, read from its /metrics before, during and
+	// after the surge: whether requests queued for a connection.
+	poolsBefore := poolStats(*api)
+	peakInUse := map[string]float64{}
+	var peakMu sync.Mutex
+
 	// The surge: background reports and reads from many accounts.
 	surgeCtx, stopSurge := context.WithTimeout(ctx, *duration)
 	defer stopSurge()
+	go func() {
+		t := time.NewTicker(time.Second)
+		defer t.Stop()
+		for {
+			select {
+			case <-surgeCtx.Done():
+				return
+			case <-t.C:
+				for pool, m := range poolStats(*api) {
+					peakMu.Lock()
+					peakInUse[pool] = max(peakInUse[pool], m["nsp_db_pool_in_use_conns"])
+					peakMu.Unlock()
+				}
+			}
+		}
+	}()
 	var bgSent, bgRefused, bgFailed, reads atomic.Int64
 	var wg sync.WaitGroup
 	tick := func(rps float64, fn func(i int)) {
@@ -377,6 +399,14 @@ func main() {
 
 	fmt.Printf("\nSurge: %d background reports accepted, %d slowed by rate limits, %d failed; %d dashboard reads, %d failed\n\n",
 		bgSent.Load(), bgRefused.Load(), bgFailed.Load(), reads.Load(), readFailed.Load())
+	pools := poolReport(poolsBefore, poolStats(*api), peakInUse)
+	if len(pools) > 0 {
+		fmt.Printf("%-24s %5s %12s %13s %8s %11s %10s\n", "Database connections", "max", "peak in use", "acquisitions", "waited", "total wait", "mean wait")
+		for _, p := range pools {
+			fmt.Printf("%-24s %5.0f %12.0f %13.0f %7.1f%% %10.1fs %8.0fms\n", p.Pool, p.Max, p.PeakInUse, p.Acquisitions, p.WaitedPct, p.WaitSeconds, p.MeanWaitMs)
+		}
+		fmt.Println()
+	}
 	fmt.Printf("%-38s %6s %6s %8s %8s %8s %8s\n", "", "count", "failed", "p50", "p95", "max", "budget")
 	var results []result
 	ok := true
@@ -397,7 +427,7 @@ func main() {
 	}
 	if *out != "" {
 		b, _ := json.MarshalIndent(map[string]any{"results": results, "background_reports": bgSent.Load(), "rate_limited": bgRefused.Load(),
-			"background_failed": bgFailed.Load(), "reads": reads.Load(), "reads_failed": readFailed.Load()}, "", "  ")
+			"background_failed": bgFailed.Load(), "reads": reads.Load(), "reads_failed": readFailed.Load(), "db_pools": pools}, "", "  ")
 		_ = os.WriteFile(*out, b, 0o644)
 	}
 	// The budgets only mean something if the surge really happened.
@@ -408,4 +438,74 @@ func main() {
 	if !ok {
 		os.Exit(1)
 	}
+}
+
+// poolStats reads the API's database pool metrics (nsp_db_pool_*), by pool.
+func poolStats(api string) map[string]map[string]float64 {
+	out := map[string]map[string]float64{}
+	resp, err := http.Get(strings.TrimSuffix(api, "/") + "/metrics")
+	if err != nil {
+		return out
+	}
+	defer resp.Body.Close()
+	sc := bufio.NewScanner(resp.Body)
+	sc.Buffer(make([]byte, 64<<10), 1<<20)
+	for sc.Scan() {
+		line := sc.Text()
+		if !strings.HasPrefix(line, "nsp_db_pool_") {
+			continue
+		}
+		// nsp_db_pool_x{pool="main"} 12
+		name, rest, ok := strings.Cut(line, "{pool=\"")
+		if !ok {
+			continue
+		}
+		pool, value, ok := strings.Cut(rest, "\"} ")
+		if !ok {
+			continue
+		}
+		var v float64
+		if _, err := fmt.Sscan(value, &v); err != nil {
+			continue
+		}
+		if out[pool] == nil {
+			out[pool] = map[string]float64{}
+		}
+		out[pool][name] = v
+	}
+	return out
+}
+
+type poolResult struct {
+	Pool         string  `json:"pool"`
+	Max          float64 `json:"max_conns"`
+	PeakInUse    float64 `json:"peak_in_use"`
+	Acquisitions float64 `json:"acquisitions"`
+	WaitedPct    float64 `json:"waited_pct"`
+	WaitSeconds  float64 `json:"wait_seconds"`
+	MeanWaitMs   float64 `json:"mean_wait_ms"`
+}
+
+// poolReport is what happened to each pool during the surge.
+func poolReport(before, after map[string]map[string]float64, peak map[string]float64) []poolResult {
+	var out []poolResult
+	for _, pool := range []string{"main", "fast"} {
+		a, ok := after[pool]
+		if !ok {
+			continue
+		}
+		b := before[pool]
+		acq := a["nsp_db_pool_acquires_total"] - b["nsp_db_pool_acquires_total"]
+		waited := a["nsp_db_pool_waited_acquires_total"] - b["nsp_db_pool_waited_acquires_total"]
+		wait := a["nsp_db_pool_acquire_wait_seconds_total"] - b["nsp_db_pool_acquire_wait_seconds_total"]
+		r := poolResult{Pool: pool, Max: a["nsp_db_pool_max_conns"], PeakInUse: peak[pool], Acquisitions: acq, WaitSeconds: wait}
+		if acq > 0 {
+			r.WaitedPct = 100 * waited / acq
+		}
+		if waited > 0 {
+			r.MeanWaitMs = 1000 * wait / waited
+		}
+		out = append(out, r)
+	}
+	return out
 }

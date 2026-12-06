@@ -5,7 +5,9 @@ import (
 	"fmt"
 	"log"
 	"os"
+	"runtime"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -65,6 +67,7 @@ func InitDB() error {
 	if err != nil {
 		return fmt.Errorf("unable to parse database URL: %w", err)
 	}
+	config.MaxConns = int32(PoolSize(dbURL, os.Getenv("NSP_DB_POOL_SIZE"), runtime.NumCPU()))
 
 	Pool, err = pgxpool.NewWithConfig(context.Background(), config)
 	if err != nil {
@@ -76,8 +79,24 @@ func InitDB() error {
 		return fmt.Errorf("unable to ping database: %w", err)
 	}
 
-	log.Println("✅ Database connection established")
+	log.Printf("✅ Database connection established (pool of %d connections)", config.MaxConns)
 	return nil
+}
+
+// PoolSize is how many connections the ordinary pool may open: the
+// database URL's pool_max_conns when it names one, else NSP_DB_POOL_SIZE,
+// else 4 per CPU and at least 16. (The driver's own default, 4 or one per
+// CPU, left a busy API queueing for connections while the database idled.)
+func PoolSize(dbURL, setting string, cpus int) int {
+	if strings.Contains(dbURL, "pool_max_conns") {
+		if c, err := pgxpool.ParseConfig(dbURL); err == nil {
+			return int(c.MaxConns)
+		}
+	}
+	if n, err := strconv.Atoi(strings.TrimSpace(setting)); err == nil && n > 0 {
+		return n
+	}
+	return max(16, 4*cpus)
 }
 
 // FastPool is the SOS fast lane: a few connections kept for SOS reports and

@@ -136,6 +136,7 @@ func main() {
 	if err := db.InitFastPool(); err != nil {
 		log.Printf("⚠️ SOS fast lane not opened (SOS reports share the main pool): %v", err)
 	}
+	db.RegisterPoolMetrics()
 
 	// Run Database Migrations
 	if err := db.RunMigrations(); err != nil {
