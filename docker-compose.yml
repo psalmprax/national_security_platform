@@ -13,7 +13,7 @@ services:
       - INTELLIGENCE_SERVICE_URL=intelligence-service:50051
       - JWT_SECRET=${JWT_SECRET:?Set JWT_SECRET in the deployment environment}
       - MASTER_ENCRYPTION_KEY=${MASTER_ENCRYPTION_KEY:?Set MASTER_ENCRYPTION_KEY in the deployment environment}
-      - ALLOWED_ORIGINS=http://localhost:8085,http://localhost:3000,\${NEXT_PUBLIC_BASE_URL:?Set NEXT_PUBLIC_BASE_URL},http://130.61.26.105:3000,http://130.61.26.105:3001
+      - ALLOWED_ORIGINS=${ALLOWED_ORIGINS:?Set ALLOWED_ORIGINS in the deployment environment}
       # Vault Integration (AppRole)
       - VAULT_ADDR=${VAULT_ADDR:-http://vault:8200}
       - VAULT_ROLE_ID=${VAULT_ROLE_ID:?Set VAULT_ROLE_ID in the deployment environment}
@@ -140,14 +140,14 @@ services:
       context: ./web
       dockerfile: Dockerfile
       args:
-        - NEXT_PUBLIC_MAPBOX_TOKEN=${NEXT_PUBLIC_MAPBOX_TOKEN:-pk.eyJ1IjoicHNhbG1wcmF4IiwiYSI6ImNta3lsdnNtajA4M2ozZXM2Mnd0cWF0OHMifQ.mI66qXgyqyh6kRVSoJYLhQ}
-        - NEXT_PUBLIC_API_URL=\${NEXT_PUBLIC_API_URL:?Set NEXT_PUBLIC_API_URL}
-        - NEXT_PUBLIC_BASE_URL=\${NEXT_PUBLIC_BASE_URL:?Set NEXT_PUBLIC_BASE_URL}
+        - NEXT_PUBLIC_MAPBOX_TOKEN=${NEXT_PUBLIC_MAPBOX_TOKEN:-}
+        - NEXT_PUBLIC_API_URL=${NEXT_PUBLIC_API_URL:?Set NEXT_PUBLIC_API_URL}
+        - NEXT_PUBLIC_BASE_URL=${NEXT_PUBLIC_BASE_URL:?Set NEXT_PUBLIC_BASE_URL}
     # Ports removed: Now accessible via gateway
     environment:
-      - NEXT_PUBLIC_MAPBOX_TOKEN=${NEXT_PUBLIC_MAPBOX_TOKEN:-pk.eyJ1IjoicHNhbG1wcmF4IiwiYSI6ImNta3lsdnNtajA4M2ozZXM2Mnd0cWF0OHMifQ.mI66qXgyqyh6kRVSoJYLhQ}
-      - NEXT_PUBLIC_API_URL=\${NEXT_PUBLIC_API_URL:?Set NEXT_PUBLIC_API_URL}
-      - NEXT_PUBLIC_BASE_URL=\${NEXT_PUBLIC_BASE_URL:?Set NEXT_PUBLIC_BASE_URL}
+      - NEXT_PUBLIC_MAPBOX_TOKEN=${NEXT_PUBLIC_MAPBOX_TOKEN:-}
+      - NEXT_PUBLIC_API_URL=${NEXT_PUBLIC_API_URL:?Set NEXT_PUBLIC_API_URL}
+      - NEXT_PUBLIC_BASE_URL=${NEXT_PUBLIC_BASE_URL:?Set NEXT_PUBLIC_BASE_URL}
       - JWT_SECRET=${JWT_SECRET:?Set JWT_SECRET in the deployment environment}
     depends_on:
       - core-api
