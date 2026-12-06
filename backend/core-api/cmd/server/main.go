@@ -444,6 +444,7 @@ func main() {
 		handlers.RegisterSOSRoutes(r, h)
 		handlers.RegisterTacticalRoutes(r, h)
 		handlers.RegisterRiskRoutes(r, db.Pool)
+		handlers.RegisterIntelligenceCapabilityRoutes(r, db.Pool)
 		handlers.RegisterAgencyRoutes(r, db.Pool)
 
 		// Onboarding (authenticated/verified)
