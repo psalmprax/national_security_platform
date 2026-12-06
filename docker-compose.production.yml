@@ -74,8 +74,8 @@ services:
       - ENV=production
       - DATABASE_URL=${BACKUP_DATABASE_URL:?Set least-privilege backup DB URL using /etc/db-certs paths}
       - MINIO_URL=${MINIO_URL:?Set MinIO endpoint}
-      - MINIO_ROOT_USER=${MINIO_BACKUP_USER:?Set restricted MinIO backup user}
-      - MINIO_ROOT_PASSWORD=${MINIO_BACKUP_PASSWORD:?Set restricted MinIO backup password}
+      - MINIO_BACKUP_USER=${MINIO_BACKUP_USER:?Set restricted MinIO backup user}
+      - MINIO_BACKUP_PASSWORD=${MINIO_BACKUP_PASSWORD:?Set restricted MinIO backup password}
       - BACKUP_ENCRYPTION_PASSPHRASE_FILE=/run/secrets/backup-passphrase
       - BACKUP_RETENTION_DAYS=${BACKUP_RETENTION_DAYS:-14}
     volumes: !override
@@ -109,7 +109,8 @@ services:
       - ./infra/nats/mqtt-tls.conf:/etc/nats/mqtt.conf:ro
       - ${NATS_MQTT_TLS_CERT_DIR:?Set MQTT TLS certificate directory}/tls.crt:/etc/nats/tls/tls.crt:ro
       - ${NATS_MQTT_TLS_CERT_DIR:?Set MQTT TLS certificate directory}/tls.key:/etc/nats/tls/tls.key:ro
-    ports: !reset []
+    ports: !override
+      - "${MQTT_PUBLIC_PORT:-8883}:8883"
 
   gateway:
     volumes: !override
