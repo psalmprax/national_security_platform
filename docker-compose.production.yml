@@ -27,8 +27,7 @@ services:
       - GRPC_CA_CERT=/etc/grpc-certs/ca.crt
       - GRPC_CLIENT_CERT=/etc/grpc-certs/core-api.crt
       - GRPC_CLIENT_KEY=/etc/grpc-certs/core-api.key
-    volumes: !reset []
-    volumes:
+    volumes: !override
       - ${CORE_DB_CERTS_DIR:?Set Core API database client cert directory}/ca.crt:/etc/db-certs/ca.crt:ro
       - ${CORE_DB_CERTS_DIR:?Set Core API database client cert directory}/client.crt:/etc/db-certs/client.crt:ro
       - ${CORE_DB_CERTS_DIR:?Set Core API database client cert directory}/client.key:/etc/db-certs/client.key:ro
@@ -48,8 +47,7 @@ services:
       - GROQ_API_KEY=${GROQ_API_KEY:-}
       - LOCAL_LLM_URL=${LOCAL_LLM_URL:-http://ollama:11434/v1}
       - LOCAL_LLM_MODEL=${LOCAL_LLM_MODEL:-llama3.2}
-    volumes: !reset []
-    volumes:
+    volumes: !override
       - ${INTELLIGENCE_DB_CERTS_DIR:?Set intelligence database client cert directory}/ca.crt:/etc/db-certs/ca.crt:ro
       - ${INTELLIGENCE_DB_CERTS_DIR:?Set intelligence database client cert directory}/client.crt:/etc/db-certs/client.crt:ro
       - ${INTELLIGENCE_DB_CERTS_DIR:?Set intelligence database client cert directory}/client.key:/etc/db-certs/client.key:ro
@@ -62,8 +60,7 @@ services:
     environment:
       - ENV=production
       - DATABASE_URL=${SENTINEL_DATABASE_URL:?Set least-privilege Sentinel DB URL using /etc/db-certs paths}
-    volumes: !reset []
-    volumes:
+    volumes: !override
       - ./backend/core-api:/usr/src/scan/core-api:ro
       - ./backend/intelligence-service:/usr/src/scan/intelligence-service:ro
       - ./backend/security-sentinel:/usr/src/scan/self:ro
@@ -81,8 +78,7 @@ services:
       - MINIO_ROOT_PASSWORD=${MINIO_BACKUP_PASSWORD:?Set restricted MinIO backup password}
       - BACKUP_ENCRYPTION_PASSPHRASE_FILE=/run/secrets/backup-passphrase
       - BACKUP_RETENTION_DAYS=${BACKUP_RETENTION_DAYS:-14}
-    volumes: !reset []
-    volumes:
+    volumes: !override
       - ${BACKUP_DIR:?Set persistent encrypted backup directory}:/app/backups
       - ${BACKUP_DB_CERTS_DIR:?Set backup database client cert directory}/ca.crt:/etc/db-certs/ca.crt:ro
       - ${BACKUP_DB_CERTS_DIR:?Set backup database client cert directory}/client.crt:/etc/db-certs/client.crt:ro
@@ -91,8 +87,7 @@ services:
     restart: unless-stopped
 
   cockroachdb:
-    volumes: !reset []
-    volumes:
+    volumes: !override
       - cockroach_data:/cockroach/cockroach-data
       - ${COCKROACH_CERTS_DIR:?Set replacement CockroachDB node certificate directory}:/cockroach/certs:ro
 
@@ -108,8 +103,7 @@ services:
       - NATS_AUTH_PASSWORD=${NATS_AUTH_PASSWORD:?Set NATS auth user password}
       - NATS_SYS_PASSWORD=${NATS_SYS_PASSWORD:?Set NATS system user password}
       - NATS_CALLOUT_ISSUER=${NATS_CALLOUT_ISSUER:?Set production NATS callout signing public key}
-    volumes: !reset []
-    volumes:
+    volumes: !override
       - nats_data:/data
       - ./infra/nats/nats.conf:/etc/nats/nats.conf:ro
       - ./infra/nats/mqtt-tls.conf:/etc/nats/mqtt.conf:ro
@@ -118,14 +112,12 @@ services:
     ports: !reset []
 
   gateway:
-    volumes: !reset []
-    volumes:
+    volumes: !override
       - ./gateway/nginx.conf:/etc/nginx/nginx.conf:ro
       - ${PUBLIC_TLS_CERT_DIR:?Set public gateway TLS certificate directory}/server.crt:/etc/nginx/certs/server.crt:ro
       - ${PUBLIC_TLS_CERT_DIR:?Set public gateway TLS certificate directory}/server.key:/etc/nginx/certs/server.key:ro
       - ./data/tiles:/usr/share/nginx/tiles:ro
-    ports: !reset []
-    ports:
+    ports: !override
       - "${PUBLIC_HTTP_PORT:-80}:80"
       - "${PUBLIC_HTTPS_PORT:-443}:443"
 
