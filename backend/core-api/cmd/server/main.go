@@ -122,7 +122,7 @@ func main() {
 		if val := config.GetSecret(key); val != "" { _ = os.Setenv(key, val) }
 	}
 	if production {
-		for _, key := range []string{"JWT_SECRET", "MASTER_ENCRYPTION_KEY", "NATS_URL", "NATS_AUTH_URL", "NATS_SYS_URL", "ALLOWED_ORIGINS", "EVIDENCE_SIGNING_PRIVATE_KEY", "EVIDENCE_SIGNING_KEY_ID"} {
+		for _, key := range []string{"JWT_SECRET", "MASTER_ENCRYPTION_KEY", "DATABASE_URL", "NATS_URL", "NATS_AUTH_URL", "NATS_SYS_URL", "ALLOWED_ORIGINS", "EVIDENCE_SIGNING_PRIVATE_KEY", "EVIDENCE_SIGNING_KEY_ID"} {
 			if strings.TrimSpace(os.Getenv(key)) == "" { log.Fatalf("Required production secret %s is missing", key) }
 		}
 		for _, key := range []string{"NATS_URL", "NATS_AUTH_URL", "NATS_SYS_URL"} {
@@ -211,6 +211,9 @@ func main() {
 
 	// Initialize NATS
 	if err := mq.InitNATS(); err != nil {
+		if production {
+			log.Fatalf("Production NATS initialization failed: %v", err)
+		}
 		log.Printf("⚠️ Warning: Failed to initialize NATS: %v", err)
 	}
 	defer mq.Close()
