@@ -141,22 +141,35 @@ func buildNIFE(incidents []Incident, generated, now time.Time) Result {
 
 type bucketKey struct { Cell cellKey; Kind string }
 
-func buildNEPR(incidents []Incident, generated, now time.Time) Result {
+func findSpikes(incidents []Incident, now time.Time) []spike {
 	current := map[cellKey]int{}
 	previous := map[cellKey]int{}
 	for _, in := range incidents {
-		if in.CreatedAt.After(now.Add(-7*time.Hour*24)) { current[gridCell(in.Latitude,in.Longitude)]++ } else if in.CreatedAt.After(now.Add(-35*time.Hour*24)) { previous[gridCell(in.Latitude,in.Longitude)]++ }
+		if in.CreatedAt.After(now.Add(-7*24*time.Hour)) {
+			current[gridCell(in.Latitude,in.Longitude)]++
+		} else if in.CreatedAt.After(now.Add(-35*24*time.Hour)) {
+			previous[gridCell(in.Latitude,in.Longitude)]++
+		}
 	}
-	spikes := make([]spike,0)
+	spikes := make([]spike, 0)
 	for cell, count := range current {
 		baselineCount := previous[cell]
 		if count < 5 || baselineCount < 10 { continue }
 		baseline := float64(baselineCount)/4
-		if baseline <= 0 { continue }
 		change := (float64(count)-baseline)/baseline*100
-		if change >= 100 { spikes=append(spikes,spike{cell,count,baselineCount,round(baseline,2),round(change,1)}) }
+		if baseline > 0 && change >= 100 {
+			spikes = append(spikes, spike{cell, count, baselineCount, round(baseline, 2), round(change, 1)})
+		}
 	}
-	sort.Slice(spikes,func(i,j int)bool{return spikes[i].ChangePercent>spikes[j].ChangePercent})
+	sort.Slice(spikes, func(i, j int) bool {
+		if spikes[i].ChangePercent == spikes[j].ChangePercent { return areaName(spikes[i].Cell) < areaName(spikes[j].Cell) }
+		return spikes[i].ChangePercent > spikes[j].ChangePercent
+	})
+	return spikes
+}
+
+func buildNEPR(incidents []Incident, generated, now time.Time) Result {
+	spikes := findSpikes(incidents, now)
 	type item struct {
 		AreaCell string  `json:"area_cell"`
 		Current7D int    `json:"current_7d"`
@@ -205,21 +218,10 @@ func buildIACN(s Snapshot, generated time.Time) Result {
 }
 
 func buildNEWRE(incidents []Incident, generated, now time.Time) Result {
-	nepr:=buildNEPR(incidents,generated,now)
-	data:=nepr.Data.(map[string]any)
-	candidates:=data["spike_candidates"]
-	count:=0
-	if list,ok:=candidates.([]struct {
-		AreaCell string `json:"area_cell"`
-		Current7D int `json:"current_7d"`
-		Previous28D int `json:"previous_28d"`
-		BaselinePer7D float64 `json:"baseline_per_7d"`
-		ChangePercent float64 `json:"change_percent"`
-	}); ok { count=len(list) }
-	// The spike candidates remain opaque here; the same data is exposed with a
-	// more explicit review-only state by NEPR. This count is safe to consume.
-	if list,ok:=candidates.([]map[string]any); ok { count=len(list) }
-	return Result{NEWRE,"Early-warning candidate triage",nepr.Status,generated,len(incidents),true,
+	count := len(findSpikes(incidents, now))
+	status := "READY"
+	if count == 0 { status = "INSUFFICIENT_DATA" }
+	return Result{NEWRE,"Early-warning candidate triage",status,generated,len(incidents),true,
 		map[string]any{"review_required":true,"automatic_broadcast":false,"automatic_dispatch":false,"candidate_count":count,"candidate_source":"NEPR aggregate baseline deviations"},
 		[]string{"This endpoint never creates or publishes a public warning.","A designated human reviewer must validate source data, context and corroboration before any warning or response decision."}}
 }
