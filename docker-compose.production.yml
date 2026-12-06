@@ -97,7 +97,7 @@ services:
         condition: service_completed_successfully
 
   minio-provisioner:
-    image: minio/mc:latest
+    image: ${MINIO_MC_IMAGE:?Set tested MinIO client image pinned by sha256 digest}
     entrypoint: ["/bin/sh", "/scripts/provision_minio.sh"]
     restart: "no"
     environment:
@@ -117,11 +117,13 @@ services:
       - national-security-net
 
   cockroachdb:
+    image: ${COCKROACH_IMAGE:?Set tested CockroachDB image pinned by sha256 digest}
     volumes: !override
       - cockroach_data:/cockroach/cockroach-data
       - ${COCKROACH_CERTS_DIR:?Set replacement CockroachDB node certificate directory}:/cockroach/certs:ro
 
   minio:
+    image: ${MINIO_SERVER_IMAGE:?Set tested MinIO server image pinned by sha256 digest}
     volumes: !override
       - minio_data:/data
       - ${MINIO_TLS_CERT_DIR:?Set MinIO TLS certificate directory}/public.crt:/root/.minio/certs/public.crt:ro
@@ -136,6 +138,7 @@ services:
     ports: !reset []
 
   nats:
+    image: ${NATS_IMAGE:?Set tested NATS image pinned by sha256 digest}
     environment:
       - NATS_TOKEN=${NATS_TOKEN:?Set NATS core user password}
       - NATS_AUTH_PASSWORD=${NATS_AUTH_PASSWORD:?Set NATS auth user password}
@@ -151,6 +154,7 @@ services:
       - "${MQTT_PUBLIC_PORT:-8883}:8883"
 
   gateway:
+    image: ${GATEWAY_IMAGE:?Set tested gateway image pinned by sha256 digest}
     volumes: !override
       - ./gateway/nginx.conf:/etc/nginx/nginx.conf:ro
       - ${PUBLIC_TLS_CERT_DIR:?Set public gateway TLS certificate directory}/server.crt:/etc/nginx/certs/server.crt:ro
@@ -161,6 +165,7 @@ services:
       - "${PUBLIC_HTTPS_PORT:-443}:443"
 
   redis:
+    image: ${REDIS_IMAGE:?Set tested Redis image pinned by sha256 digest}
     ports: !reset []
 
   vault:
@@ -168,10 +173,13 @@ services:
     ports: !reset []
 
   prometheus:
+    image: ${PROMETHEUS_IMAGE:?Set tested Prometheus image pinned by sha256 digest}
     ports: !reset []
 
   grafana:
+    image: ${GRAFANA_IMAGE:?Set tested Grafana image pinned by sha256 digest}
     ports: !reset []
 
   jaeger:
+    image: ${JAEGER_IMAGE:?Set tested Jaeger image pinned by sha256 digest}
     ports: !reset []
