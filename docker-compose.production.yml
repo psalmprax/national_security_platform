@@ -31,6 +31,9 @@ services:
       - GRPC_CA_CERT=/etc/grpc-certs/ca.crt
       - GRPC_CLIENT_CERT=/etc/grpc-certs/core-api.crt
       - GRPC_CLIENT_KEY=/etc/grpc-certs/core-api.key
+    depends_on:
+      minio-provisioner:
+        condition: service_completed_successfully
     volumes: !override
       - ${CORE_DB_CERTS_DIR:?Set Core API database client cert directory}/ca.crt:/etc/db-certs/ca.crt:ro
       - ${CORE_DB_CERTS_DIR:?Set Core API database client cert directory}/client.crt:/etc/db-certs/client.crt:ro
@@ -89,6 +92,29 @@ services:
       - ${BACKUP_DB_CERTS_DIR:?Set backup database client cert directory}/client.key:/etc/db-certs/client.key:ro
       - ${BACKUP_ENCRYPTION_PASSPHRASE_FILE:?Set protected backup encryption passphrase file}:/run/secrets/backup-passphrase:ro
     restart: unless-stopped
+    depends_on:
+      minio-provisioner:
+        condition: service_completed_successfully
+
+  minio-provisioner:
+    image: minio/mc:latest
+    entrypoint: ["/bin/sh", "/scripts/provision_minio.sh"]
+    restart: "no"
+    environment:
+      - MINIO_INTERNAL_DNS=${MINIO_INTERNAL_DNS:?Set internal MinIO DNS name}
+      - MINIO_ROOT_USER=${MINIO_ROOT_USER:?Set MinIO root user}
+      - MINIO_ROOT_PASSWORD=${MINIO_ROOT_PASSWORD:?Set MinIO root password}
+      - MINIO_APP_USER=${MINIO_APP_USER:?Set application MinIO user}
+      - MINIO_APP_PASSWORD=${MINIO_APP_PASSWORD:?Set application MinIO password}
+      - MINIO_BACKUP_USER=${MINIO_BACKUP_USER:?Set backup MinIO user}
+      - MINIO_BACKUP_PASSWORD=${MINIO_BACKUP_PASSWORD:?Set backup MinIO password}
+    volumes: !override
+      - ./scripts/provision_minio.sh:/scripts/provision_minio.sh:ro
+    depends_on:
+      minio:
+        condition: service_started
+    networks:
+      - national-security-net
 
   cockroachdb:
     volumes: !override
