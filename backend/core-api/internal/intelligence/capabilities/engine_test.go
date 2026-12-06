@@ -1,0 +1,97 @@
+package capabilities
+
+import (
+	"encoding/json"
+	"testing"
+	"time"
+)
+
+func decode(t *testing.T, data any) map[string]any {
+	t.Helper()
+	b, err := json.Marshal(data)
+	if err != nil { t.Fatal(err) }
+	var out map[string]any
+	if err := json.Unmarshal(b, &out); err != nil { t.Fatal(err) }
+	return out
+}
+
+func TestBuildReturnsAllEightCapabilities(t *testing.T) {
+	now := time.Date(2026, 12, 6, 12, 0, 0, 0, time.UTC)
+	results := Build(Snapshot{}, now)
+	want := []string{NIFE, NEPR, NSAE, IACN, NEWRE, TVE, NCIX, SDGA}
+	if len(results) != len(want) { t.Fatalf("got %d capabilities, want %d", len(results), len(want)) }
+	for i, code := range want {
+		if results[i].Code != code { t.Errorf("capability %d = %s, want %s", i, results[i].Code, code) }
+	}
+}
+
+func TestAggregateEnginesSuppressSmallCellsAndRequireHumanReview(t *testing.T) {
+	now := time.Date(2026, 12, 6, 12, 0, 0, 0, time.UTC)
+	incidents := make([]Incident, 0, 24)
+	for i := 0; i < 8; i++ {
+		incidents = append(incidents, Incident{
+			AlertType: "THEFT", PriorityClass: "HIGH", Status: "PENDING",
+			Severity: .7, VerificationCount: 3, CorroborationCount: 3,
+			MeanCorroborationConfidence: .8,
+			CreatedAt: now.Add(-time.Duration(i+1)*time.Hour),
+			Latitude: 6.50 + float64(i%2)*.01, Longitude: 3.30 + float64(i%2)*.01,
+		})
+	}
+	for i := 0; i < 16; i++ {
+		incidents = append(incidents, Incident{
+			AlertType: "THEFT", PriorityClass: "MEDIUM", Status: "RESOLVED",
+			Severity: .4, CreatedAt: now.Add(-time.Duration(10+i)*24*time.Hour),
+			Latitude: 6.50, Longitude: 3.30,
+		})
+	}
+	results := Build(Snapshot{
+		Incidents: incidents,
+		MissionByState: map[string]int{"ASSIGNED":2,"EN_ROUTE":1,"COMPLETED":4},
+		Exchange: ExchangeStats{PeerCount:3,ActivePeers:2,PendingOutbox:1,FailedOutbox:0,ReceivedLast24H:5},
+	}, now)
+
+	byCode := map[string]Result{}
+	for _, result := range results { byCode[result.Code] = result }
+	if byCode[NIFE].Status != "READY" { t.Fatalf("NIFE status = %s", byCode[NIFE].Status) }
+	if byCode[NEPR].Status != "READY" { t.Fatalf("NEPR should detect a sufficiently sampled volume deviation: %#v", byCode[NEPR].Data) }
+	if !byCode[NEWRE].RequiresHumanReview { t.Fatal("NEWRE must require a human reviewer") }
+	newre := decode(t, byCode[NEWRE].Data)
+	if newre["automatic_broadcast"] != false || newre["automatic_dispatch"] != false || newre["review_required"] != true {
+		t.Fatalf("early-warning safety controls missing: %#v", newre)
+	}
+	if byCode[TVE].Status != "READY" { t.Fatal("TVE should report a sufficient sample") }
+	tve := decode(t, byCode[TVE].Data)
+	if tver := int(tve["alerts_with_3plus_independent_corroborations"].(float64)); tver != 8 {
+		t.Fatalf("TVE corroborated count = %d, want 8", tver)
+	}
+	if byCode[SDGA].Status != "READY" { t.Fatal("SDGA should disclose a coarse cell above its privacy threshold") }
+	sdga := decode(t, byCode[SDGA].Data)
+	cells, ok := sdga["cells"].([]any)
+	if !ok || len(cells) != 1 { t.Fatalf("SDGA should have one coarse cell, got %#v", sdga["cells"]) }
+	cell := cells[0].(map[string]any)
+	if _, ok := cell["latitude"]; ok { t.Fatal("SDGA must not expose precise coordinates") }
+	if _, ok := cell["longitude"]; ok { t.Fatal("SDGA must not expose precise coordinates") }
+	iacn := decode(t, byCode[IACN].Data)
+	if iacn["active_missions"].(float64) != 3 { t.Fatalf("IACN active mission count = %#v", iacn["active_missions"]) }
+	ncix := decode(t, byCode[NCIX].Data)
+	if ncix["active_partners"].(float64) != 2 { t.Fatalf("NCIX active partner count = %#v", ncix["active_partners"]) }
+}
+
+func TestLowSampleNeverProducesClusterOrSpatialDisclosure(t *testing.T) {
+	now := time.Now().UTC()
+	results := Build(Snapshot{Incidents: []Incident{{
+		AlertType:"OTHER", CreatedAt:now.Add(-time.Hour), Latitude:6.5, Longitude:3.3,
+	}}}, now)
+	for _, result := range results {
+		if result.Code == NIFE && result.Status != "INSUFFICIENT_DATA" { t.Fatalf("NIFE unexpectedly promoted a one-record group: %#v", result.Data) }
+		if result.Code == SDGA && result.Status != "INSUFFICIENT_DATA" { t.Fatalf("SDGA unexpectedly exposed a one-record cell: %#v", result.Data) }
+		if result.Code == NEWRE && !result.RequiresHumanReview { t.Fatal("NEWRE must always require human review") }
+	}
+}
+
+func TestGridCellIsCoarseAndStable(t *testing.T) {
+	a := gridCell(6.51, 3.31)
+	b := gridCell(6.59, 3.39)
+	if a != b { t.Fatalf("nearby points should share the same coarse cell: %#v %#v", a, b) }
+	if areaName(a) == "" { t.Fatal("coarse cell label must be present") }
+}
