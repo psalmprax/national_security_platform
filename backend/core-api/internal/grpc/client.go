@@ -76,6 +76,7 @@ func (c *IntelligenceClient) record(start time.Time, err error) {
 func NewIntelligenceClient(url string) (*IntelligenceClient, error) {
 	var opts []grpc.DialOption
 	mtls := false
+	production := strings.EqualFold(strings.TrimSpace(os.Getenv("ENV")), "production") || strings.EqualFold(strings.TrimSpace(os.Getenv("NODE_ENV")), "production")
 
 	caCertFile := os.Getenv("GRPC_CA_CERT")
 	clientCertFile := os.Getenv("GRPC_CLIENT_CERT")
@@ -109,7 +110,6 @@ func NewIntelligenceClient(url string) (*IntelligenceClient, error) {
 		mtls = true
 		log.Printf("📡 gRPC client using mTLS for %s", url)
 	} else {
-		production := strings.EqualFold(strings.TrimSpace(os.Getenv("ENV")), "production") || strings.EqualFold(strings.TrimSpace(os.Getenv("NODE_ENV")), "production")
 		if production {
 			return nil, fmt.Errorf("mTLS is required in production: set GRPC_CA_CERT, GRPC_CLIENT_CERT and GRPC_CLIENT_KEY")
 		}
@@ -117,9 +117,19 @@ func NewIntelligenceClient(url string) (*IntelligenceClient, error) {
 		log.Printf("⚠️ gRPC client using insecure credentials for %s (development only)", url)
 	}
 
-	conn, err := grpc.Dial(url, opts...)
+	var conn *grpc.ClientConn
+	if production {
+		// In production, do not report a usable intelligence client until the
+		// authenticated TLS connection has actually been established.
+		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+		defer cancel()
+		opts = append(opts, grpc.WithBlock())
+		conn, err = grpc.DialContext(ctx, url, opts...)
+	} else {
+		conn, err = grpc.Dial(url, opts...)
+	}
 	if err != nil {
-		return nil, fmt.Errorf("failed to connect to intelligence service: %v", err)
+		return nil, fmt.Errorf("failed to establish intelligence service connection: %w", err)
 	}
 
 	client := pb.NewIntelligenceServiceClient(conn)
