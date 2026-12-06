@@ -27,7 +27,7 @@ The protected, read-only endpoint is:
 
 It returns all eight capability results in one response. Access requires the `intelligence.read` permission. The built-in grants are limited to SYSTEM_ADMIN, SECURITY_OFFICER, CYBER_ANALYST and STRATEGIC_PLANNER; custom roles can be granted the permission through the existing role-management interface.
 
-The API reads the existing CockroachDB alert, corroboration, mission and trusted-exchange tables. It loads at most 10,000 located alert records from the preceding 90 days. If a required source query fails, the endpoint fails closed with a service-unavailable response rather than publishing a partial set as complete.
+The API reads the existing CockroachDB alert, corroboration, mission and trusted-exchange tables within the current tenant database; it does not silently aggregate across other tenant databases or countries. The endpoint requires both `intelligence.read` and a recognised caller clearance. Alert, corroboration, mission and received-exchange aggregates are filtered to records at or below that clearance; unknown classification labels are excluded, and an unknown caller clearance is rejected. The response declares its `classification_ceiling` and `data_scope` so filtered metrics are not mistaken for an unrestricted national picture. It loads at most 10,000 eligible alert records from the preceding 90 days. If a required source query fails, the endpoint fails closed with a service-unavailable response rather than publishing a partial set as complete.
 
 ## Capability behaviour
 
