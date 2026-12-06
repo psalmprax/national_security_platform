@@ -25,11 +25,11 @@ pipeline {
                         sh "ssh -i ${SSH_KEY_PATH} -o StrictHostKeyChecking=yes -o UserKnownHostsFile=${SSH_KNOWN_HOSTS_FILE} ${REMOTE_USER}@${REMOTE_HOST} 'mkdir -p ${DEPLOY_DIR}'"
                         
                         // Sync files to remote via rsync
-                        sh "rsync -avz -e 'ssh -i ${SSH_KEY_PATH} -o StrictHostKeyChecking=yes -o UserKnownHostsFile=${SSH_KNOWN_HOSTS_FILE}' --exclude '.git' --exclude 'venv' --exclude '__pycache__' . ${REMOTE_USER}@${REMOTE_HOST}:${DEPLOY_DIR}"
+                        sh "rsync -avz -e 'ssh -i ${SSH_KEY_PATH} -o StrictHostKeyChecking=yes -o UserKnownHostsFile=${SSH_KNOWN_HOSTS_FILE}' --exclude '.git' --exclude 'venv' --exclude '__pycache__' --exclude '/certs/***' --exclude '/cockroach-certs/***' --exclude '/gateway/certs/***' . ${REMOTE_USER}@${REMOTE_HOST}:${DEPLOY_DIR}"
                         
                         // Generate certificates on the remote host if they don't exist
                         echo "Ensuring certificates are present on remote..."
-                        sh "ssh -i ${SSH_KEY_PATH} -o StrictHostKeyChecking=yes -o UserKnownHostsFile=${SSH_KNOWN_HOSTS_FILE} ${REMOTE_USER}@${REMOTE_HOST} 'cd ${DEPLOY_DIR} && chmod +x scripts/generate_certs.sh && ./scripts/generate_certs.sh'"
+                        sh "ssh -i ${SSH_KEY_PATH} -o StrictHostKeyChecking=yes -o UserKnownHostsFile=${SSH_KNOWN_HOSTS_FILE} ${REMOTE_USER}@${REMOTE_HOST} 'cd ${DEPLOY_DIR} && chmod +x scripts/generate_certs.sh && NSP_CERTS_MODE=production ./scripts/generate_certs.sh'"
                     }
                 }
             }
@@ -49,12 +49,12 @@ pipeline {
                                 set -a
                                 . ./.env
                                 set +a
-                                : "${JWT_SECRET:?JWT_SECRET is required}"
-                                : "${MASTER_ENCRYPTION_KEY:?MASTER_ENCRYPTION_KEY is required}"
-                                : "${VAULT_ROLE_ID:?VAULT_ROLE_ID is required}"
-                                : "${VAULT_SECRET_ID:?VAULT_SECRET_ID is required}"
-                                : "${MINIO_ROOT_PASSWORD:?MINIO_ROOT_PASSWORD is required}"
-                                : "${NATS_TOKEN:?NATS_TOKEN is required}"
+                                : "\${JWT_SECRET:?JWT_SECRET is required}"
+                                : "\${MASTER_ENCRYPTION_KEY:?MASTER_ENCRYPTION_KEY is required}"
+                                : "\${VAULT_ROLE_ID:?VAULT_ROLE_ID is required}"
+                                : "\${VAULT_SECRET_ID:?VAULT_SECRET_ID is required}"
+                                : "\${MINIO_ROOT_PASSWORD:?MINIO_ROOT_PASSWORD is required}"
+                                : "\${NATS_TOKEN:?NATS_TOKEN is required}"
                                 docker-compose down --remove-orphans
                                 docker-compose build
                                 docker-compose up -d
