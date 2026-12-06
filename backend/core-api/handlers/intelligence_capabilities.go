@@ -2,6 +2,7 @@ package handlers
 
 import (
 	"database/sql"
+	"log"
 	"net/http"
 	"strings"
 	"time"
@@ -95,6 +96,7 @@ func handleIntelligenceCapabilities(pool *pgxpool.Pool) http.HandlerFunc {
 			ORDER BY created_at DESC, alert_type
 			LIMIT 10000`, clearanceRank)
 		if err != nil {
+			log.Printf("intelligence capability source query failed: %v", err)
 			intelligenceSourceUnavailable(w, "local_partner_sensor_records")
 			return
 		}
@@ -109,6 +111,7 @@ func handleIntelligenceCapabilities(pool *pgxpool.Pool) http.HandlerFunc {
 				&latitude, &longitude, &incident.Source, &incident.SensorEventCount, &incident.SensorDeviceCount,
 			); err != nil {
 				rows.Close()
+				log.Printf("intelligence capability source scan failed: %v", err)
 				intelligenceSourceUnavailable(w, "local_partner_sensor_decode")
 				return
 			}
@@ -121,6 +124,7 @@ func handleIntelligenceCapabilities(pool *pgxpool.Pool) http.HandlerFunc {
 		}
 		if err := rows.Err(); err != nil {
 			rows.Close()
+			log.Printf("intelligence capability source stream failed: %v", err)
 			intelligenceSourceUnavailable(w, "local_partner_sensor_stream")
 			return
 		}
