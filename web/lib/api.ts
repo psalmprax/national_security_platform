@@ -65,16 +65,14 @@ export interface Alert {
 // Helper to get CSRF token from double-submit cookie
 function getCsrfToken(): string {
     if (typeof document === 'undefined') return '';
-    const name = 'csrf_token=';
     const decodedCookie = decodeURIComponent(document.cookie);
     const ca = decodedCookie.split(';');
-    for (let i = 0; i < ca.length; i++) {
-        let c = ca[i];
-        while (c.charAt(0) === ' ') {
-            c = c.substring(1);
-        }
-        if (c.indexOf(name) === 0) {
-            return c.substring(name.length, c.length);
+    // HTTPS production uses the __Host- cookie; keep the unprefixed name for
+    // local HTTP development and older development environments.
+    for (const name of ['__Host-csrf_token=', 'csrf_token=']) {
+        for (let i = 0; i < ca.length; i++) {
+            let c = ca[i].trim();
+            if (c.startsWith(name)) return c.substring(name.length);
         }
     }
     return '';
