@@ -11,9 +11,22 @@ tmp/
 # OS
 Thumbs.db
 
-# Secrets
+# Secrets and local credentials
 .env
-.env.example
+.env.*
+!.env.example
+cookies.txt
+*.key
+*.p12
+*.pfx
+*.jks
+*.keystore
+*.pem.key
+secrets/
+private/
+certs/
+cockroach-certs/
+gateway/certs/
 
 # Web
 node_modules/
@@ -28,9 +41,17 @@ dist/
 web/dist/
 .vercel
 
+# Python
 __pycache__/
 *.pyc
+.pytest_cache/
+.mypy_cache/
 
 # Offline street-map tiles (tools/tiles/make-tiles.sh)
 data/tiles/*
 !data/tiles/README.md
+
+# Local test and diagnostic output
+coverage/
+coverage.out
+*.prof
