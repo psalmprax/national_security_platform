@@ -55,3 +55,6 @@ data/tiles/*
 coverage/
 coverage.out
 *.prof
+
+# TypeScript incremental build output
+*.tsbuildinfo

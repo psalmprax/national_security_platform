@@ -50,7 +50,7 @@ func usage() {
   nsp-admin create-admin -phone +<number> -name "<full name>" [-role SYSTEM_ADMIN] [-clearance SECRET]
   nsp-admin set-password -phone +<number>
   nsp-admin remove-demo [-dry-run] [-nigerian-agencies]
-  nsp-admin tenant create|list|render|remove …   (shared installations; see the package comment)`)
+  nsp-admin tenant create|list|render|remove …   (create writes credentials to a protected file)`)
 	os.Exit(2)
 }
 
