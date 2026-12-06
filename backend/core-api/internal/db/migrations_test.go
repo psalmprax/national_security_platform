@@ -82,12 +82,36 @@ func TestAllNewMigrationsAvoidUnboundedDestructiveStatements(t *testing.T) {
   if err != nil { t.Fatal(err) }
   for _, entry := range files {
     name := entry.Name()
-    if !strings.HasPrefix(name, "000049_") || !strings.HasSuffix(name, ".sql") { continue }
+    if (!strings.HasPrefix(name, "000049_") && !strings.HasPrefix(name, "000050_")) || !strings.HasSuffix(name, ".sql") { continue }
     b, err := migrationFiles.ReadFile("migrations/" + name)
     if err != nil { t.Fatal(err) }
     sql := strings.ToLower(stripComments(string(b)))
     for _, fragment := range []string{"delete from assets;", "delete from users;", "truncate "} {
       if strings.Contains(sql, fragment) { t.Errorf("%s contains unbounded destructive statement %q", name, fragment) }
     }
+  }
+}
+
+func TestSignedEvidenceMigrationKeepsLegacyRowsExplicitlyUnsigned(t *testing.T) {
+  b, err := migrationFiles.ReadFile("migrations/000050_signed_evidence_chain.up.sql")
+  if err != nil { t.Fatalf("read signed evidence migration: %v", err) }
+  sql := strings.ToLower(stripComments(string(b)))
+  required := []string{
+    "add column if not exists sequence int8",
+    "add column if not exists record_hash string",
+    "add column if not exists signature string",
+    "add column if not exists key_id string",
+    "integrity_version int not null default 0",
+    "row_number() over (order by created_at asc, id asc)",
+    "create table if not exists evidence_chain_state",
+    "create table if not exists evidence_signing_keys",
+    "legacy_anchor",
+    "on conflict (chain_id) do nothing",
+  }
+  for _, fragment := range required {
+    if !strings.Contains(sql, fragment) { t.Errorf("signed evidence migration missing %q", fragment) }
+  }
+  if strings.Contains(sql, "delete from evidence_ledger") || strings.Contains(sql, "truncate evidence_ledger") {
+    t.Fatal("signed evidence migration must preserve historical ledger rows")
   }
 }
