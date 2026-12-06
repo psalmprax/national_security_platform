@@ -31,7 +31,7 @@ func TestAggregateEnginesSuppressSmallCellsAndRequireHumanReview(t *testing.T) {
 	for i := 0; i < 8; i++ {
 		incidents = append(incidents, Incident{
 			AlertType: "THEFT", PriorityClass: "HIGH", Status: "PENDING",
-			Severity: .7, VerificationCount: 3, HasLocation: true,
+			Severity: .7, VerificationCount: 3, NonCoercedVerifierCount: 2, HasLocation: true,
 			CreatedAt: now.Add(-time.Duration(i+1)*time.Hour),
 			Latitude: 6.50 + float64(i%2)*.01, Longitude: 3.30 + float64(i%2)*.01,
 		})
@@ -60,8 +60,11 @@ func TestAggregateEnginesSuppressSmallCellsAndRequireHumanReview(t *testing.T) {
 	}
 	if byCode[TVE].Status != "READY" { t.Fatal("TVE should report a sufficient sample") }
 	tve := decode(t, byCode[TVE].Data)
-	if tver := int(tve["alerts_with_3plus_verification_marks"].(float64)); tver != 8 {
-		t.Fatalf("TVE verification-mark count = %d, want 8", tver)
+	if tver := int(tve["alerts_with_2plus_distinct_noncoerced_verifier_accounts"].(float64)); tver != 8 {
+		t.Fatalf("TVE distinct non-coerced verifier count = %d, want 8", tver)
+	}
+	if legacy := int(tve["alerts_with_3plus_legacy_verification_marks"].(float64)); legacy != 8 {
+		t.Fatalf("TVE legacy verification-mark count = %d, want 8", legacy)
 	}
 	if byCode[SDGA].Status != "READY" { t.Fatal("SDGA should disclose a coarse cell above its privacy threshold") }
 	sdga := decode(t, byCode[SDGA].Data)
@@ -118,4 +121,24 @@ func TestLocationlessAlertsCountInNationalMetricsButNotSpatialModules(t *testing
 	if byCode[NIFE].Status != "INSUFFICIENT_DATA" { t.Fatalf("NIFE must not fabricate coordinates for locationless alerts: %#v", byCode[NIFE].Data) }
 	if byCode[NEPR].Status != "INSUFFICIENT_DATA" { t.Fatalf("NEPR must omit alerts without a valid area cell: %#v", byCode[NEPR].Data) }
 	if byCode[SDGA].Status != "INSUFFICIENT_DATA" { t.Fatalf("SDGA must omit alerts without a valid area cell: %#v", byCode[SDGA].Data) }
+}
+
+func TestTVERequiresTwoDistinctNonCoercedVerifierAccounts(t *testing.T) {
+	now := time.Date(2026, 12, 6, 12, 0, 0, 0, time.UTC)
+	incidents := []Incident{
+		{CreatedAt: now.Add(-time.Hour), VerificationCount: 9, NonCoercedVerifierCount: 1},
+		{CreatedAt: now.Add(-2*time.Hour), VerificationCount: 0, NonCoercedVerifierCount: 2},
+		{CreatedAt: now.Add(-3*time.Hour), VerificationCount: 3, NonCoercedVerifierCount: 3},
+		{CreatedAt: now.Add(-4*time.Hour), VerificationCount: 0, NonCoercedVerifierCount: 0},
+	}
+	results := Build(Snapshot{Incidents: incidents}, now)
+	var tve Result
+	for _, result := range results { if result.Code == TVE { tve = result; break } }
+	data := decode(t, tve.Data)
+	if got := int(data["alerts_with_2plus_distinct_noncoerced_verifier_accounts"].(float64)); got != 2 {
+		t.Fatalf("TVE qualifying alerts = %d, want 2", got)
+	}
+	if got := int(data["alerts_with_3plus_legacy_verification_marks"].(float64)); got != 2 {
+		t.Fatalf("TVE legacy marker count = %d, want 2", got)
+	}
 }
