@@ -58,25 +58,65 @@ pipeline {
                         test -s .env
                         grep -Eq '^ENV=production$' .env
                         grep -Eq '^NSP_ALLOW_DEFAULT_PASSWORD=false$' .env
-                        for key in VAULT_ADDR VAULT_ROLE_ID VAULT_SECRET_ID ALLOWED_ORIGINS MQTT_PUBLIC_HOST NATS_URL NATS_AUTH_URL NATS_SYS_URL; do
-                            grep -Eq "^${key}=.+" .env || {
-                                echo "Missing required production setting: ${key}" >&2
-                                exit 1
-                            }
+
+                        required_env=(
+                          VAULT_ADDR VAULT_ROLE_ID VAULT_SECRET_ID
+                          ALLOWED_ORIGINS MQTT_PUBLIC_HOST
+                          CORE_DATABASE_URL INTELLIGENCE_DATABASE_URL SENTINEL_DATABASE_URL BACKUP_DATABASE_URL
+                          CORE_DB_CERTS_DIR INTELLIGENCE_DB_CERTS_DIR SENTINEL_DB_CERTS_DIR BACKUP_DB_CERTS_DIR COCKROACH_CERTS_DIR
+                          GRPC_CERTS_DIR PUBLIC_TLS_CERT_DIR NATS_MQTT_TLS_CERT_DIR
+                          NATS_URL NATS_AUTH_URL NATS_SYS_URL NATS_TOKEN NATS_AUTH_PASSWORD NATS_SYS_PASSWORD NATS_CALLOUT_ISSUER
+                          MINIO_ROOT_USER MINIO_ROOT_PASSWORD MINIO_BACKUP_USER MINIO_BACKUP_PASSWORD MINIO_URL
+                          BACKUP_DIR BACKUP_ENCRYPTION_PASSPHRASE_FILE
+                          JWT_SECRET MASTER_ENCRYPTION_KEY
+                        )
+                        for key in "${required_env[@]}"; do
+                          grep -Eq "^\${key}=.+" .env || {
+                            echo "Missing required production setting: \${key}" >&2
+                            exit 1
+                          }
                         done
                         grep -Eq '^VAULT_ADDR=https://' .env
-                        if grep -Eq '^(VAULT_DEV_ROOT_TOKEN=root|MINIO_ROOT_PASSWORD=minioadmin|NATS_TOKEN=nats_token_change_immediately)' .env; then
-                            echo "Development placeholder credential found in production environment" >&2
-                            exit 1
+                        if grep -Eq '^(VAULT_DEV_ROOT_TOKEN=root|MINIO_ROOT_PASSWORD=minioadmin|NATS_TOKEN=nats_token_change_immediately|NATS_AUTH_PASSWORD=nats_auth_change_immediately|NATS_SYS_PASSWORD=nats_sys_change_immediately)' .env; then
+                          echo "Development placeholder credential found in production environment" >&2
+                          exit 1
                         fi
-                        certdir=$(sed -n 's/^GRPC_CERTS_DIR=//p' .env | tail -n 1)
-                        [ -n "$certdir" ] || certdir="./grpc-certs"
-                        for file in ca.crt core-api.crt core-api.key intelligence-service.crt intelligence-service.key; do
-                            test -r "$certdir/$file" || {
-                                echo "Required gRPC certificate file is missing: $file" >&2
-                                exit 1
-                            }
+
+                        for url_key in CORE_DATABASE_URL INTELLIGENCE_DATABASE_URL SENTINEL_DATABASE_URL BACKUP_DATABASE_URL; do
+                          url=$(sed -n "s/^\${url_key}=//p" .env | tail -n 1)
+                          case "$url" in
+                            *"sslmode=verify-full"*"sslrootcert=/etc/db-certs/ca.crt"*"sslcert=/etc/db-certs/client.crt"*"sslkey=/etc/db-certs/client.key"*) ;;
+                            *) echo "$url_key must use verify-full TLS and its mounted service certificate" >&2; exit 1 ;;
+                          esac
+                          case "$url" in
+                            *"postgresql://root@"*) echo "$url_key must not use the CockroachDB root identity" >&2; exit 1 ;;
+                          esac
                         done
+
+                        cert_files=(
+                          "$GRPC_CERTS_DIR/ca.crt"
+                          "$GRPC_CERTS_DIR/core-api.crt"
+                          "$GRPC_CERTS_DIR/core-api.key"
+                          "$GRPC_CERTS_DIR/intelligence-service.crt"
+                          "$GRPC_CERTS_DIR/intelligence-service.key"
+                          "$COCKROACH_CERTS_DIR/ca.crt"
+                          "$COCKROACH_CERTS_DIR/node.crt"
+                          "$COCKROACH_CERTS_DIR/node.key"
+                          "$PUBLIC_TLS_CERT_DIR/server.crt"
+                          "$PUBLIC_TLS_CERT_DIR/server.key"
+                          "$NATS_MQTT_TLS_CERT_DIR/tls.crt"
+                          "$NATS_MQTT_TLS_CERT_DIR/tls.key"
+                        )
+                        for file in "${cert_files[@]}"; do
+                          test -r "$file" || { echo "Required production certificate is missing: $file" >&2; exit 1; }
+                        done
+                        for dir in "$CORE_DB_CERTS_DIR" "$INTELLIGENCE_DB_CERTS_DIR" "$SENTINEL_DB_CERTS_DIR" "$BACKUP_DB_CERTS_DIR"; do
+                          for file in ca.crt client.crt client.key; do
+                            test -r "$dir/$file" || { echo "Required database client certificate is missing: $dir/$file" >&2; exit 1; }
+                          done
+                        done
+                        test -s "$BACKUP_ENCRYPTION_PASSPHRASE_FILE"
+                        test -d "$BACKUP_DIR"
                         docker compose -f docker-compose.yml -f docker-compose.production.yml config --quiet
 REMOTE_PREFLIGHT
                     '''
