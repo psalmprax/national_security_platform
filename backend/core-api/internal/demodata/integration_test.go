@@ -61,6 +61,13 @@ func TestDemoDataRemoval(t *testing.T) {
 		realAlert, realUser); err != nil {
 		t.Fatal(err)
 	}
+	// Migration 000049 removes the legacy seeded alert before this test runs.
+	// Recreate that exact demo ID inside this rollback-only transaction so the
+	// test can prove RemoveTx detaches dependent public warnings safely.
+	if _, err := tx.Exec(ctx, `INSERT INTO alerts (id, user_id, status, priority_class, alert_type, location) VALUES ($1, $2, 'PENDING', 'ROUTINE', 'THEFT', ST_SetSRID(ST_MakePoint(3.5, 6.6), 4326))`,
+		Alerts[0], realUser); err != nil {
+		t.Fatalf("demo incident fixture: %v", err)
+	}
 	if _, err := tx.Exec(ctx, `INSERT INTO public_alerts (id, title, message, alert_level, related_alert_id) VALUES ($1, 'Road closed', 'Avoid the area', 'warning', $2)`,
 		warning, Alerts[0]); err != nil {
 		t.Fatalf("public warning: %v", err)
