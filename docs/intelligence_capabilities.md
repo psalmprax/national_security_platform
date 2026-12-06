@@ -13,7 +13,7 @@ The existing repository architecture and expansion documents did not define the 
 | NSAE | National Security Analytics Engine | Produce aggregate operational and incident indicators |
 | IACN | Inter-Agency Coordination Network | Summarise mission workload and coordination indicators |
 | NEWRE | National Early-Warning and Response Engine | Present aggregate anomaly candidates for human review |
-| TVE | Threat Verification Engine | Summarise independent, non-coercion-flagged corroboration evidence |
+| TVE | Threat Verification Engine | Aggregate distinct non-coercion-flagged verifier-account indicators without claiming source independence |
 | NCIX | National Crime Intelligence Exchange | Summarise the health and throughput of the existing trusted partner exchange |
 | SDGA | Strategic Decision and Geospatial Analytics | Produce coarse-cell spatial summaries for strategic planning |
 
@@ -64,12 +64,14 @@ The API reads the existing CockroachDB alert, corroboration, mission and trusted
 - The endpoint has no write access to public warnings and explicitly returns `automatic_broadcast=false` and `automatic_dispatch=false`.
 - A designated reviewer must validate context, source quality, corroboration and the proposed public-safety message before any separate authorised warning workflow is used.
 
-### TVE — verification-mark summary
+### TVE — corroboration indicators
 
-- Counts reports whose existing `alerts.verification_count` is at least three.
-- The current schema does not expose a distinct verifier identity relation, source independence or coercion status. TVE therefore reports only the stored count and does not claim independent corroboration.
-- A verification count is not proof of truth. This module does not automatically verify or reject reports, and does not replace signed chain-of-custody checks in the evidence ledger.
-- A future enhancement requires an approved, migrated verification relation with provenance, distinct verifier references, confidence semantics, coercion safeguards and audit history before it can claim independent verification.
+- Aggregates alerts with at least two distinct verifier account IDs in the existing `corroborations` relation, counting only rows whose `is_coerced_report` flag is false.
+- Reports the legacy `alerts.verification_count` threshold separately so it cannot be confused with the distinct-account count.
+- Returns aggregate counts only; no verifier IDs, names, comments or individual corroboration records leave the service.
+- Distinct account IDs do not prove distinct people, independent sources, absence of collusion, or that a report is true. Confidence values and verifier account quality still require separate assessment.
+- A coercion flag is only as reliable as the process that records it; unflagged data must not be interpreted as a guarantee that coercion did not occur.
+- TVE does not automatically verify, reject, rank or escalate individual reports. It does not replace signed chain-of-custody checks in the evidence ledger.
 
 ### NCIX — trusted exchange health
 
@@ -81,14 +83,14 @@ The API reads the existing CockroachDB alert, corroboration, mission and trusted
 
 - Aggregates located reports from the previous 30 days into approximately 0.2-degree cells.
 - Suppresses cells with fewer than five reports and returns at most the 20 most active cells.
-- Returns coarse cell bounds, not point coordinates, reporter identities or movement histories.
+- Returns stable coarse cell labels and counts, not point coordinates, reporter identities or movement histories.
 
 ## Data minimisation and safety controls
 
 - No person-level threat score, identity resolution, face recognition, device fingerprint or movement profile is created by these modules.
 - Alert content, phone numbers, names, NIN, raw media, precise coordinates and partner payloads are not returned.
 - Spatial outputs use coarse cells and minimum-count suppression.
-- Corroborations flagged as coercion-related are excluded from the TVE aggregates.
+- Corroboration rows marked as coercion-related are excluded from the TVE distinct-account indicator; the legacy aggregate marker remains a separate count.
 - NEWRE is advisory only. No capability automatically dispatches, classifies, detains, broadcasts or changes a user's access.
 - Every capability exposes status, data window, sample count and caveats. `INSUFFICIENT_DATA` is a valid result and must not be relabelled as low risk.
 
