@@ -55,6 +55,7 @@ cat > "$WORK_DIR/app-policy.json" <<'POLICY'
     }
   ]
 }
+POLICY
 
 cat > "$WORK_DIR/backup-policy.json" <<'POLICY'
 {
@@ -88,10 +89,10 @@ POLICY
 
 # Versioned names make policy updates explicit; previous policy versions
 # remain available until an operator has verified migration and detached them.
-mc admin policy create "$ALIAS" nsp-application-v1 "$WORK_DIR/app-policy.json" >/dev/null 2>&1 ||
-  mc admin policy info "$ALIAS" nsp-application-v1 >/dev/null
-mc admin policy create "$ALIAS" nsp-backup-readonly-v1 "$WORK_DIR/backup-policy.json" >/dev/null 2>&1 ||
-  mc admin policy info "$ALIAS" nsp-backup-readonly-v1 >/dev/null
+mc admin policy create "$ALIAS" nsp-application-v2 "$WORK_DIR/app-policy.json" >/dev/null 2>&1 ||
+  mc admin policy info "$ALIAS" nsp-application-v2 >/dev/null
+mc admin policy create "$ALIAS" nsp-backup-readonly-v2 "$WORK_DIR/backup-policy.json" >/dev/null 2>&1 ||
+  mc admin policy info "$ALIAS" nsp-backup-readonly-v2 >/dev/null
 
 if ! mc admin user info "$ALIAS" "$MINIO_APP_USER" >/dev/null 2>&1; then
   mc admin user add "$ALIAS" "$MINIO_APP_USER" "$MINIO_APP_PASSWORD" >/dev/null
@@ -100,7 +101,7 @@ if ! mc admin user info "$ALIAS" "$MINIO_BACKUP_USER" >/dev/null 2>&1; then
   mc admin user add "$ALIAS" "$MINIO_BACKUP_USER" "$MINIO_BACKUP_PASSWORD" >/dev/null
 fi
 
-mc admin policy attach "$ALIAS" nsp-application-v1 --user "$MINIO_APP_USER" >/dev/null
-mc admin policy attach "$ALIAS" nsp-backup-readonly-v1 --user "$MINIO_BACKUP_USER" >/dev/null
+mc admin policy attach "$ALIAS" nsp-application-v2 --user "$MINIO_APP_USER" >/dev/null
+mc admin policy attach "$ALIAS" nsp-backup-readonly-v2 --user "$MINIO_BACKUP_USER" >/dev/null
 
 echo "MinIO buckets and restricted application/backup identities are ready."
