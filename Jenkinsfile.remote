@@ -21,8 +21,8 @@ pipeline {
 
         stage('Validate deployment access') {
             steps {
-                // Configure OCI_KNOWN_HOSTS as a Jenkins Secret file containing
-                // the verified host key. Never disable SSH host verification.
+                // Provision OCI_KNOWN_HOSTS as a Jenkins Secret file containing
+                // the independently verified SSH host key for the deployment host.
                 withCredentials([
                     sshUserPrivateKey(credentialsId: 'OCI_SSH_KEY', keyFileVariable: 'SSH_KEY_PATH'),
                     file(credentialsId: 'OCI_KNOWN_HOSTS', variable: 'SSH_KNOWN_HOSTS')
@@ -50,23 +50,35 @@ pipeline {
                     sh '''
                         set -eu
                         ssh -i "$SSH_KEY_PATH" -o BatchMode=yes \
-                            -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$SSH_KNOWN_HOSTS" \
-                            "$REMOTE_USER@$REMOTE_HOST" "set -eu
-                                cd '$DEPLOY_DIR'
-                                test -s .env
-                                grep -Eq '^ENV=production$' .env
-                                grep -Eq '^NSP_ALLOW_DEFAULT_PASSWORD=false$' .env
-                                for key in VAULT_ADDR VAULT_ROLE_ID VAULT_SECRET_ID ALLOWED_ORIGINS MQTT_PUBLIC_HOST NATS_URL NATS_AUTH_URL NATS_SYS_URL; do
-                                    grep -Eq \"^\${key}=.\+\" .env || { echo \"Missing required production setting: \${key}\" >&2; exit 1; }
-                                done
-                                ! grep -Eq '^(VAULT_DEV_ROOT_TOKEN=root|MINIO_ROOT_PASSWORD=minioadmin|NATS_TOKEN=nats_token_change_immediately)' .env
-                                test -r \\"\${GRPC_CERTS_DIR:-./grpc-certs}/ca.crt\\"
-                                test -r \\"\${GRPC_CERTS_DIR:-./grpc-certs}/core-api.crt\\"
-                                test -r \\"\${GRPC_CERTS_DIR:-./grpc-certs}/core-api.key\\"
-                                test -r \\"\${GRPC_CERTS_DIR:-./grpc-certs}/intelligence-service.crt\\"
-                                test -r \\"\${GRPC_CERTS_DIR:-./grpc-certs}/intelligence-service.key\\"
-                                docker compose -f docker-compose.yml -f docker-compose.production.yml config --quiet
-                            "
+                            -o StrictHostKeyChecking=yes \
+                            -o UserKnownHostsFile="$SSH_KNOWN_HOSTS" \
+                            "$REMOTE_USER@$REMOTE_HOST" "DEPLOY_DIR='$DEPLOY_DIR' bash -s" <<'REMOTE_PREFLIGHT'
+                        set -eu
+                        cd "$DEPLOY_DIR"
+                        test -s .env
+                        grep -Eq '^ENV=production$' .env
+                        grep -Eq '^NSP_ALLOW_DEFAULT_PASSWORD=false$' .env
+                        for key in VAULT_ADDR VAULT_ROLE_ID VAULT_SECRET_ID ALLOWED_ORIGINS MQTT_PUBLIC_HOST NATS_URL NATS_AUTH_URL NATS_SYS_URL; do
+                            grep -Eq "^\${key}=.+" .env || {
+                                echo "Missing required production setting: \${key}" >&2
+                                exit 1
+                            }
+                        done
+                        grep -Eq '^VAULT_ADDR=https://' .env
+                        if grep -Eq '^(VAULT_DEV_ROOT_TOKEN=root|MINIO_ROOT_PASSWORD=minioadmin|NATS_TOKEN=nats_token_change_immediately)' .env; then
+                            echo "Development placeholder credential found in production environment" >&2
+                            exit 1
+                        fi
+                        certdir=$(sed -n 's/^GRPC_CERTS_DIR=//p' .env | tail -n 1)
+                        [ -n "$certdir" ] || certdir="./grpc-certs"
+                        for file in ca.crt core-api.crt core-api.key intelligence-service.crt intelligence-service.key; do
+                            test -r "$certdir/$file" || {
+                                echo "Required gRPC certificate file is missing: $file" >&2
+                                exit 1
+                            }
+                        done
+                        docker compose -f docker-compose.yml -f docker-compose.production.yml config --quiet
+REMOTE_PREFLIGHT
                     '''
                 }
             }
@@ -95,12 +107,14 @@ pipeline {
                             ./ "$REMOTE_USER@$REMOTE_HOST:$DEPLOY_DIR/"
 
                         ssh -i "$SSH_KEY_PATH" -o BatchMode=yes \
-                            -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$SSH_KNOWN_HOSTS" \
-                            "$REMOTE_USER@$REMOTE_HOST" "set -eu
-                                cd '$DEPLOY_DIR'
-                                docker compose -f docker-compose.yml -f docker-compose.production.yml config --quiet
-                                docker compose -f docker-compose.yml -f docker-compose.production.yml up -d --build
-                            "
+                            -o StrictHostKeyChecking=yes \
+                            -o UserKnownHostsFile="$SSH_KNOWN_HOSTS" \
+                            "$REMOTE_USER@$REMOTE_HOST" "DEPLOY_DIR='$DEPLOY_DIR' bash -s" <<'REMOTE_DEPLOY'
+                        set -eu
+                        cd "$DEPLOY_DIR"
+                        docker compose -f docker-compose.yml -f docker-compose.production.yml config --quiet
+                        docker compose -f docker-compose.yml -f docker-compose.production.yml up -d --build
+REMOTE_DEPLOY
                     '''
                 }
             }
@@ -115,22 +129,22 @@ pipeline {
                     sh '''
                         set -eu
                         ssh -i "$SSH_KEY_PATH" -o BatchMode=yes \
-                            -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$SSH_KNOWN_HOSTS" \
-                            "$REMOTE_USER@$REMOTE_HOST" '
-                                set -eu
-                                response=""
-                                for attempt in $(seq 1 24); do
-                                    if response=$(curl --fail --silent --show-error https://localhost:8443/health/core 2>/dev/null); then
-                                        if printf "%s" "$response" | jq -e ".status == \"OPERATIONAL\"" >/dev/null; then
-                                            echo "Production health check passed"
-                                            exit 0
-                                        fi
-                                    fi
-                                    sleep 5
-                                done
-                                echo "Production readiness did not reach OPERATIONAL" >&2
-                                exit 1
-                            '
+                            -o StrictHostKeyChecking=yes \
+                            -o UserKnownHostsFile="$SSH_KNOWN_HOSTS" \
+                            "$REMOTE_USER@$REMOTE_HOST" 'bash -s' <<'REMOTE_HEALTH'
+                        set -eu
+                        for attempt in $(seq 1 24); do
+                            if response=$(curl --fail --silent --show-error https://localhost:8443/health/core 2>/dev/null); then
+                                if printf "%s" "$response" | jq -e '.status == "OPERATIONAL"' >/dev/null; then
+                                    echo "Production health check passed"
+                                    exit 0
+                                fi
+                            fi
+                            sleep 5
+                        done
+                        echo "Production readiness did not reach OPERATIONAL" >&2
+                        exit 1
+REMOTE_HEALTH
                     '''
                 }
             }
