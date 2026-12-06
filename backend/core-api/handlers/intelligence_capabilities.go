@@ -30,17 +30,8 @@ func handleIntelligenceCapabilities(pool *pgxpool.Pool) http.HandlerFunc {
 				COALESCE(a.verification_count, 0),
 				a.created_at,
 				ST_Y(a.location::geometry)::FLOAT8,
-				ST_X(a.location::geometry)::FLOAT8,
-				COALESCE(c.corroboration_count, 0),
-				COALESCE(c.mean_confidence, 0)::FLOAT8
+				ST_X(a.location::geometry)::FLOAT8
 			FROM alerts a
-			LEFT JOIN (
-				SELECT alert_id, COUNT(DISTINCT verifier_id) AS corroboration_count,
-				       AVG(confidence_score)::FLOAT8 AS mean_confidence
-				FROM corroborations
-				WHERE is_coerced_report = false
-				GROUP BY alert_id
-			) c ON c.alert_id = a.id
 			WHERE a.created_at >= now() - INTERVAL '90 days'
 			  AND a.location IS NOT NULL
 			ORDER BY a.created_at DESC, a.id DESC
