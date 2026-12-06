@@ -22,7 +22,7 @@ func CSRFMiddleware(next http.Handler) http.Handler {
 			return
 		}
 
-		// 2. Skip check for specific public/auth endpoints (Mobile/Public API)
+		// 2. Skip check only for explicit machine-authenticated endpoints.
 		path := r.URL.Path
 		// SMS and USSD gateways and partner deployments prove who they are
 		// with a token or a signature, never a browser cookie.
@@ -59,6 +59,7 @@ func CSRFMiddleware(next http.Handler) http.Handler {
 		browserRequest := r.Header.Get("Origin") != "" ||
 			r.Header.Get("Referer") != "" ||
 			r.Header.Get("Sec-Fetch-Site") != "" ||
+			r.Header.Get("Authorization") != "" ||
 			hasAuthCookie || hasCSRFCookie
 		if !browserRequest {
 			next.ServeHTTP(w, r)
