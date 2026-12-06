@@ -7,7 +7,7 @@ on:
       - "web/**"
       - ".github/workflows/web-ci.yml"
   pull_request:
-    branches: [ "main" ]
+    branches: [ "main", "stage" ]
     paths:
       - "web/**"
 
