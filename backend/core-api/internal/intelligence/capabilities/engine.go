@@ -28,8 +28,6 @@ type Incident struct {
 	Status                     string
 	Severity                   float64
 	VerificationCount          int
-	CorroborationCount         int
-	MeanCorroborationConfidence float64
 	CreatedAt                  time.Time
 	Latitude                   float64
 	Longitude                  float64
@@ -238,21 +236,17 @@ func buildNEWRE(incidents []Incident, generated, now time.Time) Result {
 }
 
 func buildTVE(incidents []Incident, generated, now time.Time) Result {
-	var observed, corroborated, sumConfidence float64
-	var confidenceN int
-	for _,in:=range incidents {
-		if in.CreatedAt.Before(now.Add(-90*24*time.Hour)){continue}
+	var observed, marked float64
+	for _, in := range incidents {
+		if in.CreatedAt.Before(now.Add(-90*24*time.Hour)) { continue }
 		observed++
-		if in.CorroborationCount>=3 { corroborated++ }
-		if in.CorroborationCount>0 && in.MeanCorroborationConfidence>0 {
-			sumConfidence+=clamp(in.MeanCorroborationConfidence,0,1);confidenceN++
-		}
+		if in.VerificationCount >= 3 { marked++ }
 	}
-	mean:=0.0;if confidenceN>0{mean=round(sumConfidence/float64(confidenceN),3)}
-	status:="READY";if observed==0{status="INSUFFICIENT_DATA"}
-	return Result{TVE,"Threat-report verification evidence summary",status,generated,int(observed),false,
-		map[string]any{"alerts_with_3plus_independent_corroborations":int(corroborated),"mean_corroboration_confidence":mean,"confidence_sample_size":confidenceN},
-		[]string{"Corroboration is not proof of truth; coercion-flagged corroborations must be excluded at ingestion.","This summary does not certify report accuracy and does not replace signed chain-of-custody verification."}}
+	status := "READY"
+	if observed == 0 { status = "INSUFFICIENT_DATA" }
+	return Result{TVE,"Threat-report verification-mark summary",status,generated,int(observed),false,
+		map[string]any{"alerts_with_3plus_verification_marks":int(marked),"alerts_observed":int(observed)},
+		[]string{"The current schema exposes only alerts.verification_count; it does not expose distinct verifier identities, source independence or coercion status.","A verification count is not proof of truth and must not be interpreted as three independent corroborations.","This summary does not certify report accuracy and does not replace signed chain-of-custody verification."}}
 }
 
 func buildNCIX(s Snapshot, generated time.Time) Result {
