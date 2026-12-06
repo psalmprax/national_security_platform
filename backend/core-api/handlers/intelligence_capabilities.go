@@ -33,7 +33,6 @@ func handleIntelligenceCapabilities(pool *pgxpool.Pool) http.HandlerFunc {
 				ST_X(a.location::geometry)::FLOAT8
 			FROM alerts a
 			WHERE a.created_at >= now() - INTERVAL '90 days'
-			  AND a.location IS NOT NULL
 			ORDER BY a.created_at DESC, a.id DESC
 			LIMIT 10000`)
 		if err != nil {
@@ -43,14 +42,20 @@ func handleIntelligenceCapabilities(pool *pgxpool.Pool) http.HandlerFunc {
 		incidents := make([]capabilities.Incident, 0, 10000)
 		for rows.Next() {
 			var incident capabilities.Incident
+			var latitude, longitude sql.NullFloat64
 			if err := rows.Scan(
 				&incident.AlertType, &incident.PriorityClass, &incident.Status,
 				&incident.Severity, &incident.VerificationCount, &incident.CreatedAt,
-				&incident.Latitude, &incident.Longitude,
+				&latitude, &longitude,
 			); err != nil {
 				rows.Close()
 				respondJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "Intelligence source data could not be decoded"})
 				return
+			}
+			incident.HasLocation = latitude.Valid && longitude.Valid
+			if incident.HasLocation {
+				incident.Latitude = latitude.Float64
+				incident.Longitude = longitude.Float64
 			}
 			incidents = append(incidents, incident)
 		}
