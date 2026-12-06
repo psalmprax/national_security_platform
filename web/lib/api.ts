@@ -90,9 +90,23 @@ export async function apiFetch(endpoint: string, options: RequestInit = {}) {
         ...options.headers,
     };
 
-    // Inject CSRF token for state-mutating methods
-    if (options.method && !['GET', 'HEAD', 'OPTIONS'].includes(options.method.toUpperCase())) {
-        (headers as any)['X-CSRF-Token'] = getCsrfToken();
+    // Browser mutations must include the double-submit proof. The public
+    // sign-in page may not have made an authenticated API request yet, so
+    // bootstrap the cookie once before its first POST/PUT/PATCH/DELETE.
+    const method = (options.method ?? 'GET').toUpperCase();
+    if (typeof document !== 'undefined' && !['GET', 'HEAD', 'OPTIONS'].includes(method)) {
+        let csrfToken = getCsrfToken();
+        if (!csrfToken) {
+            const bootstrap = await fetch(`${API_BASE_URL}/api/v1/csrf`, {
+                method: 'GET',
+                credentials: 'include',
+                headers: { Accept: 'application/json' },
+            });
+            if (!bootstrap.ok) throw new Error(`CSRF bootstrap failed: HTTP ${bootstrap.status}`);
+            csrfToken = getCsrfToken();
+        }
+        if (!csrfToken) throw new Error('CSRF token was not set by the API');
+        (headers as any)['X-CSRF-Token'] = csrfToken;
     }
 
     return fetch(url, {
