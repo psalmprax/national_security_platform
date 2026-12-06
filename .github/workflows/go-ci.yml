@@ -17,7 +17,7 @@ on:
       - 'tools/e2e/**'
       - '.github/workflows/go-ci.yml'
   pull_request:
-    branches: [ main ]
+    branches: [ main, stage ]
     paths:
       - 'backend/core-api/**'
       - 'infra/nats/**'
