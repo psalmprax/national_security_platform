@@ -214,10 +214,13 @@ jobs:
           # Ghana is a tenant of its own: its own database and SQL user in the
           # same database cluster, made the way a shared installation does it.
           export ADMIN_PHONE=+233209999001 ADMIN_PASSWORD="ci-$(openssl rand -hex 12)"
+          TENANT_CONNECTION_FILE="$RUNNER_TEMP/tenant-gh.env"
+          rm -f "$TENANT_CONNECTION_FILE"
           NSP_PLATFORM_DATABASE_URL="$NSP_TEST_DATABASE_URL" NSP_ADMIN_PASSWORD="$ADMIN_PASSWORD" \
             /tmp/nsp-admin tenant create -code gh -country GH -host gh.ci.local -admin-phone "$ADMIN_PHONE" -admin-name "CI Administrator" \
-            2>&1 | tee tenant.log
-          GH_DATABASE_URL=$(grep '^DATABASE_URL=' tenant.log | cut -d= -f2-)
+            -connection-file "$TENANT_CONNECTION_FILE" 2>&1 | tee tenant.log
+          GH_DATABASE_URL=$(sed -n 's/^DATABASE_URL=//p' "$TENANT_CONNECTION_FILE")
+          rm -f "$TENANT_CONNECTION_FILE"
           test -n "$GH_DATABASE_URL"
           NSP_PLATFORM_DATABASE_URL="$NSP_TEST_DATABASE_URL" /tmp/nsp-admin tenant list | grep -q '^gh '
           (cd backend/core-api && DATABASE_URL="$GH_DATABASE_URL" go run ./cmd/geo-import -country GH -all) 2>&1 | tee geo-import.log

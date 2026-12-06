@@ -13,19 +13,19 @@ Thumbs.db
 
 # Secrets and local credentials
 .vault-dev-approle.env
-.env
-.env.*
-!.env.example
-cookies.txt
 **/cookies.txt
 **/ca.key
 **/client.root.key
 **/node.key
 **/server.key
+grpc-certs/
+.env
+.env.*
+!.env.example
+cookies.txt
 *.key
 *.p12
 *.pfx
-grpc-certs/
 *.jks
 *.keystore
 *.pem.key
@@ -62,3 +62,6 @@ data/tiles/*
 coverage/
 coverage.out
 *.prof
+
+# TypeScript incremental build output
+*.tsbuildinfo
