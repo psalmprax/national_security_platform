@@ -92,6 +92,16 @@ pipeline {
                         BACKUP_ENCRYPTION_PASSPHRASE_FILE=$(env_value BACKUP_ENCRYPTION_PASSPHRASE_FILE)
                         BACKUP_DIR=$(env_value BACKUP_DIR)
 
+                        NATS_URL=$(env_value NATS_URL)
+                        NATS_TOKEN=$(env_value NATS_TOKEN)
+                        NATS_AUTH_URL=$(env_value NATS_AUTH_URL)
+                        NATS_AUTH_PASSWORD=$(env_value NATS_AUTH_PASSWORD)
+                        NATS_SYS_URL=$(env_value NATS_SYS_URL)
+                        NATS_SYS_PASSWORD=$(env_value NATS_SYS_PASSWORD)
+                        case "$NATS_URL" in *"core:$NATS_TOKEN@"*) ;; *) echo "NATS_URL must use the configured NATS_TOKEN" >&2; exit 1 ;; esac
+                        case "$NATS_AUTH_URL" in *"auth:$NATS_AUTH_PASSWORD@"*) ;; *) echo "NATS_AUTH_URL must use the configured NATS_AUTH_PASSWORD" >&2; exit 1 ;; esac
+                        case "$NATS_SYS_URL" in *"sys:$NATS_SYS_PASSWORD@"*) ;; *) echo "NATS_SYS_URL must use the configured NATS_SYS_PASSWORD" >&2; exit 1 ;; esac
+
                         grep -Eq '^VAULT_ADDR=https://' .env
                         if grep -Eq '^(VAULT_DEV_ROOT_TOKEN=root|MINIO_ROOT_PASSWORD=minioadmin|NATS_TOKEN=nats_token_change_immediately|NATS_AUTH_PASSWORD=nats_auth_change_immediately|NATS_SYS_PASSWORD=nats_sys_change_immediately)' .env; then
                           echo "Development placeholder credential found in production environment" >&2
