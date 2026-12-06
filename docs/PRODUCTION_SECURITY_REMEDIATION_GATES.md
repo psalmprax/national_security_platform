@@ -4,9 +4,9 @@
 
 ## Implemented in the completion branch
 
-- Production startup now requires Vault AppRole over HTTPS, JWT and master encryption keys, required database and messaging settings, non-default passwords, HTTPS origins, TLS MQTT, mutual-TLS gRPC, and evidence signing configuration.
+- Production startup now requires Vault AppRole over HTTPS, JWT and master encryption keys, required database and messaging settings, non-default passwords, HTTPS origins, TLS MQTT, mutual-TLS gRPC, evidence signing configuration and the NATS broker-auth callout. Production startup fails if the callout cannot establish a working authorization service.
 - Core API fails closed when production Vault, NATS, gRPC or object-storage dependencies cannot be established.
-- The production Compose overlay replaces old root database client mounts with separate Core API, Intelligence, Sentinel and backup database identities; removes host exposure of internal management ports; disables the development Vault profile; uses TLS MQTT and a TLS-configured MinIO endpoint.
+- The production Compose overlay replaces old root database client mounts with separate Core API, Intelligence, Sentinel and backup database identities; removes host exposure of internal management ports; disables the development Vault profile; uses TLS MQTT and a TLS-configured MinIO endpoint. A one-shot MinIO provisioner creates the approved buckets and binds bucket-scoped application read/write and backup read-only policies.
 - Jenkins deployment no longer disables SSH host-key verification, no longer copies local secret/certificate directories, and performs a production preflight for required secrets, service certificates and the merged Compose configuration.
 - The Vault setup helper is explicitly local-development-only and creates random local development secrets rather than publishing a shared root token.
 - Scheduled database and media backups are encrypted in production before retention. The scripts fail closed when the protected encryption passphrase file is missing.
@@ -74,12 +74,12 @@ This change does not rewrite history and does not claim that history has been cl
 The deployment owner must provision and verify:
 - approved HTTPS Vault address and least-privilege AppRole;
 - JWT, master encryption and evidence signing private keys;
-- a NATS account callout public issuer configured in NATS and matching private seed in Vault;
+- a NATS account callout public issuer configured in NATS and matching private seed in Vault; ensure the NATS URLs in the protected host environment contain the same user passwords configured for the NATS server;
 - authenticated NATS service credentials;
 - replacement CockroachDB CA, node identity and per-service database client identities, with non-root service users and `sslmode=verify-full` URLs;
 - replacement internal gRPC client/server certificates;
 - a publicly/organisation-trusted MinIO TLS certificate whose SAN matches the configured internal Docker DNS alias;
-- MinIO root credentials plus distinct least-privilege application and backup identities and bucket policies;
+- MinIO root credentials plus distinct least-privilege application and backup identities and bucket policies; verify the provisioner against the exact deployed MinIO version and rehearse identity rotation;
 - MQTT TLS listener certificate and public DNS;
 - public gateway HTTPS certificate;
 - protected backup encryption passphrase file and persistent encrypted backup volume;
