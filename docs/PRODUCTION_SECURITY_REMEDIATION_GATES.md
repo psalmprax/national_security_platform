@@ -1,19 +1,50 @@
 # Production security remediation and release gates
 
-**Status:** Operational checklist; not a certification or proof of completed remediation.
+**Status:** Implementation advanced on `feat/nsp-completion-program`; production certification remains blocked by operator-controlled and independently verifiable gates below. This checklist is not a certification or proof of a live production deployment.
+
+## Implemented in the completion branch
+
+- Production startup now requires Vault AppRole over HTTPS, JWT and master encryption keys, required database and messaging settings, non-default passwords, HTTPS origins, TLS MQTT, mutual-TLS gRPC, and evidence signing configuration.
+- Core API fails closed when production Vault, NATS, gRPC or object-storage dependencies cannot be established.
+- The production Compose overlay replaces old root database client mounts with separate Core API, Intelligence, Sentinel and backup database identities; removes host exposure of internal management ports; disables the development Vault profile; uses TLS MQTT and a TLS-configured MinIO endpoint.
+- Jenkins deployment no longer disables SSH host-key verification, no longer copies local secret/certificate directories, and performs a production preflight for required secrets, service certificates and the merged Compose configuration.
+- The Vault setup helper is explicitly local-development-only and creates random local development secrets rather than publishing a shared root token.
+- Scheduled database and media backups are encrypted in production before retention. The scripts fail closed when the protected encryption passphrase file is missing.
+- Gitleaks full-history scanning and CodeQL workflows have been added. Secret scanning has passed on recent tested branch revisions; latest full CI results remain in progress and must be checked before merging.
+- Migration 000049 is narrowly scoped to known demo fixtures and was exercised against CockroachDB in integration CI. Its fixture-removal integration test was updated so it no longer assumes the legacy alert remains after migration.
+- Migration 000050 introduces ordered, signed evidence rows and a public signing-key registry while explicitly preserving prior rows as unsigned legacy records.
+- Evidence ledger append and verification routes now use canonical metadata, Ed25519 signatures, a serialized global sequence, an immutable key ID registry and whole-suffix verification. The record endpoints are permission-gated. Historical unsigned rows are never described as cryptographically verified.
+- Migration 000051 and RBAC defaults introduce the dedicated `intelligence.read` permission.
+- The eight named capability codes are exposed through a protected read-only aggregate API and documented in `docs/intelligence_capabilities.md`.
+
+## Capability implementation status
+
+| Code | Current implementation | Not yet demonstrated |
+|---|---|---|
+| NIFE | Recent incident clusters by type and coarse area, with a minimum group size | Independent incident fusion across external/partner feeds; coordination inference validation |
+| NEPR | Historical baseline comparison for aggregate incident counts | Independently labelled preparedness forecast; calibration and false-alert testing |
+| NSAE | Aggregate 24-hour/7-day security indicators | Independently validated national-level analytic quality and complete source coverage |
+| IACN | Mission workload and trusted-partner summary | Live command workflow, data-sharing governance and cross-agency operational exercise |
+| NEWRE | Human-review-only early-warning candidates derived from aggregate trend deviations | Approved reviewer workflow, public-warning integration, measured detection quality |
+| TVE | Corroboration count/confidence summary excluding coercion-flagged corroborations | Source authenticity, identity independence and independent evidence validation |
+| NCIX | Trusted exchange partner and queue health | New partner onboarding, real cross-border feeds and legally approved exchange programme |
+| SDGA | Coarse geographic aggregation with suppression | Authorised geospatial source catalogue and independently validated strategic analysis |
+
+The acronyms were not defined in the repository. Their full names in the documentation are working interpretations and require programme-owner approval before formal use. This first layer is deterministic aggregate decision support, not eight trained prediction engines. It has not been validated on independently labelled operational data. It does not expose person-level threat scores, identify actors, dispatch personnel, or automatically issue public warnings.
 
 ## Non-negotiable credential response
 
 Treat every credential that was ever committed as compromised, even if the file is absent from the current branch.
 
-1. Inventory affected CA, database client, gateway, JWT, NATS, Vault and application credentials.
+1. Inventory affected CA, database client, gateway, JWT, NATS, Vault and application credentials, including CI artifacts and developer clones.
 2. Generate replacement keys in the production secret manager or approved offline PKI. Never place production private keys in Git, pull requests, CI logs or this repository.
 3. Reissue certificates from the replacement CA; deploy trust bundles first, then rotate leaf certificates and clients in a coordinated window.
-4. Rotate JWT signing secrets and service credentials. Invalidate sessions/tokens that can no longer be trusted.
-5. Verify each service uses the new credential, old credentials fail, and monitoring shows no unexpected authentication failures.
-6. Record owner, change window, serial/fingerprint, revocation status and verification evidence in the controlled incident register.
+4. Rotate JWT signing secrets, NATS callout seed, NATS/MQTT credentials, database client credentials, Vault AppRole credentials, MinIO root/application/backup users, and external API credentials.
+5. Invalidate sessions and refresh tokens that can no longer be trusted.
+6. Verify each service uses the replacement credential, reject every old credential, and review authentication and access logs for unexplained use.
+7. Record owner, change window, serial/fingerprint, revocation status and verification evidence in the controlled incident register.
 
-Deleting a file or adding a .gitignore entry does not complete rotation.
+Deleting a file or adding a .gitignore entry does not complete rotation. The current branch does not perform production credential rotation.
 
 ## Git history remediation
 
@@ -26,52 +57,73 @@ A current-tree scan does not prove historical objects are clean. Before rewritin
 - require fresh clones and verify old object IDs are no longer reachable;
 - run full-history secret scanning again.
 
-This change does not rewrite history and does not claim that history has been cleaned.
+This change does not rewrite history and does not claim that history has been cleaned. Secret scanning can pass while already-public credentials remain compromised.
 
-## Database migration safety
+## Database migration and evidence tests
 
 - Never edit a migration that may already have been applied to a deployed database.
-- New migrations must be narrowly scoped and tested against an empty database and a copy of the previous schema.
-- Never use unqualified DELETE, TRUNCATE, or destructive fixture resets in production migrations.
-- Migration 000049 quarantines known legacy demonstration accounts and removes only specifically identified scenario fixtures. Validate it in a disposable CockroachDB environment before production rollout.
-- Legacy mock geographic data and scenario data require source-of-truth review; do not present them as verified operational intelligence.
+- Migration 000049 is narrowly scoped to identified simulation fixtures and quarantines legacy demonstration users. Its integration path has been exercised against CockroachDB; re-run the full current branch integration suite before release.
+- Migrations 000050 and 000051 are new in this branch and must pass both migration guards and integration tests against the actual CockroachDB version before merge.
+- Keep old evidence rows at `integrity_version=0`; do not backfill signatures or claim historic cryptographic integrity.
+- Confirm evidence signing private key is held in Vault/KMS, the configured public key matches, key IDs are immutable, old public keys remain available, and key rotation/revocation is exercised.
+- An independently held checkpoint or external immutable audit anchor is still required to detect an administrator rewriting the complete database and its chain state.
+- The current HTTP verifier has a 10,000-record online limit; larger historical chains need a separately tested offline verifier before broad use.
 
-## Production fail-closed gates
+## Production deployment preflight
 
-Verify from the actual deployment configuration:
-- explicit production environment is set;
-- default/demo passwords are disabled;
-- required JWT and encryption secrets come from the secret manager;
-- development NATS tokens, plaintext MQTT, permissive CORS and placeholder API keys are rejected;
-- internal gRPC and database connections use authenticated TLS;
-- development seeders and simulation feeds are disabled;
-- readiness fails if mandatory dependencies or security controls are unavailable.
+The deployment owner must provision and verify:
+- approved HTTPS Vault address and least-privilege AppRole;
+- JWT, master encryption and evidence signing private keys;
+- a NATS account callout public issuer configured in NATS and matching private seed in Vault;
+- authenticated NATS service credentials;
+- replacement CockroachDB CA, node identity and per-service database client identities, with non-root service users and `sslmode=verify-full` URLs;
+- replacement internal gRPC client/server certificates;
+- a publicly/organisation-trusted MinIO TLS certificate whose SAN matches the configured internal Docker DNS alias;
+- MinIO root credentials plus distinct least-privilege application and backup identities and bucket policies;
+- MQTT TLS listener certificate and public DNS;
+- public gateway HTTPS certificate;
+- protected backup encryption passphrase file and persistent encrypted backup volume;
+- Jenkins credentials `OCI_SSH_KEY` and `OCI_KNOWN_HOSTS`, with the latter independently verified.
 
-## Evidence, audit and recovery gates
+The deployment preflight validates configured paths and presence; it cannot establish that a certificate is correctly issued, that a secret is active in Vault, that MinIO user policies are least-privilege, or that all old credentials have been revoked. Exercise the Jenkins pipeline on a controlled host with a verified host key and rollback plan before production use.
 
-- Evidence hashes must be bound to canonical manifests and custody events.
-- Chain verification must be independently executable and fail closed on missing, reordered or altered records.
-- Signing keys must be held outside the application database and rotated by an accountable key custodian.
-- Restore backups into an isolated environment; record RPO/RTO, row counts, integrity checks and application smoke tests.
-- Exercise failover; do not infer it from a successful backup job.
+## Backup and disaster recovery
 
-## Privacy and governance gates
+Production backup jobs now produce encrypted local archives, but this is not yet a full disaster-recovery programme. The repository does not yet implement or demonstrate:
+- off-site/cross-region replication or immutable object-lock retention;
+- point-in-time database recovery or MinIO object versioning;
+- automatic isolated restore verification or regular restore rehearsals;
+- standby-site provisioning, database failover or DNS/traffic cutover;
+- alerting and accountable on-call procedures for failed backups;
+- measured and approved recovery point and recovery time objectives.
 
-Define and enforce data classification, purpose limitation, least privilege, access justification, retention schedules, legal holds, deletion workflows, inter-agency sharing agreements and independent oversight. Maintain auditable policy decisions and periodic access recertification.
+Do not claim disaster-recovery readiness until encrypted backups are replicated to a separately administered location, key recovery is independently tested, database and media restores pass in isolation, and a failover exercise meets approved RPO/RTO targets.
+
+## Privacy and governance
+
+`docs/data_governance.md` provides a framework, but it does not create legal approval or a lawful basis. The accountable data controller, privacy/legal function, security owner and operational owners must approve:
+- the data-source register, purposes and legal authority;
+- data classification, retention schedules, legal holds and deletion workflows;
+- partner/cross-border sharing instruments and onward-disclosure limits;
+- impact assessments, transparency/correction/appeal processes and independent oversight;
+- reviewer authority, training, audit access and periodic access recertification.
+
+Do not ingest new external sources or expand a capability's purpose or granularity until the approval is recorded.
 
 ## Intelligence capability acceptance
 
-NIFE, NEPR, NSAE, IACN, NEWRE, TVE, NCIX and SDGA are not complete merely because a package, table or dashboard exists. Each requires:
-- a documented threat/use-case model and data provenance;
-- explicit ownership, access boundaries and failure modes;
-- integration tests using synthetic and authorised real data;
-- precision/recall, calibration, latency and false-alert measurements where applicable;
-- adversarial, drift and outage tests;
-- human review and appeal/override paths for consequential decisions;
-- reproducible evaluation reports and signed release evidence.
+For the initial deterministic modules, add and pass API-level integration tests against authorised source fixtures, test permission denial/allow paths, verify aggregation suppression, validate query performance at production-scale volumes and exercise missing-data/outage cases. The engine unit tests alone do not prove the integrated data path.
 
-No operational deployment should treat unverified model output as fact or automatically trigger coercive action.
+For any later predictive capability, require independently labelled time-separated holdout data and publish precision, recall, calibration, false-alert rates per area/time window, geographic coverage, drift and latency. Include adversarial and missing-data tests. NEWRE remains human-review-only. No operational deployment should treat an unverified model output as fact or automatically trigger coercive action.
 
 ## Release decision
 
-Do not merge to main or claim production readiness until security owners complete credential rotation/history remediation, the migration passes disposable-database tests, disaster recovery is demonstrated, and every capability claimed in the release passes its acceptance suite.
+Keep PR #4 in draft until:
+1. the latest Go, Python, Compose, CodeQL and secret-scanning workflows finish successfully on the same head commit;
+2. CockroachDB migrations 000050/000051 and the new endpoint pass integration tests;
+3. production operators demonstrate replacement credentials and certificate rotation;
+4. the Jenkins pipeline, MinIO policies and backup restore are exercised in controlled infrastructure;
+5. governance and privacy approvals are recorded;
+6. capability acceptance evidence and an accountable owner are attached to the release.
+
+Do not merge to main or claim production readiness until these gates are closed.
