@@ -140,8 +140,12 @@ async def serve(db_pool=None, on_analysed=None):
             logger.error(f"❌ Failed to start gRPC server with mTLS: {e}")
             sys.exit(1)
     else:
+        production = os.getenv("ENV", "").strip().lower() == "production" or os.getenv("NODE_ENV", "").strip().lower() == "production"
+        if production:
+            logger.critical("mTLS certificates are required in production; refusing insecure gRPC startup")
+            raise RuntimeError("mTLS is required in production")
         server.add_insecure_port(f'[::]:{port}')
-        logger.info(f"⚠️ gRPC Server started on port {port} (INSECURE)")
+        logger.warning(f"gRPC Server started on port {port} without TLS (development only)")
 
     await server.start()
     return server
