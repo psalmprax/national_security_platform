@@ -8,6 +8,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"strings"
@@ -167,9 +168,11 @@ func handleRecordEvidence(pool *pgxpool.Pool) http.HandlerFunc {
 
 		var recordedBy *uuid.UUID
 		var actorID string
-		if userID, ok := r.Context().Value("user_id").(uuid.UUID); ok {
-			recordedBy = &userID
-			actorID = userID.String()
+		if userID, ok := r.Context().Value(middleware.UserIDKey).(string); ok {
+			if parsedUserID, parseErr := uuid.Parse(userID); parseErr == nil {
+				recordedBy = &parsedUserID
+				actorID = parsedUserID.String()
+			}
 		}
 
 		// Serialize all writers through the single state row. CockroachDB may
