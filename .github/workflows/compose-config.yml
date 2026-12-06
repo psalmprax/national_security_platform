@@ -1,0 +1,31 @@
+name: Compose configuration validation
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  compose-config:
+    runs-on: ubuntu-latest
+    env:
+      JWT_SECRET: compose-validation-only-not-a-production-secret
+      MASTER_ENCRYPTION_KEY: Y29tcG9zZS12YWxpZGF0aW9uLW9ubHktbm90LXByb2R1Y3Rpb24=
+      ALLOWED_ORIGINS: https://dashboard.validation.example
+      VAULT_ROLE_ID: 00000000-0000-4000-8000-000000000001
+      VAULT_SECRET_ID: compose-validation-only-not-a-secret
+      NATS_TOKEN: compose-validation-only-not-a-secret
+      MINIO_ROOT_PASSWORD: compose-validation-only-not-a-secret
+      NEXT_PUBLIC_API_URL: https://api.validation.example/api/v1
+      NEXT_PUBLIC_BASE_URL: https://dashboard.validation.example
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+      - name: Validate Compose interpolation and configuration
+        run: docker compose -f docker-compose.yml config --quiet
