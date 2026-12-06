@@ -2,11 +2,11 @@ name: Python Intelligence Service CI
 
 on:
   push:
-    branches: [ main ]
+    branches: [ main, stage ]
     paths:
       - 'backend/intelligence-service/**'
   pull_request:
-    branches: [ main ]
+    branches: [ main, stage ]
     paths:
       - 'backend/intelligence-service/**'
 

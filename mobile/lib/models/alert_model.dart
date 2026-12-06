@@ -11,6 +11,9 @@ class AlertModel {
   final bool isSynced;
   final bool isDuress;
 
+  /// GPS, LAST_KNOWN or UNKNOWN (no position fix; see PositionFix).
+  final String locationSource;
+
   AlertModel({
     required this.id,
     required this.userId,
@@ -23,6 +26,7 @@ class AlertModel {
     required this.updatedAt,
     this.isSynced = false,
     this.isDuress = false,
+    this.locationSource = 'GPS',
   });
 
   Map<String, dynamic> toMap() {
@@ -38,6 +42,7 @@ class AlertModel {
       'updated_at': updatedAt,
       'is_synced': isSynced ? 1 : 0,
       'is_duress': isDuress ? 1 : 0,
+      'location_source': locationSource,
     };
   }
 
@@ -54,6 +59,7 @@ class AlertModel {
       updatedAt: map['updated_at'] ?? map['timestamp'],
       isSynced: map['is_synced'] == 1,
       isDuress: map['is_duress'] == 1,
+      locationSource: map['location_source'] ?? 'GPS',
     );
   }
 }

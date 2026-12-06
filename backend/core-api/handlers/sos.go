@@ -6,16 +6,36 @@ import (
 	"net/http"
 	"time"
 
+	"national_security_platform/backend/core-api/internal/db"
 	"national_security_platform/backend/core-api/internal/middleware"
+	"national_security_platform/backend/core-api/internal/models"
+	"national_security_platform/backend/core-api/internal/mq"
+	"national_security_platform/backend/core-api/internal/service"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
 )
 
 // SOSRequest represents a request to trigger an emergency SOS
+// An SOS is never refused for want of a position: without one (no fix yet,
+// location switched off) it is stored with location_source UNKNOWN and the
+// responding agencies are still told.
 type SOSRequest struct {
-	Latitude  float64 `json:"latitude" validate:"required,min=-90,max=90"`
-	Longitude float64 `json:"longitude" validate:"required,min=-180,max=180"`
+	Latitude       *float64 `json:"latitude" validate:"omitempty,min=-90,max=90"`
+	Longitude      *float64 `json:"longitude" validate:"omitempty,min=-180,max=180"`
+	LocationSource string   `json:"location_source,omitempty"`
+}
+
+// position returns the reported position and how it was obtained.
+func (req SOSRequest) position() (lat, lon float64, source string) {
+	if req.Latitude == nil || req.Longitude == nil {
+		return 0, 0, "UNKNOWN"
+	}
+	source = service.LocationSource(req.LocationSource, *req.Latitude, *req.Longitude)
+	if source == "UNKNOWN" {
+		return 0, 0, source
+	}
+	return *req.Latitude, *req.Longitude, source
 }
 
 // SOSResponse represents the created SOS alert
@@ -29,6 +49,10 @@ type SOSResponse struct {
 }
 
 // CreateSOSAlert triggers a CRITICAL priority alert and broadcasts to nearby users
+// OnIncidentCreated is called after an incident is stored (set by main to
+// notify the responding agencies).
+var OnIncidentCreated func(alertID uuid.UUID)
+
 func (h *Handler) CreateSOSAlert(w http.ResponseWriter, r *http.Request) {
 	var req SOSRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
@@ -50,6 +74,8 @@ func (h *Handler) CreateSOSAlert(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	lat, lon, locationSource := req.position()
+
 	// Create SOS alert in database
 	alertID := uuid.New().String()
 	// SOS alerts are always CRITICAL and type 'SOS'
@@ -61,21 +87,25 @@ func (h *Handler) CreateSOSAlert(w http.ResponseWriter, r *http.Request) {
 			id, user_id, status, priority_class,
 			location, impact_radius_meters, broadcast_radius_meters,
 			alert_type, content_text, severity_score, verification_count,
-			created_at
+			classification_level, location_source, created_at
 		) VALUES (
 			$1, $2, 'ACTIVE', 'CRITICAL',
-			ST_SetSRID(ST_MakePoint($3, $4), 4326), $5, $6,
+			CASE WHEN $8 = 'UNKNOWN' THEN NULL ELSE ST_SetSRID(ST_MakePoint($3, $4), 4326) END, $5, $6,
 			'SOS', 'EMERGENCY SOS SIGNAL DETECTED', 1.0, 1,
-			NOW()
+			$7, $8, NOW()
 		)
 		RETURNING created_at
 	`
 
+	// The fast lane: reserved connections at critical priority, so a surge
+	// of routine traffic cannot hold an SOS up (db.FastPool).
 	var createdAt time.Time
-	err = h.db.QueryRow(context.Background(), query,
-		alertID, userID, req.Longitude, req.Latitude,
+	err = db.Fast().QueryRow(r.Context(), query,
+		alertID, userID, lon, lat,
 		100, // Impact radius (immediate vicinity)
 		broadcastRadius,
+		service.ClassifyAlert("CRITICAL", "SOS"), // SECRET: carries the person's identity and live location
+		locationSource,
 	).Scan(&createdAt)
 
 	if err != nil {
@@ -84,27 +114,32 @@ func (h *Handler) CreateSOSAlert(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Find affected users and send notifications
-	// TODO: Refactor this to a shared service with public_alerts.go
-	affectedCount, err := h.broadcastSOSToNearbyUsers(alertID, req.Latitude, req.Longitude, broadcastRadius)
-	if err != nil {
-		h.logger.Printf("Error broadcasting SOS: %v", err)
-		// Don't fail the request
-	}
-
-	// Notify Emergency Contacts
-	// TODO: Implement SMS notification to user's contacts
-	h.notifyEmergencyContacts(userID, req.Latitude, req.Longitude)
-
-	// Publish to NATS for real-time dashboard updates
-	h.publishEvent("alert.created", map[string]interface{}{
-		"alert_id":       alertID,
-		"alert_type":     "SOS",
-		"priority":       "CRITICAL",
-		"latitude":       req.Latitude,
-		"longitude":      req.Longitude,
-		"affected_count": affectedCount,
+	// Onto the live feed at once, in the shape of every other incident, so
+	// dashboards show it without waiting for their next refresh.
+	id := uuid.MustParse(alertID)
+	mq.SafePublish(r.Context(), "alerts.new", models.Alert{
+		ID: id, UserID: userID, Status: "ACTIVE", PriorityClass: "CRITICAL", AlertType: "SOS",
+		ClassificationLevel: service.ClassifyAlert("CRITICAL", "SOS"), Latitude: lat, Longitude: lon,
+		LocationSource: locationSource, ImpactRadiusMeters: 100, CreatedAt: createdAt, UpdatedAt: createdAt,
 	})
+
+	// Everything else happens after the answer: the person pressing SOS
+	// waits only for it to be stored.
+	if OnIncidentCreated != nil {
+		go OnIncidentCreated(id)
+	}
+	affectedCount := 0
+	go func() {
+		// Without a position there is no one "nearby" to warn.
+		if locationSource != "UNKNOWN" {
+			if n, err := h.broadcastSOSToNearbyUsers(alertID, lat, lon, broadcastRadius); err != nil {
+				h.logger.Printf("Error broadcasting SOS: %v", err)
+			} else if n > 0 {
+				h.logger.Printf("SOS %s: %d people nearby notified", alertID, n)
+			}
+		}
+		h.notifyEmergencyContacts(userID, lat, lon)
+	}()
 
 	// Return response
 	response := SOSResponse{

@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"log"
 
 	"national_security_platform/backend/core-api/internal/mq"
 
@@ -46,6 +47,13 @@ func LogAction(ctx context.Context, actorID uuid.UUID, entityID uuid.UUID, actio
 		Classification: classification,
 	}
 
-	// Async Publish to NATS
-	return mq.PublishAudit(ctx, entry)
+	// Queued on a durable JetStream stream; the worker stores it and retries
+	// until it succeeds. Actions that change access or missions do not use
+	// this path: they write their audit entry in the same database
+	// transaction as the change (db.Audited).
+	if err := mq.PublishAudit(ctx, entry); err != nil {
+		log.Printf("❌ AUDIT ENTRY NOT RECORDED: %s by %s on %s: %v", action, actorID, entityID, err)
+		return err
+	}
+	return nil
 }

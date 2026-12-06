@@ -1,0 +1,21 @@
+# One country's deployment (sovereign or dedicated): kubectl apply -k infra/k8s
+# A shared installation serving several countries or organisations uses
+# infra/shared/platform once and one overlay per tenant (infra/shared/README.md).
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - 00-namespace.yaml
+  - 10-configmap.yaml
+  - 20-secrets.yaml
+  - 30-deployment-core.yaml
+  - 31-deployment-intel.yaml
+  - 32-deployment-gateway.yaml
+  - 33-deployment-sentinel.yaml
+  - 34-statefulset-cockroachdb.yaml
+  - 35-configmap-nats.yaml
+  - 35-statefulset-redis.yaml
+  - 36-statefulset-nats.yaml
+  - 37-deployment-dashboard.yaml
+  - 38-certificate-mqtt.yaml
+  - 40-service-core.yaml
+  - 50-ingress.yaml

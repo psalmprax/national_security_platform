@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 import '../services/settings_service.dart';
 import '../services/auth_service.dart';
@@ -10,7 +10,6 @@ class SettingsScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     final settings = context.watch<SettingsService>();
     final auth = context.watch<AuthService>();
-    final theme = Theme.of(context);
 
     return Scaffold(
       backgroundColor: const Color(0xFF050505),
@@ -35,26 +34,25 @@ class SettingsScreen extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            _buildSectionHeader(context, 'ACOUSTIC DETECTION (ADS)', Icons.mic_none),
+            _buildSectionHeader(
+                context, 'ACOUSTIC DETECTION (ADS)', Icons.mic_none),
             _buildAcousticSection(context, settings),
             const SizedBox(height: 32),
-
-            _buildSectionHeader(context, 'SOVEREIGN IDENTITY (NIMC)', Icons.badge_outlined),
+            _buildSectionHeader(
+                context, 'SOVEREIGN IDENTITY (NIMC)', Icons.badge_outlined),
             _buildIdentitySection(context, auth),
             const SizedBox(height: 32),
-
             _buildSectionHeader(context, 'ADVANCED DURESS', Icons.security),
             _buildDuressSection(context, settings),
             const SizedBox(height: 32),
-
-            _buildSectionHeader(context, 'AD & PERSONALIZATION', Icons.ads_click),
+            _buildSectionHeader(
+                context, 'AD & PERSONALIZATION', Icons.ads_click),
             _buildAdsSection(context, settings),
             const SizedBox(height: 32),
-
-            _buildSectionHeader(context, 'GENERAL OPTIONS', Icons.settings_outlined),
+            _buildSectionHeader(
+                context, 'GENERAL OPTIONS', Icons.settings_outlined),
             _buildGeneralSection(context, settings),
             const SizedBox(height: 48),
-
             _buildFooter(context),
           ],
         ),
@@ -62,12 +60,14 @@ class SettingsScreen extends StatelessWidget {
     );
   }
 
-  Widget _buildSectionHeader(BuildContext context, String title, IconData icon) {
+  Widget _buildSectionHeader(
+      BuildContext context, String title, IconData icon) {
     return Padding(
       padding: const EdgeInsets.only(bottom: 16.0),
       child: Row(
         children: [
-          Icon(icon, size: 16, color: const Color(0xFF00FF95).withOpacity(0.5)),
+          Icon(icon,
+              size: 16, color: const Color(0xFF00FF95).withValues(alpha: 0.5)),
           const SizedBox(width: 12),
           Text(
             title,
@@ -93,7 +93,7 @@ class SettingsScreen extends StatelessWidget {
           Switch(
             value: settings.acousticDetectionEnabled,
             onChanged: (val) => settings.setAcousticDetection(val),
-            activeColor: const Color(0xFF00FF95),
+            activeThumbColor: const Color(0xFF00FF95),
           ),
         ),
         if (settings.acousticDetectionEnabled) ...[
@@ -105,7 +105,7 @@ class SettingsScreen extends StatelessWidget {
               value: settings.acousticSensitivity,
               onChanged: (val) => settings.setAcousticSensitivity(val),
               activeColor: const Color(0xFF00FF95),
-              inactiveColor: Colors.white.withOpacity(0.1),
+              inactiveColor: Colors.white.withValues(alpha: 0.1),
             ),
           ),
         ],
@@ -113,18 +113,20 @@ class SettingsScreen extends StatelessWidget {
         Container(
           padding: const EdgeInsets.all(12),
           decoration: BoxDecoration(
-            color: const Color(0xFF00FF95).withOpacity(0.05),
+            color: const Color(0xFF00FF95).withValues(alpha: 0.05),
             borderRadius: BorderRadius.circular(12),
-            border: Border.all(color: const Color(0xFF00FF95).withOpacity(0.1)),
+            border: Border.all(
+                color: const Color(0xFF00FF95).withValues(alpha: 0.1)),
           ),
           child: const Row(
             children: [
               Icon(Icons.info_outline, size: 14, color: Color(0xFF00FF95)),
-              const SizedBox(width: 12),
+              SizedBox(width: 12),
               Expanded(
                 child: Text(
                   'Privacy: Audio is processed entirely on-device and never transmitted raw.',
-                  style: TextStyle(fontSize: 9, color: Colors.white54, height: 1.4),
+                  style: TextStyle(
+                      fontSize: 9, color: Colors.white54, height: 1.4),
                 ),
               ),
             ],
@@ -145,7 +147,10 @@ class SettingsScreen extends StatelessWidget {
             onPressed: () => _showPinDialog(context, settings),
             child: Text(
               settings.hasDuressPin ? 'REPLACE' : 'CONFIGURE',
-              style: const TextStyle(color: Color(0xFF00FF95), fontSize: 10, fontWeight: FontWeight.bold),
+              style: const TextStyle(
+                  color: Color(0xFF00FF95),
+                  fontSize: 10,
+                  fontWeight: FontWeight.bold),
             ),
           ),
         ),
@@ -159,21 +164,25 @@ class SettingsScreen extends StatelessWidget {
         Container(
           padding: const EdgeInsets.all(16),
           decoration: BoxDecoration(
-            color: auth.ninVerified 
-              ? const Color(0xFF00FF95).withOpacity(0.05)
-              : Colors.redAccent.withOpacity(0.05),
+            color: auth.ninVerified
+                ? const Color(0xFF00FF95).withValues(alpha: 0.05)
+                : Colors.redAccent.withValues(alpha: 0.05),
             borderRadius: BorderRadius.circular(16),
             border: Border.all(
-              color: auth.ninVerified 
-                ? const Color(0xFF00FF95).withOpacity(0.1)
-                : Colors.redAccent.withOpacity(0.1),
+              color: auth.ninVerified
+                  ? const Color(0xFF00FF95).withValues(alpha: 0.1)
+                  : Colors.redAccent.withValues(alpha: 0.1),
             ),
           ),
           child: Row(
             children: [
               Icon(
-                auth.ninVerified ? Icons.verified_user : Icons.gpp_maybe_outlined,
-                color: auth.ninVerified ? const Color(0xFF00FF95) : Colors.redAccent,
+                auth.ninVerified
+                    ? Icons.verified_user
+                    : Icons.gpp_maybe_outlined,
+                color: auth.ninVerified
+                    ? const Color(0xFF00FF95)
+                    : Colors.redAccent,
               ),
               const SizedBox(width: 16),
               Expanded(
@@ -181,9 +190,13 @@ class SettingsScreen extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      auth.ninVerified ? 'IDENTITY VERIFIED' : 'UNVERIFIED IDENTITY',
+                      auth.ninVerified
+                          ? 'IDENTITY VERIFIED'
+                          : 'UNVERIFIED IDENTITY',
                       style: TextStyle(
-                        color: auth.ninVerified ? const Color(0xFF00FF95) : Colors.redAccent,
+                        color: auth.ninVerified
+                            ? const Color(0xFF00FF95)
+                            : Colors.redAccent,
                         fontSize: 12,
                         fontWeight: FontWeight.w900,
                         letterSpacing: 1.0,
@@ -191,10 +204,12 @@ class SettingsScreen extends StatelessWidget {
                     ),
                     const SizedBox(height: 4),
                     Text(
-                      auth.ninVerified 
-                        ? 'Your NIMC trust level is elevated. Reports carry higher weight.'
-                        : 'Verify your NIN to increase report trust and system permissions.',
-                      style: TextStyle(color: Colors.white.withOpacity(0.4), fontSize: 10),
+                      auth.ninVerified
+                          ? 'Your NIMC trust level is elevated. Reports carry higher weight.'
+                          : 'Verify your NIN to increase report trust and system permissions.',
+                      style: TextStyle(
+                          color: Colors.white.withValues(alpha: 0.4),
+                          fontSize: 10),
                     ),
                   ],
                 ),
@@ -204,7 +219,10 @@ class SettingsScreen extends StatelessWidget {
                   onPressed: () => _showVerificationDialog(context, auth),
                   child: const Text(
                     'VERIFY NOW',
-                    style: TextStyle(color: Color(0xFF00FF95), fontSize: 10, fontWeight: FontWeight.bold),
+                    style: TextStyle(
+                        color: Color(0xFF00FF95),
+                        fontSize: 10,
+                        fontWeight: FontWeight.bold),
                   ),
                 ),
             ],
@@ -222,59 +240,78 @@ class SettingsScreen extends StatelessWidget {
         bool loading = false;
         return StatefulBuilder(
           builder: (context, setState) {
-          return AlertDialog(
-            backgroundColor: const Color(0xFF0A0A0A),
-            title: const Text('NIMC VERIFICATION', style: TextStyle(color: Colors.white, fontSize: 14, fontWeight: FontWeight.w900)),
-            content: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                const Text(
-                  'Enter your 11-digit National Identification Number (NIN). This creates a cryptographically signed link to your device.',
-                  style: TextStyle(color: Colors.white30, fontSize: 11),
-                ),
-                const SizedBox(height: 16),
-                TextField(
-                  controller: controller,
-                  keyboardType: TextInputType.number,
-                  maxLength: 11,
-                  style: const TextStyle(color: Colors.white),
-                  decoration: const InputDecoration(
-                    hintText: 'NATIONAL ID (NIN)',
-                    hintStyle: TextStyle(color: Colors.white12),
-                    enabledBorder: UnderlineInputBorder(borderSide: BorderSide(color: Colors.white12)),
-                    focusedBorder: UnderlineInputBorder(borderSide: BorderSide(color: Color(0xFF00FF95))),
+            return AlertDialog(
+              backgroundColor: const Color(0xFF0A0A0A),
+              title: const Text('NIMC VERIFICATION',
+                  style: TextStyle(
+                      color: Colors.white,
+                      fontSize: 14,
+                      fontWeight: FontWeight.w900)),
+              content: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const Text(
+                    'Enter your 11-digit National Identification Number (NIN). This creates a cryptographically signed link to your device.',
+                    style: TextStyle(color: Colors.white30, fontSize: 11),
                   ),
+                  const SizedBox(height: 16),
+                  TextField(
+                    controller: controller,
+                    keyboardType: TextInputType.number,
+                    maxLength: 11,
+                    style: const TextStyle(color: Colors.white),
+                    decoration: const InputDecoration(
+                      hintText: 'NATIONAL ID (NIN)',
+                      hintStyle: TextStyle(color: Colors.white12),
+                      enabledBorder: UnderlineInputBorder(
+                          borderSide: BorderSide(color: Colors.white12)),
+                      focusedBorder: UnderlineInputBorder(
+                          borderSide: BorderSide(color: Color(0xFF00FF95))),
+                    ),
+                  ),
+                ],
+              ),
+              actions: [
+                TextButton(
+                  onPressed: () => Navigator.pop(context),
+                  child: const Text('CANCEL',
+                      style: TextStyle(color: Colors.white24)),
+                ),
+                ElevatedButton(
+                  onPressed: loading
+                      ? null
+                      : () async {
+                          if (controller.text.length == 11) {
+                            setState(() => loading = true);
+                            final success =
+                                await auth.verifyNIN(controller.text);
+                            if (context.mounted) {
+                              Navigator.pop(context);
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                SnackBar(
+                                  content: Text(success
+                                      ? 'IDENTITY VERIFIED SUCCESSFULY'
+                                      : 'VERIFICATION FAILED // INVALID NIN'),
+                                  backgroundColor:
+                                      success ? Colors.green : Colors.red,
+                                ),
+                              );
+                            }
+                          }
+                        },
+                  style: ElevatedButton.styleFrom(
+                      backgroundColor: const Color(0xFF00FF95),
+                      foregroundColor: Colors.black),
+                  child: loading
+                      ? const SizedBox(
+                          width: 20,
+                          height: 20,
+                          child: CircularProgressIndicator(
+                              strokeWidth: 2, color: Colors.black))
+                      : const Text('VERIFY'),
                 ),
               ],
-            ),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.pop(context),
-                child: const Text('CANCEL', style: TextStyle(color: Colors.white24)),
-              ),
-              ElevatedButton(
-                onPressed: loading ? null : () async {
-                  if (controller.text.length == 11) {
-                    setState(() => loading = true);
-                    final success = await auth.verifyNIN(controller.text);
-                    if (context.mounted) {
-                      Navigator.pop(context);
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        SnackBar(
-                          content: Text(success ? 'IDENTITY VERIFIED SUCCESSFULY' : 'VERIFICATION FAILED // INVALID NIN'),
-                          backgroundColor: success ? Colors.green : Colors.red,
-                        ),
-                      );
-                    }
-                  }
-                },
-                style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFF00FF95), foregroundColor: Colors.black),
-                child: loading 
-                  ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.black))
-                  : const Text('VERIFY'),
-              ),
-            ],
-          );
+            );
           },
         );
       },
@@ -291,7 +328,7 @@ class SettingsScreen extends StatelessWidget {
           Switch(
             value: settings.personalizedAlerts,
             onChanged: (val) => settings.setPersonalizedAlerts(val),
-            activeColor: const Color(0xFF00FF95),
+            activeThumbColor: const Color(0xFF00FF95),
           ),
         ),
         _buildSettingTile(
@@ -301,7 +338,7 @@ class SettingsScreen extends StatelessWidget {
           Switch(
             value: settings.shareUsageData,
             onChanged: (val) => settings.setShareUsageData(val),
-            activeColor: const Color(0xFF00FF95),
+            activeThumbColor: const Color(0xFF00FF95),
           ),
         ),
       ],
@@ -326,14 +363,19 @@ class SettingsScreen extends StatelessWidget {
           'Release 42.4 MB of temporary data.',
           TextButton(
             onPressed: () => settings.clearCache(),
-            child: const Text('CLEAR', style: TextStyle(color: Colors.redAccent, fontSize: 10, fontWeight: FontWeight.bold)),
+            child: const Text('CLEAR',
+                style: TextStyle(
+                    color: Colors.redAccent,
+                    fontSize: 10,
+                    fontWeight: FontWeight.bold)),
           ),
         ),
       ],
     );
   }
 
-  Widget _buildSettingTile(BuildContext context, String title, String subtitle, Widget trailing) {
+  Widget _buildSettingTile(
+      BuildContext context, String title, String subtitle, Widget trailing) {
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 12.0),
       child: Row(
@@ -345,12 +387,16 @@ class SettingsScreen extends StatelessWidget {
               children: [
                 Text(
                   title,
-                  style: const TextStyle(color: Colors.white, fontSize: 13, fontWeight: FontWeight.bold),
+                  style: const TextStyle(
+                      color: Colors.white,
+                      fontSize: 13,
+                      fontWeight: FontWeight.bold),
                 ),
                 const SizedBox(height: 4),
                 Text(
                   subtitle,
-                  style: TextStyle(color: Colors.white.withOpacity(0.3), fontSize: 10),
+                  style: TextStyle(
+                      color: Colors.white.withValues(alpha: 0.3), fontSize: 10),
                 ),
               ],
             ),
@@ -367,7 +413,8 @@ class SettingsScreen extends StatelessWidget {
       children: [
         Text(
           label,
-          style: TextStyle(color: Colors.white.withOpacity(0.5), fontSize: 11),
+          style: TextStyle(
+              color: Colors.white.withValues(alpha: 0.5), fontSize: 11),
         ),
         control,
       ],
@@ -380,12 +427,17 @@ class SettingsScreen extends StatelessWidget {
         children: [
           Text(
             'NATIONAL SECURITY PLATFORM // v1.0.0+1',
-            style: TextStyle(color: Colors.white12, fontSize: 9, fontWeight: FontWeight.bold, letterSpacing: 2.0),
+            style: TextStyle(
+                color: Colors.white12,
+                fontSize: 9,
+                fontWeight: FontWeight.bold,
+                letterSpacing: 2.0),
           ),
           SizedBox(height: 4),
           Text(
             'SECURE COMMAND LINK ACTIVE',
-            style: TextStyle(color: const Color(0x3300FF95), fontSize: 8, fontFamily: 'monospace'),
+            style: TextStyle(
+                color: Color(0x3300FF95), fontSize: 8, fontFamily: 'monospace'),
           ),
         ],
       ),
@@ -398,7 +450,11 @@ class SettingsScreen extends StatelessWidget {
       context: context,
       builder: (context) => AlertDialog(
         backgroundColor: const Color(0xFF0A0A0A),
-        title: const Text('CONFIGURE DURESS PIN', style: TextStyle(color: Colors.white, fontSize: 14, fontWeight: FontWeight.w900)),
+        title: const Text('CONFIGURE DURESS PIN',
+            style: TextStyle(
+                color: Colors.white,
+                fontSize: 14,
+                fontWeight: FontWeight.w900)),
         content: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
@@ -416,8 +472,10 @@ class SettingsScreen extends StatelessWidget {
               decoration: const InputDecoration(
                 hintText: '4-DIGIT PIN',
                 hintStyle: TextStyle(color: Colors.white12),
-                enabledBorder: UnderlineInputBorder(borderSide: BorderSide(color: Colors.white12)),
-                focusedBorder: UnderlineInputBorder(borderSide: BorderSide(color: Color(0xFF00FF95))),
+                enabledBorder: UnderlineInputBorder(
+                    borderSide: BorderSide(color: Colors.white12)),
+                focusedBorder: UnderlineInputBorder(
+                    borderSide: BorderSide(color: Color(0xFF00FF95))),
               ),
             ),
           ],
@@ -425,7 +483,8 @@ class SettingsScreen extends StatelessWidget {
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(context),
-            child: const Text('CANCEL', style: TextStyle(color: Colors.white24)),
+            child:
+                const Text('CANCEL', style: TextStyle(color: Colors.white24)),
           ),
           ElevatedButton(
             onPressed: () {
@@ -434,7 +493,9 @@ class SettingsScreen extends StatelessWidget {
                 Navigator.pop(context);
               }
             },
-            style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFF00FF95), foregroundColor: Colors.black),
+            style: ElevatedButton.styleFrom(
+                backgroundColor: const Color(0xFF00FF95),
+                foregroundColor: Colors.black),
             child: const Text('SAVE PIN'),
           ),
         ],

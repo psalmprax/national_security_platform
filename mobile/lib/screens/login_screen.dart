@@ -1,7 +1,8 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 import '../services/auth_service.dart';
 import '../services/biometric_service.dart';
+import '../services/deployment_service.dart';
 import 'register_screen.dart';
 
 class LoginScreen extends StatefulWidget {
@@ -31,7 +32,8 @@ class _LoginScreenState extends State<LoginScreen> {
     final biometricService = context.read<BiometricService>();
 
     final isBiometricEnabled = await authService.isBiometricEnabled();
-    final canAuthenticate = await biometricService.canAuthenticateWithBiometrics();
+    final canAuthenticate =
+        await biometricService.canAuthenticateWithBiometrics();
 
     if (isBiometricEnabled && canAuthenticate) {
       setState(() {
@@ -85,6 +87,7 @@ class _LoginScreenState extends State<LoginScreen> {
     });
 
     final authService = context.read<AuthService>();
+    final biometricService = context.read<BiometricService>();
     final success = await authService.login(
       _phoneController.text,
       _passwordController.text,
@@ -99,8 +102,8 @@ class _LoginScreenState extends State<LoginScreen> {
       } else {
         // Prompt to enable biometrics if not already enabled
         final isBiometricEnabled = await authService.isBiometricEnabled();
-        final biometricService = context.read<BiometricService>();
-        final canUseBiometrics = await biometricService.canAuthenticateWithBiometrics();
+        final canUseBiometrics =
+            await biometricService.canAuthenticateWithBiometrics();
 
         if (!isBiometricEnabled && canUseBiometrics && mounted) {
           _showBiometricEnrollmentPrompt();
@@ -117,7 +120,10 @@ class _LoginScreenState extends State<LoginScreen> {
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
         title: const Text(
           'ENABLE BIOMETRIC LOGIN?',
-          style: TextStyle(color: Color(0xFF00FF95), fontWeight: FontWeight.bold, fontSize: 14),
+          style: TextStyle(
+              color: Color(0xFF00FF95),
+              fontWeight: FontWeight.bold,
+              fontSize: 14),
         ),
         content: const Text(
           'Enable fingerprint or Face ID for faster and more secure access?',
@@ -130,10 +136,14 @@ class _LoginScreenState extends State<LoginScreen> {
           ),
           ElevatedButton(
             onPressed: () async {
+              // Capture before closing the dialog and awaiting; `context`
+              // here is the dialog's, which is gone after pop().
+              final authService = context.read<AuthService>();
+              final messenger = ScaffoldMessenger.of(context);
               Navigator.pop(context);
-              final success = await context.read<AuthService>().setupBiometricAuth();
+              final success = await authService.setupBiometricAuth();
               if (mounted && success) {
-                ScaffoldMessenger.of(context).showSnackBar(
+                messenger.showSnackBar(
                   const SnackBar(
                     content: Text('✓ Biometric authentication enabled'),
                     backgroundColor: Color(0xFF00FF95),
@@ -144,7 +154,8 @@ class _LoginScreenState extends State<LoginScreen> {
                 });
               }
             },
-            style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFF00FF95)),
+            style: ElevatedButton.styleFrom(
+                backgroundColor: const Color(0xFF00FF95)),
             child: const Text('ENABLE', style: TextStyle(color: Colors.black)),
           ),
         ],
@@ -190,9 +201,10 @@ class _LoginScreenState extends State<LoginScreen> {
         Container(
           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
           decoration: BoxDecoration(
-            color: const Color(0xFF00FF95).withOpacity(0.1),
+            color: const Color(0xFF00FF95).withValues(alpha: 0.1),
             borderRadius: BorderRadius.circular(4),
-            border: Border.all(color: const Color(0xFF00FF95).withOpacity(0.3)),
+            border: Border.all(
+                color: const Color(0xFF00FF95).withValues(alpha: 0.3)),
           ),
           child: const Text(
             'SECURE GATEWAY v1.0',
@@ -225,7 +237,7 @@ class _LoginScreenState extends State<LoginScreen> {
         _buildInputField(
           controller: _phoneController,
           label: 'PHONE NUMBER',
-          hint: '+2348000000100',
+          hint: context.watch<DeploymentService?>()?.info?.phoneHint ?? '+…',
           icon: Icons.phone_android,
         ),
         const SizedBox(height: 24),
@@ -253,7 +265,7 @@ class _LoginScreenState extends State<LoginScreen> {
         Text(
           label,
           style: TextStyle(
-            color: Colors.white.withOpacity(0.4),
+            color: Colors.white.withValues(alpha: 0.4),
             fontSize: 10,
             fontWeight: FontWeight.bold,
             letterSpacing: 1.5,
@@ -263,20 +275,23 @@ class _LoginScreenState extends State<LoginScreen> {
         TextField(
           controller: controller,
           obscureText: isPassword,
-          style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold),
+          style:
+              const TextStyle(color: Colors.white, fontWeight: FontWeight.bold),
           decoration: InputDecoration(
             prefixIcon: Icon(icon, color: const Color(0xFF00FF95), size: 20),
             hintText: hint,
-            hintStyle: TextStyle(color: Colors.white.withOpacity(0.1)),
+            hintStyle: TextStyle(color: Colors.white.withValues(alpha: 0.1)),
             filled: true,
-            fillColor: Colors.white.withOpacity(0.03),
+            fillColor: Colors.white.withValues(alpha: 0.03),
             enabledBorder: OutlineInputBorder(
               borderRadius: BorderRadius.circular(12),
-              borderSide: BorderSide(color: Colors.white.withOpacity(0.1)),
+              borderSide:
+                  BorderSide(color: Colors.white.withValues(alpha: 0.1)),
             ),
             focusedBorder: OutlineInputBorder(
               borderRadius: BorderRadius.circular(12),
-              borderSide: const BorderSide(color: Color(0xFF00FF95), width: 1.5),
+              borderSide:
+                  const BorderSide(color: Color(0xFF00FF95), width: 1.5),
             ),
           ),
         ),
@@ -291,13 +306,16 @@ class _LoginScreenState extends State<LoginScreen> {
         children: [
           const Icon(Icons.error_outline, color: Color(0xFFFF003C), size: 14),
           const SizedBox(width: 8),
-          Text(
-            _error!,
-            style: const TextStyle(
-              color: Color(0xFFFF003C),
-              fontSize: 10,
-              fontWeight: FontWeight.bold,
-              letterSpacing: 0.5,
+          // Expanded lets long messages wrap instead of overflowing narrow screens.
+          Expanded(
+            child: Text(
+              _error!,
+              style: const TextStyle(
+                color: Color(0xFFFF003C),
+                fontSize: 10,
+                fontWeight: FontWeight.bold,
+                letterSpacing: 0.5,
+              ),
             ),
           ),
         ],
@@ -314,18 +332,21 @@ class _LoginScreenState extends State<LoginScreen> {
         style: ElevatedButton.styleFrom(
           backgroundColor: const Color(0xFF00FF95),
           foregroundColor: Colors.black,
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+          shape:
+              RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
           elevation: 0,
         ),
         child: _isLoading
             ? const SizedBox(
                 height: 20,
                 width: 20,
-                child: CircularProgressIndicator(color: Colors.black, strokeWidth: 2),
+                child: CircularProgressIndicator(
+                    color: Colors.black, strokeWidth: 2),
               )
             : const Text(
                 'INITIALIZE SESSION',
-                style: TextStyle(fontWeight: FontWeight.w900, letterSpacing: 1.5),
+                style:
+                    TextStyle(fontWeight: FontWeight.w900, letterSpacing: 1.5),
               ),
       ),
     );
@@ -338,12 +359,13 @@ class _LoginScreenState extends State<LoginScreen> {
       decoration: BoxDecoration(
         gradient: LinearGradient(
           colors: [
-            const Color(0xFF00FF95).withOpacity(0.1),
-            const Color(0xFF00FF95).withOpacity(0.05),
+            const Color(0xFF00FF95).withValues(alpha: 0.1),
+            const Color(0xFF00FF95).withValues(alpha: 0.05),
           ],
         ),
         borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: const Color(0xFF00FF95).withOpacity(0.3)),
+        border:
+            Border.all(color: const Color(0xFF00FF95).withValues(alpha: 0.3)),
       ),
       child: Material(
         color: Colors.transparent,
@@ -358,7 +380,7 @@ class _LoginScreenState extends State<LoginScreen> {
                   width: 40,
                   height: 40,
                   decoration: BoxDecoration(
-                    color: const Color(0xFF00FF95).withOpacity(0.2),
+                    color: const Color(0xFF00FF95).withValues(alpha: 0.2),
                     shape: BoxShape.circle,
                   ),
                   child: _isBiometricLoading
@@ -387,7 +409,7 @@ class _LoginScreenState extends State<LoginScreen> {
                       Text(
                         'QUICK ACCESS',
                         style: TextStyle(
-                          color: Colors.white.withOpacity(0.4),
+                          color: Colors.white.withValues(alpha: 0.4),
                           fontSize: 9,
                           fontWeight: FontWeight.bold,
                           letterSpacing: 1.2,
@@ -421,20 +443,20 @@ class _LoginScreenState extends State<LoginScreen> {
   Widget _buildDivider() {
     return Row(
       children: [
-        Expanded(child: Divider(color: Colors.white.withOpacity(0.1))),
+        Expanded(child: Divider(color: Colors.white.withValues(alpha: 0.1))),
         Padding(
           padding: const EdgeInsets.symmetric(horizontal: 16),
           child: Text(
             'OR USE PASSWORD',
             style: TextStyle(
-              color: Colors.white.withOpacity(0.3),
+              color: Colors.white.withValues(alpha: 0.3),
               fontSize: 9,
               fontWeight: FontWeight.bold,
               letterSpacing: 1.2,
             ),
           ),
         ),
-        Expanded(child: Divider(color: Colors.white.withOpacity(0.1))),
+        Expanded(child: Divider(color: Colors.white.withValues(alpha: 0.1))),
       ],
     );
   }
@@ -443,12 +465,16 @@ class _LoginScreenState extends State<LoginScreen> {
     return Center(
       child: TextButton(
         onPressed: () {
-          Navigator.push(context, MaterialPageRoute(builder: (c) => const RegisterScreen()));
+          Navigator.push(context,
+              MaterialPageRoute(builder: (c) => const RegisterScreen()));
         },
         child: RichText(
           text: TextSpan(
             text: 'NO AUTHORIZATION? ',
-            style: TextStyle(color: Colors.white.withOpacity(0.4), fontSize: 10, fontWeight: FontWeight.bold),
+            style: TextStyle(
+                color: Colors.white.withValues(alpha: 0.4),
+                fontSize: 10,
+                fontWeight: FontWeight.bold),
             children: const [
               TextSpan(
                 text: 'REQUEST ACCESS',

@@ -1,0 +1,2 @@
+# Tenants' secrets stay out of git.
+secret.env

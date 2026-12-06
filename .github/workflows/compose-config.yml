@@ -1,10 +1,10 @@
 name: Compose configuration validation
 
 on:
-  pull_request:
-    branches: [main]
   push:
-    branches: [main]
+    branches: [stage, main]
+  pull_request:
+    branches: [stage, main]
   workflow_dispatch:
 
 permissions:
@@ -14,23 +14,115 @@ jobs:
   compose-config:
     runs-on: ubuntu-latest
     env:
-      JWT_SECRET: compose-validation-only-not-a-production-secret
-      MASTER_ENCRYPTION_KEY: Y29tcG9zZS12YWxpZGF0aW9uLW9ubHktbm90LXByb2R1Y3Rpb24=
-      ALLOWED_ORIGINS: https://dashboard.validation.example
-      VAULT_ROLE_ID: 00000000-0000-4000-8000-000000000001
-      VAULT_SECRET_ID: compose-validation-only-not-a-secret
-      NATS_TOKEN: compose-validation-only-not-a-secret
-      MINIO_ROOT_PASSWORD: compose-validation-only-not-a-secret
-      NEXT_PUBLIC_API_URL: https://api.validation.example/api/v1
-      NEXT_PUBLIC_BASE_URL: https://dashboard.validation.example
+      ENV: production
+      ALLOWED_ORIGINS: https://dashboard.example.invalid
+      MQTT_PUBLIC_HOST: mqtt.example.invalid
+      VAULT_ADDR: https://vault.example.invalid:8200
+      VAULT_ROLE_ID: ci-role
+      VAULT_SECRET_ID: ci-secret
+      NATS_URL: nats://core:ci-token@nats:4222
+      NATS_AUTH_URL: nats://auth:ci-auth@nats:4222
+      NATS_SYS_URL: nats://sys:ci-sys@nats:4222
+      NATS_TOKEN: ci-token
+      NATS_AUTH_PASSWORD: ci-auth
+      NATS_SYS_PASSWORD: ci-sys
+      NATS_CALLOUT_ISSUER: ci-callout-public-key
+      CORE_DATABASE_URL: postgresql://nsp_core:ci@cockroachdb:26257/defaultdb?sslmode=verify-full&sslrootcert=/etc/db-certs/ca.crt&sslcert=/etc/db-certs/client.crt&sslkey=/etc/db-certs/client.key
+      INTELLIGENCE_DATABASE_URL: postgresql://nsp_intelligence:ci@cockroachdb:26257/defaultdb?sslmode=verify-full&sslrootcert=/etc/db-certs/ca.crt&sslcert=/etc/db-certs/client.crt&sslkey=/etc/db-certs/client.key
+      SENTINEL_DATABASE_URL: postgresql://nsp_sentinel:ci@cockroachdb:26257/defaultdb?sslmode=verify-full&sslrootcert=/etc/db-certs/ca.crt&sslcert=/etc/db-certs/client.crt&sslkey=/etc/db-certs/client.key
+      BACKUP_DATABASE_URL: postgresql://nsp_backup:ci@cockroachdb:26257/defaultdb?sslmode=verify-full&sslrootcert=/etc/db-certs/ca.crt&sslcert=/etc/db-certs/client.crt&sslkey=/etc/db-certs/client.key
+      CORE_DB_CERTS_DIR: /tmp/nsp-compose-validation/core-db
+      INTELLIGENCE_DB_CERTS_DIR: /tmp/nsp-compose-validation/intelligence-db
+      SENTINEL_DB_CERTS_DIR: /tmp/nsp-compose-validation/sentinel-db
+      BACKUP_DB_CERTS_DIR: /tmp/nsp-compose-validation/backup-db
+      GRPC_CERTS_DIR: /tmp/nsp-compose-validation/grpc
+      COCKROACH_CERTS_DIR: /tmp/nsp-compose-validation/cockroach
+      PUBLIC_TLS_CERT_DIR: /tmp/nsp-compose-validation/public-tls
+      NATS_MQTT_TLS_CERT_DIR: /tmp/nsp-compose-validation/mqtt-tls
+      BACKUP_DIR: /tmp/nsp-compose-validation/backups
+      BACKUP_ENCRYPTION_PASSPHRASE_FILE: /tmp/nsp-compose-validation/backup-passphrase
+      MINIO_INTERNAL_DNS: minio.internal.example.invalid
+      MINIO_TLS_CERT_DIR: /tmp/nsp-compose-validation/minio-tls
+      MINIO_URL: https://minio.internal.example.invalid:9000
+      MINIO_APP_USER: ci-app
+      MINIO_APP_PASSWORD: ci-app-password
+      MINIO_BACKUP_USER: ci-backup
+      MINIO_BACKUP_PASSWORD: ci-backup-password
+      MINIO_ROOT_USER: ci-minio-root
+      MINIO_ROOT_PASSWORD: ci-minio-root-password
+      DATA_GOVERNANCE_REGISTER_FILE: /tmp/nsp-compose-validation/governance/register.json
+      DATA_GOVERNANCE_SIGNING_PUBLIC_KEY: AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=
+      COCKROACH_IMAGE: cockroachdb/cockroach@sha256:0000000000000000000000000000000000000000000000000000000000000000
+      REDIS_IMAGE: redis@sha256:0000000000000000000000000000000000000000000000000000000000000000
+      MINIO_SERVER_IMAGE: minio/minio@sha256:0000000000000000000000000000000000000000000000000000000000000000
+      MINIO_MC_IMAGE: minio/mc@sha256:0000000000000000000000000000000000000000000000000000000000000000
+      NATS_IMAGE: nats@sha256:0000000000000000000000000000000000000000000000000000000000000000
+      GATEWAY_IMAGE: nginx@sha256:0000000000000000000000000000000000000000000000000000000000000000
+      PROMETHEUS_IMAGE: prom/prometheus@sha256:0000000000000000000000000000000000000000000000000000000000000000
+      GRAFANA_IMAGE: grafana/grafana@sha256:0000000000000000000000000000000000000000000000000000000000000000
+      JAEGER_IMAGE: jaegertracing/all-in-one@sha256:0000000000000000000000000000000000000000000000000000000000000000
+      PUBLIC_HTTP_PORT: 8080
+      PUBLIC_HTTPS_PORT: 8443
+      NEXT_PUBLIC_API_URL: https://api.example.invalid/api/v1
+      NEXT_PUBLIC_BASE_URL: https://dashboard.example.invalid
     steps:
       - uses: actions/checkout@v4
-        with:
-          fetch-depth: 1
-      - name: Validate certificate bootstrap syntax and production fail-closed behavior
+      - name: Generate throwaway secrets for this run
+        run: |
+          set -eu
+          echo "JWT_SECRET=$(openssl rand -hex 32)" >> "$GITHUB_ENV"
+          echo "MASTER_ENCRYPTION_KEY=$(openssl rand -base64 32)" >> "$GITHUB_ENV"
+      - name: Validate certificate bootstrap syntax and production fail-closed behaviour
         run: |
           bash -n scripts/generate_certs.sh
           bash -n scripts/tests/test_generate_certs.sh
           bash scripts/tests/test_generate_certs.sh
-      - name: Validate Compose interpolation and configuration
-        run: docker compose -f docker-compose.yml config --quiet
+      - name: Prepare placeholder mount paths for static validation
+        run: |
+          set -eu
+          mkdir -p "$(dirname "$DATA_GOVERNANCE_REGISTER_FILE")"
+          printf '{}\n' > "$DATA_GOVERNANCE_REGISTER_FILE"
+          for dir in "$CORE_DB_CERTS_DIR" "$INTELLIGENCE_DB_CERTS_DIR" "$SENTINEL_DB_CERTS_DIR" "$BACKUP_DB_CERTS_DIR" "$GRPC_CERTS_DIR" "$COCKROACH_CERTS_DIR" "$PUBLIC_TLS_CERT_DIR" "$NATS_MQTT_TLS_CERT_DIR" "$MINIO_TLS_CERT_DIR" "$BACKUP_DIR"; do
+            mkdir -p "$dir"
+          done
+          for dir in "$CORE_DB_CERTS_DIR" "$INTELLIGENCE_DB_CERTS_DIR" "$SENTINEL_DB_CERTS_DIR" "$BACKUP_DB_CERTS_DIR"; do
+            touch "$dir/ca.crt" "$dir/client.crt" "$dir/client.key"
+          done
+          touch "$GRPC_CERTS_DIR/ca.crt" "$GRPC_CERTS_DIR/core-api.crt" "$GRPC_CERTS_DIR/core-api.key"
+          touch "$GRPC_CERTS_DIR/intelligence-service.crt" "$GRPC_CERTS_DIR/intelligence-service.key"
+          touch "$COCKROACH_CERTS_DIR/ca.crt" "$COCKROACH_CERTS_DIR/node.crt" "$COCKROACH_CERTS_DIR/node.key"
+          touch "$PUBLIC_TLS_CERT_DIR/server.crt" "$PUBLIC_TLS_CERT_DIR/server.key"
+          touch "$MINIO_TLS_CERT_DIR/public.crt" "$MINIO_TLS_CERT_DIR/private.key"
+          touch "$NATS_MQTT_TLS_CERT_DIR/tls.crt" "$NATS_MQTT_TLS_CERT_DIR/tls.key"
+          printf 'ci-only-placeholder\n' > "$BACKUP_ENCRYPTION_PASSPHRASE_FILE"
+      - name: Validate shell scripts and MinIO least-privilege contract
+        run: |
+          bash -n backend/backup-runner/scripts/backup_cockroachdb.sh backend/backup-runner/scripts/backup_minio.sh backend/backup-runner/scripts/backup_config.sh scripts/setup_vault.sh
+          sh -n scripts/provision_minio.sh
+          grep -q 'national-security-evidence' scripts/provision_minio.sh
+          grep -q 'national-security-evidence' backend/backup-runner/scripts/backup_minio.sh
+          grep -q 'MINIO_BACKUP_USER' backend/backup-runner/scripts/backup_minio.sh
+          grep -q 'MINIO_BACKUP_PASSWORD' backend/backup-runner/scripts/backup_minio.sh
+          if grep -Eq 'MINIO_ROOT_(USER|PASSWORD)' backend/backup-runner/scripts/backup_minio.sh; then
+            echo "Backup worker must never use MinIO root credentials" >&2
+            exit 1
+          fi
+          grep -q 'nsp-application-v2' scripts/provision_minio.sh
+          grep -q 'nsp-backup-readonly-v2' scripts/provision_minio.sh
+          awk '/cat > "\$WORK_DIR\/app-policy.json"/,/^POLICY$/' scripts/provision_minio.sh | grep -q 'national-security-evidence'
+          if awk '/cat > "\$WORK_DIR\/app-policy.json"/,/^POLICY$/' scripts/provision_minio.sh | grep -Eq 'alerts-media|user-uploads|documents|arn:aws:s3:::evidence|CreateBucket'; then
+            echo "Application MinIO policy must be limited to the evidence bucket" >&2
+            exit 1
+          fi
+      - name: Validate the development setup (scripts/dev_env.sh, then Compose alone)
+        run: |
+          set -eu
+          env -i PATH="$PATH" HOME="$HOME" NSP_DEV_ENV_FILE="$RUNNER_TEMP/dev.env" bash scripts/dev_env.sh
+          test "$(stat -c %a "$RUNNER_TEMP/dev.env")" = 600
+          env -i PATH="$PATH" HOME="$HOME" docker compose --env-file "$RUNNER_TEMP/dev.env" -f docker-compose.yml config --quiet
+          if env -i PATH="$PATH" HOME="$HOME" docker compose --env-file /dev/null -f docker-compose.yml config --quiet 2>/dev/null; then
+            echo "Compose must refuse to start without the development secrets" >&2
+            exit 1
+          fi
+      - name: Validate development and production Compose merge
+        run: docker compose -f docker-compose.yml -f docker-compose.production.yml config --quiet

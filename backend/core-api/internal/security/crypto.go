@@ -12,26 +12,35 @@ import (
 	"os"
 )
 
-var masterKey []byte
-
-func init() {
+// masterEncryptionKey loads the key lazily so Vault can populate the process
+// environment before the first encryption operation. Missing or malformed
+// keys are returned as errors; the server validates the key during startup.
+func masterEncryptionKey() ([]byte, error) {
 	keyBase64 := os.Getenv("MASTER_ENCRYPTION_KEY")
 	if keyBase64 == "" {
-		fmt.Println("❌ FATAL ERROR: MASTER_ENCRYPTION_KEY not set. Refusing to start in insecure state.")
-		os.Exit(1)
-	} else {
-		var err error
-		masterKey, err = base64.StdEncoding.DecodeString(keyBase64)
-		if err != nil || len(masterKey) != 32 {
-			fmt.Printf("❌ FATAL ERROR: Invalid MASTER_ENCRYPTION_KEY. Must be 32-byte base64 string. Error: %v\n", err)
-			os.Exit(1)
-		}
+		return nil, fmt.Errorf("MASTER_ENCRYPTION_KEY is not set")
 	}
+	key, err := base64.StdEncoding.DecodeString(keyBase64)
+	if err != nil {
+		return nil, fmt.Errorf("MASTER_ENCRYPTION_KEY must be base64: %w", err)
+	}
+	if len(key) != 32 {
+		return nil, fmt.Errorf("MASTER_ENCRYPTION_KEY must decode to exactly 32 bytes (got %d)", len(key))
+	}
+	return key, nil
+}
+
+// ValidateMasterKey verifies key configuration without encrypting data.
+func ValidateMasterKey() error {
+	_, err := masterEncryptionKey()
+	return err
 }
 
 // Encrypt plain text using AES-GCM
 func Encrypt(plaintext string) (string, error) {
-	block, err := aes.NewCipher(masterKey)
+	key, err := masterEncryptionKey()
+	if err != nil { return "", err }
+	block, err := aes.NewCipher(key)
 	if err != nil {
 		return "", err
 	}
@@ -52,12 +61,14 @@ func Encrypt(plaintext string) (string, error) {
 
 // Decrypt base64 encoded ciphertext using AES-GCM
 func Decrypt(cryptoText string) (string, error) {
+	key, err := masterEncryptionKey()
+	if err != nil { return "", err }
 	data, err := base64.StdEncoding.DecodeString(cryptoText)
 	if err != nil {
 		return "", err
 	}
 
-	block, err := aes.NewCipher(masterKey)
+	block, err := aes.NewCipher(key)
 	if err != nil {
 		return "", err
 	}

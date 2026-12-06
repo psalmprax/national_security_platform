@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
+	"national_security_platform/backend/core-api/internal/middleware"
 	"net/http"
 	"strings"
 
@@ -40,28 +41,33 @@ func NewAgencyRBACHandler(db *pgxpool.Pool) *AgencyRBACHandler {
 	return &AgencyRBACHandler{db: db}
 }
 
-// RegisterAgencyRoutes registers agency-specific routes
+// RegisterAgencyRoutes registers agency-specific routes. Must be mounted
+// inside the authenticated group. This subtree owns every method on
+// /api/v1/agencies (chi mounts it as a unit), so all guards live here.
 func RegisterAgencyRoutes(r chi.Router, db *pgxpool.Pool) {
 	handler := NewAgencyRBACHandler(db)
+	perm := middleware.RequirePermission
 
-	// Agency management (admin only)
 	r.Route("/api/v1/agencies", func(r chi.Router) {
+		// Names and types only; every signed-in client needs them for pickers.
 		r.Get("/", handler.ListAgencies)
-		r.Post("/", handler.CreateAgency)
 		r.Get("/{agencyID}", handler.GetAgency)
-		r.Put("/{agencyID}", handler.UpdateAgency)
-		r.Delete("/{agencyID}", handler.DeleteAgency)
 
-		// Agency members
-		r.Get("/{agencyID}/members", handler.ListAgencyMembers)
-		r.Post("/{agencyID}/members", handler.AddAgencyMember)
-		r.Delete("/{agencyID}/members/{userID}", handler.RemoveAgencyMember)
+		// Registering, editing and removing agencies. Removal cascades to the
+		// agency's assets and personnel.
+		r.With(perm("agencies.manage")).Post("/", handler.CreateAgency)
+		r.With(perm("agencies.manage")).Put("/{agencyID}", handler.UpdateAgency)
+		r.With(perm("agencies.manage")).Delete("/{agencyID}", handler.DeleteAgency)
 
-		// Agency-specific alerts
-		r.Get("/{agencyID}/alerts", handler.GetAgencyAlerts)
+		// Membership decides whose fleet and missions a user can act on, so
+		// changing it is access control.
+		r.With(perm("users.manage")).Get("/{agencyID}/members", handler.ListAgencyMembers)
+		r.With(perm("users.manage")).Post("/{agencyID}/members", handler.AddAgencyMember)
+		r.With(perm("users.manage")).Delete("/{agencyID}/members/{userID}", handler.RemoveAgencyMember)
 
-		// Agency-specific assets
-		r.Get("/{agencyID}/assets", handler.GetAgencyAssets)
+		// Cross-agency views, for national-level users.
+		r.With(perm("alerts.read"), perm("assets.read")).Get("/{agencyID}/alerts", handler.GetAgencyAlerts)
+		r.With(perm("assets.read")).Get("/{agencyID}/assets", handler.GetAgencyAssets)
 	})
 }
 

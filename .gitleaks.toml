@@ -1,4 +1,4 @@
-# Keep the embedded Gitleaks rules and narrow the one generated-code false positive.
+# Keep the embedded Gitleaks rules and narrow known false positives (each scoped to one file and one line pattern).
 [extend]
 useDefault = true
 
@@ -9,5 +9,12 @@ id = "generic-api-key"
   description = "Generated protobuf descriptor sentinel only"
   condition = "AND"
   regexTarget = "line"
-  paths = ['''^backend/intelligence-service/backend/national_security_pb2\.py$''']
+  paths = ['''(^|/)backend/intelligence-service/backend/national_security_pb2\.py$''']
   regexes = ['''create_key=_descriptor\._internal_create_key''']
+
+  [[rules.allowlists]]
+  description = "RFC 8291 example Web Push subscription keys (public test vector)"
+  condition = "AND"
+  regexTarget = "line"
+  paths = ['''(^|/)tools/e2e/country_e2e\.py$''']
+  regexes = ['''"p256dh": "BCVxsr7N_eNgVRqvHtD0zTZsEc6-VV-JvLexhqUzORcxaOzi6-AYWXvTBHm4bjyPjs7Vd8pZGH6SRpkNtoIAiw4"''']

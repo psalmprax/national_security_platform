@@ -1,0 +1,9 @@
+# The parts a shared installation runs once: the database cluster that
+# holds every tenant's database (one database and SQL user per tenant,
+# made with nsp-admin tenant create).
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - namespace.yaml
+  - cockroachdb.yaml
+  - network-policy.yaml

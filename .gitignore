@@ -28,7 +28,15 @@ certs/
 cockroach-certs/
 gateway/certs/
 grpc-certs/
-
+**/ca.key
+**/client.root.key
+**/node.key
+**/server.key
+*.jks
+*.keystore
+*.pem.key
+secrets/
+private/
 
 # Web
 node_modules/
@@ -42,3 +50,21 @@ web/build/
 dist/
 web/dist/
 .vercel
+
+# Python
+__pycache__/
+*.pyc
+.pytest_cache/
+.mypy_cache/
+
+# Offline street-map tiles (tools/tiles/make-tiles.sh)
+data/tiles/*
+!data/tiles/README.md
+
+# Local test and diagnostic output
+coverage/
+coverage.out
+*.prof
+
+# TypeScript incremental build output
+*.tsbuildinfo

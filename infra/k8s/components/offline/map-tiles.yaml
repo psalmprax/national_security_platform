@@ -1,0 +1,14 @@
+# The country's street map (tools/tiles/make-tiles.sh output: a few hundred
+# MB to a few GB). Read by every gateway replica, so the storage class must
+# allow several readers (ReadOnlyMany or ReadWriteMany: NFS, CephFS,
+# Longhorn, cloud file storage). On a single-node cluster ReadWriteOnce works.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: map-tiles
+  namespace: national-security
+spec:
+  accessModes: ["ReadWriteMany"]
+  resources:
+    requests:
+      storage: 10Gi

@@ -1,13 +1,16 @@
-"use client";
+'use client';
 
-import React, { createContext, useContext, useState, useEffect, ReactNode } from 'react';
-import { useRouter } from 'next/navigation';
-import { apiFetch, formatLabel } from './api';
+import React, { createContext, useCallback, useContext, useEffect, useState, ReactNode } from 'react';
+import { usePathname, useRouter } from 'next/navigation';
+import { useQueryClient } from '@tanstack/react-query';
+import { apiFetch } from './api';
+import { normalizeRole } from './roles';
 
 export interface User {
     id: string;
     phone_number: string;
     full_name: string;
+    email?: string;
     role: string;
     clearance_level: string;
     nin_verified: boolean;
@@ -15,17 +18,24 @@ export interface User {
     status: string;
     created_at: string;
     updated_at: string;
+    /** Role the current session token carries (what the API enforces). */
+    session_role?: string;
+    /** Permissions of the session's role, from the API. */
+    permissions?: string[];
 }
 
 interface AuthContextType {
     user: User | null;
     isLoading: boolean;
-    login: (token: string) => Promise<void>;
-    logout: () => void;
+    /** Load the new session, then go to `next` (internal paths only) or the user's workspace. */
+    login: (next?: string | null) => Promise<void>;
+    logout: () => Promise<void>;
     checkAuth: () => Promise<void>;
-    getCsrfToken: () => string;
     isAuthenticated: boolean;
+    /** Canonical role, e.g. TACTICAL_COMMAND */
     currentUserRole: string | undefined;
+    /** Permissions held by this session (drives what the UI offers). */
+    permissions: string[];
 }
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
@@ -34,91 +44,79 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     const [user, setUser] = useState<User | null>(null);
     const [isLoading, setIsLoading] = useState(true);
     const router = useRouter();
+    const queryClient = useQueryClient();
+    const pathname = usePathname() ?? '';
+    const onPublicPage = pathname === '/login' || pathname === '/request-access';
 
-    useEffect(() => {
-        // We no longer read from localStorage.
-        // We just attempt to fetch user info. If the auth_token cookie exists and is valid,
-        // the backend will return the user data.
-        fetchUserInfo();
-    }, []);
+    const clearSessionCache = useCallback(async () => {
+        await queryClient.cancelQueries();
+        queryClient.clear();
+    }, [queryClient]);
 
-    const fetchUserInfo = async () => {
+    const fetchUserInfo = useCallback(async () => {
         try {
-            // No need to pass token explicitly; browser sends HttpOnly cookie automatically
-            // apiFetch handles the base URL and CSRF token automatically
-            const response = await apiFetch(`/api/v1/auth/me`);
-
+            await clearSessionCache();
+            // The HttpOnly auth_token cookie is sent automatically.
+            const response = await apiFetch('/api/v1/auth/me');
             if (response.ok) {
-                const userData = await response.json();
-                if (userData) {
-                    // Assuming formatLabel is imported or globally available if not from ./api
-                    userData.role = formatLabel(userData.role);
-                    userData.clearance_level = formatLabel(userData.clearance_level);
-                    userData.status = formatLabel(userData.status);
-                }
-                setUser(userData);
-            } else if (response.status === 401 || response.status === 403) {
-                // Unauthorized or Forbidden: clear local state
-                console.warn('Session invalid or expired');
-                setUser(null);
+                const data = await response.json();
+                setUser(
+                    data
+                        ? {
+                              ...data,
+                              role: normalizeRole(data.session_role || data.role),
+                              permissions: Array.isArray(data.permissions) ? data.permissions : [],
+                              clearance_level: normalizeRole(data.clearance_level) || 'UNCLASSIFIED',
+                          }
+                        : null
+                );
             } else {
-                console.error(`Failed to fetch user info: ${response.status}`);
+                setUser(null);
             }
-        } catch (error) {
-            console.error('Network error fetching user info:', error);
+        } catch {
             setUser(null);
         } finally {
             setIsLoading(false);
         }
-    };
+    }, [clearSessionCache]);
 
-    const login = async (newToken: string) => {
-        // Note: newToken is still returned by the API for legacy/mobile support,
-        // but the web dashboard now relies on the HttpOnly cookie set by the backend.
+    useEffect(() => {
+        // Sign-in pages have no session to load.
+        if (onPublicPage) setIsLoading(false);
+        else fetchUserInfo();
+    }, [fetchUserInfo, onPublicPage]);
+
+    const login = useCallback(async (next?: string | null) => {
         await fetchUserInfo();
-        router.push('/');
-    };
+        const safe = next && next.startsWith('/') && !next.startsWith('//') && !next.startsWith('/login') ? next : '/';
+        router.replace(safe);
+        router.refresh();
+    }, [fetchUserInfo, router]);
 
-    const logout = async () => {
+    const logout = useCallback(async () => {
+        await clearSessionCache();
         try {
-            await apiFetch('/api/v1/auth/logout', {
-                method: 'POST',
-            });
-        } catch (error) {
-            console.error('Logout API call failed:', error);
+            await apiFetch('/api/v1/auth/logout', { method: 'POST' });
         } finally {
-            // Always clear client state even if API fails
             setUser(null);
-            router.push('/login');
+            router.replace('/login');
+            router.refresh();
         }
-    };
-
-    const checkAuth = async () => {
-        await fetchUserInfo();
-    };
-
-    const getCsrfToken = () => {
-        if (typeof document === 'undefined') return '';
-        const name = 'csrf_token=';
-        const decodedCookie = decodeURIComponent(document.cookie);
-        const ca = decodedCookie.split(';');
-        for (let i = 0; i < ca.length; i++) {
-            let c = ca[i];
-            while (c.charAt(0) === ' ') {
-                c = c.substring(1);
-            }
-            if (c.indexOf(name) === 0) {
-                return c.substring(name.length, c.length);
-            }
-        }
-        return '';
-    };
-
-    const isAuthenticated = !!user;
-    const currentUserRole = user?.role;
+    }, [clearSessionCache, router]);
 
     return (
-        <AuthContext.Provider value={{ user, isLoading, login, logout, checkAuth, getCsrfToken, isAuthenticated, currentUserRole }}>
+        <AuthContext.Provider
+            value={{
+                user,
+                isLoading,
+                login,
+                logout,
+                checkAuth: fetchUserInfo,
+                isAuthenticated: !!user,
+                currentUserRole: user?.role,
+                permissions: user?.permissions ?? [],
+            }}
+        >
             {children}
         </AuthContext.Provider>
     );

@@ -4,7 +4,7 @@ FROM ghcr.io/cirruslabs/flutter:stable AS build
 WORKDIR /app
 
 # Copy dependency files first to leverage Docker layer caching
-COPY pubspec.yaml ./
+COPY pubspec.yaml pubspec.lock ./
 
 # Get dependencies
 RUN flutter pub get

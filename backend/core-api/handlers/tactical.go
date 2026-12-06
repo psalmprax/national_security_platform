@@ -3,6 +3,8 @@ package handlers
 import (
 	"context"
 	"encoding/json"
+	"national_security_platform/backend/core-api/internal/db"
+	"national_security_platform/backend/core-api/internal/middleware"
 	"net/http"
 	"time"
 
@@ -81,6 +83,7 @@ func (h *Handler) HandleDispatchAlert(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		h.logger.Printf("Error updating alert status: %v", err)
 	}
+	db.AlertsChanged()
 
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(map[string]interface{}{
@@ -158,6 +161,7 @@ func (h *Handler) HandleEngageTacticalProtocols(w http.ResponseWriter, r *http.R
 			h.logger.Printf("Error updating alert %s: %v", alertID, err)
 		}
 	}
+	db.AlertsChanged()
 
 	h.logger.Printf("TACTICAL PROTOCOLS ENGAGED for %d alerts", len(req.AlertIDs))
 
@@ -170,9 +174,11 @@ func (h *Handler) HandleEngageTacticalProtocols(w http.ResponseWriter, r *http.R
 	})
 }
 
-// RegisterTacticalRoutes registers emergency and tactical endpoints
+// RegisterTacticalRoutes registers emergency and tactical endpoints. All three
+// change operational state, so they need command permissions.
 func RegisterTacticalRoutes(r chi.Router, h *Handler) {
-	r.Post("/alerts/{alertID}/dispatch", h.HandleDispatchAlert)
-	r.Post("/emergency/panic", h.HandlePanic)
-	r.Post("/tactical/protocols/engage", h.HandleEngageTacticalProtocols)
+	perm := middleware.RequirePermission
+	r.With(perm("missions.manage")).Post("/alerts/{alertID}/dispatch", h.HandleDispatchAlert)
+	r.With(perm("missions.manage")).Post("/emergency/panic", h.HandlePanic)
+	r.With(perm("missions.manage")).Post("/tactical/protocols/engage", h.HandleEngageTacticalProtocols)
 }

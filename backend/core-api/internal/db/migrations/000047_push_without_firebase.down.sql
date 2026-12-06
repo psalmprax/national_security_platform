@@ -1,0 +1,3 @@
+DELETE FROM push_tokens WHERE p256dh IS NOT NULL;
+ALTER TABLE push_tokens DROP COLUMN IF EXISTS auth_secret;
+ALTER TABLE push_tokens DROP COLUMN IF EXISTS p256dh;

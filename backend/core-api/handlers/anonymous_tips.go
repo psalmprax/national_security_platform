@@ -5,7 +5,6 @@ import (
 	"database/sql"
 	"encoding/json"
 	"net/http"
-	"strings"
 	"time"
 
 	"national_security_platform/backend/core-api/internal/middleware"
@@ -131,18 +130,7 @@ func (h *Handler) checkTipRateLimit(ip string) bool {
 // GetAnonymousTips retrieves tips for analyst review (AUTH REQUIRED)
 func (h *Handler) GetAnonymousTips(w http.ResponseWriter, r *http.Request) {
 	// Authorization: Only analysts can review tips
-	userRole, _ := r.Context().Value(middleware.UserRoleKey).(string)
-	allowedRoles := map[string]bool{
-		"ADMIN":             true,
-		"SYSTEM_ADMIN":      true,
-		"SECURITY_OFFICER":  true,
-		"CYBER_ANALYST":     true,
-		"TACTICAL_COMMAND":  true,
-		"STRATEGIC_PLANNER": true,
-		"AGENCY_OFFICER":    true,
-	}
-
-	if !allowedRoles[userRole] {
+	if !middleware.HasPermission(r.Context(), "tips.read") {
 		http.Error(w, "Insufficient permissions", http.StatusForbidden)
 		return
 	}
@@ -218,15 +206,7 @@ func (h *Handler) VerifyTip(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// Authorization
-	userRole, _ := r.Context().Value(middleware.UserRoleKey).(string)
-	allowedRoles := map[string]bool{
-		"ADMIN":            true,
-		"SYSTEM_ADMIN":     true,
-		"CYBER_ANALYST":    true,
-		"TACTICAL_COMMAND": true,
-	}
-
-	if !allowedRoles[userRole] {
+	if !middleware.HasPermission(r.Context(), "tips.review") {
 		http.Error(w, "Insufficient permissions", http.StatusForbidden)
 		return
 	}
@@ -273,23 +253,10 @@ func (h *Handler) VerifyTip(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// getClientIP extracts the real client IP from request
+// getClientIP is the client's address; forwarding headers count only when
+// they come from the deployment's own proxies.
 func getClientIP(r *http.Request) string {
-	// Check X-Forwarded-For header first (behind proxy/load balancer)
-	forwarded := r.Header.Get("X-Forwarded-For")
-	if forwarded != "" {
-		ips := strings.Split(forwarded, ",")
-		return strings.TrimSpace(ips[0])
-	}
-
-	// Check X-Real-IP header
-	realIP := r.Header.Get("X-Real-IP")
-	if realIP != "" {
-		return realIP
-	}
-
-	// Fall back to RemoteAddr
-	return strings.Split(r.RemoteAddr, ":")[0]
+	return middleware.ClientIP(r)
 }
 
 // RegisterAnonymousTipRoutes registers ONLY public tip endpoints
