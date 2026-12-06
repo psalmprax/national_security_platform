@@ -48,7 +48,7 @@ if [[ -n "$published" ]]; then
     mkdir -p "$aside"
     for dir in certs gateway/certs cockroach-certs; do
         mkdir -p "$aside/$dir"
-        find "$dir" -maxdepth 1 -type f ! -name .gitignore -exec mv {} "$aside/$dir/" \\;
+        find "$dir" -maxdepth 1 -type f ! -name .gitignore -exec mv {} "$aside/$dir/" \;
     done
     chmod -R go-rwx "$aside"
 fi
