@@ -263,13 +263,9 @@ This gap analysis provides an updated assessment of the National Security Platfo
 
 3. ✅ **Vault Integration** - Running in docker-compose with AppRole authentication configured.
 
-4. 🔴 **Vault Token Hardcoded** - Found hardcoded Vault token in docker-compose.yml (lines 19-20):
-   ```
-   - VAULT_ROLE_ID=16296aec-baed-fee5-e859-21daf3afc67e
-   - VAULT_SECRET_ID=1a497874-91b0-79d2-89bc-add1621ebc74
-   ```
+4. 🔴 **Vault AppRole example exposed in repository history** - The historical deployment example contained a Vault AppRole credential. Treat it as compromised, rotate/revoke it through Vault, and do not reproduce the credential in reports or examples.
 
-5. 🔴 **Duplicate Environment Variable** - Line 21 has duplicate `VAULT_SECRET_ID` definition.
+5. 🔴 **Deployment environment defaults** - The historical Compose and Jenkins examples contained non-production credentials and fallback values. Current deployment files must require values provisioned by the secret manager; they must not invent or generate production credentials locally.
 
 6. 🟡 **FCM Push Notifications** - TODO comment in [`public_alerts.go:205`](backend/core-api/handlers/public_alerts.go:205) indicates FCM not yet implemented.
 
