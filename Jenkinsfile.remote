@@ -66,7 +66,7 @@ pipeline {
                           CORE_DB_CERTS_DIR INTELLIGENCE_DB_CERTS_DIR SENTINEL_DB_CERTS_DIR BACKUP_DB_CERTS_DIR COCKROACH_CERTS_DIR
                           GRPC_CERTS_DIR PUBLIC_TLS_CERT_DIR NATS_MQTT_TLS_CERT_DIR
                           NATS_URL NATS_AUTH_URL NATS_SYS_URL NATS_TOKEN NATS_AUTH_PASSWORD NATS_SYS_PASSWORD NATS_CALLOUT_ISSUER
-                          MINIO_ROOT_USER MINIO_ROOT_PASSWORD MINIO_BACKUP_USER MINIO_BACKUP_PASSWORD MINIO_URL
+                          MINIO_ROOT_USER MINIO_ROOT_PASSWORD MINIO_APP_USER MINIO_APP_PASSWORD MINIO_BACKUP_USER MINIO_BACKUP_PASSWORD MINIO_INTERNAL_DNS MINIO_TLS_CERT_DIR MINIO_URL
                           BACKUP_DIR BACKUP_ENCRYPTION_PASSPHRASE_FILE
                           JWT_SECRET MASTER_ENCRYPTION_KEY
                         )
@@ -82,6 +82,7 @@ pipeline {
                         GRPC_CERTS_DIR=$(env_value GRPC_CERTS_DIR)
                         COCKROACH_CERTS_DIR=$(env_value COCKROACH_CERTS_DIR)
                         PUBLIC_TLS_CERT_DIR=$(env_value PUBLIC_TLS_CERT_DIR)
+                        MINIO_TLS_CERT_DIR=$(env_value MINIO_TLS_CERT_DIR)
                         NATS_MQTT_TLS_CERT_DIR=$(env_value NATS_MQTT_TLS_CERT_DIR)
                         CORE_DB_CERTS_DIR=$(env_value CORE_DB_CERTS_DIR)
                         INTELLIGENCE_DB_CERTS_DIR=$(env_value INTELLIGENCE_DB_CERTS_DIR)
@@ -118,6 +119,8 @@ pipeline {
                           "$COCKROACH_CERTS_DIR/node.key"
                           "$PUBLIC_TLS_CERT_DIR/server.crt"
                           "$PUBLIC_TLS_CERT_DIR/server.key"
+                          "$MINIO_TLS_CERT_DIR/public.crt"
+                          "$MINIO_TLS_CERT_DIR/private.key"
                           "$NATS_MQTT_TLS_CERT_DIR/tls.crt"
                           "$NATS_MQTT_TLS_CERT_DIR/tls.key"
                         )
