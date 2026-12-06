@@ -24,6 +24,7 @@ import (
 	"national_security_platform/backend/core-api/internal/geo"
 	igrpc "national_security_platform/backend/core-api/internal/grpc"
 	"national_security_platform/backend/core-api/internal/identity"
+	"national_security_platform/backend/core-api/internal/governance"
 	"national_security_platform/backend/core-api/internal/middleware"
 	"national_security_platform/backend/core-api/internal/models"
 	"national_security_platform/backend/core-api/internal/mq"
@@ -122,8 +123,15 @@ func main() {
 		if val := config.GetSecret(key); val != "" { _ = os.Setenv(key, val) }
 	}
 	if production {
-		for _, key := range []string{"JWT_SECRET", "MASTER_ENCRYPTION_KEY", "DATABASE_URL", "NATS_URL", "NATS_AUTH_URL", "NATS_SYS_URL", "NATS_CALLOUT_SEED", "MINIO_ENDPOINT", "MINIO_APP_USER", "MINIO_APP_PASSWORD", "MINIO_USE_SSL", "ALLOWED_ORIGINS", "EVIDENCE_SIGNING_PRIVATE_KEY", "EVIDENCE_SIGNING_KEY_ID"} {
+		for _, key := range []string{"JWT_SECRET", "MASTER_ENCRYPTION_KEY", "DATABASE_URL", "NATS_URL", "NATS_AUTH_URL", "NATS_SYS_URL", "NATS_CALLOUT_SEED", "MINIO_ENDPOINT", "MINIO_APP_USER", "MINIO_APP_PASSWORD", "MINIO_USE_SSL", "ALLOWED_ORIGINS", "EVIDENCE_SIGNING_PRIVATE_KEY", "EVIDENCE_SIGNING_KEY_ID", "DATA_GOVERNANCE_REGISTER_PATH", "DATA_GOVERNANCE_SIGNING_PUBLIC_KEY"} {
 			if strings.TrimSpace(os.Getenv(key)) == "" { log.Fatalf("Required production secret %s is missing", key) }
+		}
+		if err := governance.LoadAndValidateSignedRegister(
+			os.Getenv("DATA_GOVERNANCE_REGISTER_PATH"),
+			os.Getenv("DATA_GOVERNANCE_SIGNING_PUBLIC_KEY"),
+			time.Now().UTC(),
+		); err != nil {
+			log.Fatalf("Production data governance approval check failed: %v", err)
 		}
 		if !strings.EqualFold(strings.TrimSpace(os.Getenv("MINIO_USE_SSL")), "true") {
 			log.Fatalf("MINIO_USE_SSL=true is required in production")
