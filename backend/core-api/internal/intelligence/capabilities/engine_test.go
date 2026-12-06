@@ -31,7 +31,7 @@ func TestAggregateEnginesSuppressSmallCellsAndRequireHumanReview(t *testing.T) {
 	for i := 0; i < 8; i++ {
 		incidents = append(incidents, Incident{
 			AlertType: "THEFT", PriorityClass: "HIGH", Status: "PENDING",
-			Severity: .7, VerificationCount: 3,
+			Severity: .7, VerificationCount: 3, HasLocation: true,
 			CreatedAt: now.Add(-time.Duration(i+1)*time.Hour),
 			Latitude: 6.50 + float64(i%2)*.01, Longitude: 3.30 + float64(i%2)*.01,
 		})
@@ -39,7 +39,7 @@ func TestAggregateEnginesSuppressSmallCellsAndRequireHumanReview(t *testing.T) {
 	for i := 0; i < 16; i++ {
 		incidents = append(incidents, Incident{
 			AlertType: "THEFT", PriorityClass: "MEDIUM", Status: "RESOLVED",
-			Severity: .4, CreatedAt: now.Add(-time.Duration(10+i)*24*time.Hour),
+			Severity: .4, HasLocation: true, CreatedAt: now.Add(-time.Duration(10+i)*24*time.Hour),
 			Latitude: 6.50, Longitude: 3.30,
 		})
 	}
@@ -79,7 +79,7 @@ func TestAggregateEnginesSuppressSmallCellsAndRequireHumanReview(t *testing.T) {
 func TestLowSampleNeverProducesClusterOrSpatialDisclosure(t *testing.T) {
 	now := time.Now().UTC()
 	results := Build(Snapshot{Incidents: []Incident{{
-		AlertType:"OTHER", CreatedAt:now.Add(-time.Hour), Latitude:6.5, Longitude:3.3,
+		AlertType:"OTHER", CreatedAt:now.Add(-time.Hour), Latitude:6.5, Longitude:3.3, HasLocation: true,
 	}}}, now)
 	for _, result := range results {
 		if result.Code == NIFE && result.Status != "INSUFFICIENT_DATA" { t.Fatalf("NIFE unexpectedly promoted a one-record group: %#v", result.Data) }
@@ -93,4 +93,29 @@ func TestGridCellIsCoarseAndStable(t *testing.T) {
 	b := gridCell(6.59, 3.39)
 	if a != b { t.Fatalf("nearby points should share the same coarse cell: %#v %#v", a, b) }
 	if areaName(a) == "" { t.Fatal("coarse cell label must be present") }
+}
+
+func TestLocationlessAlertsCountInNationalMetricsButNotSpatialModules(t *testing.T) {
+	now := time.Date(2026, 12, 6, 12, 0, 0, 0, time.UTC)
+	incidents := make([]Incident, 5)
+	for i := range incidents {
+		incidents[i] = Incident{
+			AlertType: "THEFT",
+			PriorityClass: "HIGH",
+			Status: "PENDING",
+			Severity: .8,
+			VerificationCount: 3,
+			CreatedAt: now.Add(-time.Duration(i+1) * time.Hour),
+			HasLocation: false,
+		}
+	}
+	results := Build(Snapshot{Incidents: incidents}, now)
+	byCode := map[string]Result{}
+	for _, result := range results { byCode[result.Code] = result }
+	nsae := decode(t, byCode[NSAE].Data)
+	if int(nsae["incidents_last_24h"].(float64)) != 5 { t.Fatalf("NSAE should count all five locationless alerts: %#v", nsae) }
+	if int(nsae["incidents_last_7d"].(float64)) != 5 { t.Fatalf("NSAE 7-day count should include locationless alerts: %#v", nsae) }
+	if byCode[NIFE].Status != "INSUFFICIENT_DATA" { t.Fatalf("NIFE must not fabricate coordinates for locationless alerts: %#v", byCode[NIFE].Data) }
+	if byCode[NEPR].Status != "INSUFFICIENT_DATA" { t.Fatalf("NEPR must omit alerts without a valid area cell: %#v", byCode[NEPR].Data) }
+	if byCode[SDGA].Status != "INSUFFICIENT_DATA" { t.Fatalf("SDGA must omit alerts without a valid area cell: %#v", byCode[SDGA].Data) }
 }
