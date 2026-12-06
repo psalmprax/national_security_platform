@@ -1,0 +1,28 @@
+name: Compose configuration validation
+
+on:
+  push:
+    branches: [stage, main]
+  pull_request:
+    branches: [stage, main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  compose-config:
+    runs-on: ubuntu-latest
+    env:
+      ALLOWED_ORIGINS: https://dashboard.example.invalid
+      MQTT_PUBLIC_HOST: mqtt.example.invalid
+      VAULT_ADDR: https://vault.example.invalid:8200
+      VAULT_ROLE_ID: ci-role
+      VAULT_SECRET_ID: ci-secret
+      NATS_URL: nats://core:ci-token@nats:4222
+      NATS_AUTH_URL: nats://auth:ci-auth@nats:4222
+      NATS_SYS_URL: nats://sys:ci-sys@nats:4222
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate development and production Compose merge
+        run: docker compose -f docker-compose.yml -f docker-compose.production.yml config --quiet
