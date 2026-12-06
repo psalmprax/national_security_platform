@@ -32,7 +32,7 @@ This platform meeting national security standards through multiple defensive lay
 - **Resilience**: Offline-first mobile persistence for "Network Dark Zones."
 
 **Centralized Access & Identity Management**:
-A dedicated dashboard for Security Officers (`+2348000000106`) to manage the platform's security posture. Located at the main portal, this interface allows for:
+A dedicated dashboard for authorised Security Officers to manage the platform's security posture. Located at the main portal, this interface allows for:
 - **Personnel Clearance Management**: Real-time updates to user clearance levels.
 - **Intelligence Classification**: Control over the classification of alerts and intelligence assets.
 - **Role-Based Access Control (RBAC)**: Creation and management of user roles and their associated permissions.
