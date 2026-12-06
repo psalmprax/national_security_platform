@@ -30,27 +30,69 @@ func handleIntelligenceCapabilities(pool *pgxpool.Pool) http.HandlerFunc {
 		}
 		now := time.Now().UTC()
 		rows, err := pool.Query(ctx, `
-			SELECT
-				COALESCE(a.alert_type, 'UNSPECIFIED'),
-				COALESCE(a.priority_class, ''),
-				COALESCE(a.status, ''),
-				COALESCE(a.severity_score, 0)::FLOAT8,
-				COALESCE(a.verification_count, 0),
-				COALESCE((
-					SELECT COUNT(DISTINCT c.verifier_id)::INT
-					FROM corroborations c
-					WHERE c.alert_id = a.id AND c.is_coerced_report = false AND c.verifier_id IS NOT NULL
-				), 0),
-				a.created_at,
-				ST_Y(a.location::geometry)::FLOAT8,
-				ST_X(a.location::geometry)::FLOAT8
-			FROM alerts a
-			WHERE a.created_at >= now() - INTERVAL '90 days'
-			  AND CASE UPPER(COALESCE(a.classification_level, 'UNCLASSIFIED'))
-			    WHEN 'UNCLASSIFIED' THEN 1 WHEN 'RESTRICTED' THEN 2
-			    WHEN 'CONFIDENTIAL' THEN 3 WHEN 'SECRET' THEN 4
-			    WHEN 'TOP_SECRET' THEN 5 ELSE 999 END <= $1
-			ORDER BY a.created_at DESC, a.id DESC
+			WITH sensor_rollup AS (
+				SELECT alert_id, COUNT(*)::INT AS event_count,
+				       COUNT(DISTINCT sensor_id)::INT AS sensor_count
+				FROM sensor_events
+				WHERE alert_id IS NOT NULL
+				GROUP BY alert_id
+			),
+			source_records AS (
+				SELECT
+					COALESCE(a.alert_type, 'UNSPECIFIED') AS alert_type,
+					COALESCE(a.priority_class, '') AS priority_class,
+					COALESCE(a.status, '') AS status,
+					COALESCE(a.severity_score, 0)::FLOAT8 AS severity,
+					a.severity_score IS NOT NULL AS has_severity,
+					COALESCE(a.verification_count, 0)::INT AS verification_count,
+					COALESCE((
+						SELECT COUNT(DISTINCT c.verifier_id)::INT
+						FROM corroborations c
+						WHERE c.alert_id = a.id AND c.is_coerced_report = false AND c.verifier_id IS NOT NULL
+					), 0)::INT AS non_coerced_verifier_count,
+					a.created_at AS created_at,
+					ST_Y(a.location::geometry)::FLOAT8 AS latitude,
+					ST_X(a.location::geometry)::FLOAT8 AS longitude,
+					'LOCAL_ALERT'::STRING AS source,
+					COALESCE(sr.event_count, 0)::INT AS sensor_event_count,
+					COALESCE(sr.sensor_count, 0)::INT AS sensor_device_count
+				FROM alerts a
+				LEFT JOIN sensor_rollup sr ON sr.alert_id = a.id
+				WHERE a.created_at >= now() - INTERVAL '90 days'
+				  AND CASE UPPER(COALESCE(a.classification_level, 'UNCLASSIFIED'))
+				    WHEN 'UNCLASSIFIED' THEN 1 WHEN 'RESTRICTED' THEN 2
+				    WHEN 'CONFIDENTIAL' THEN 3 WHEN 'SECRET' THEN 4
+				    WHEN 'TOP_SECRET' THEN 5 ELSE 999 END <= $1
+
+				UNION ALL
+
+				SELECT
+					COALESCE(er.alert_type, 'UNSPECIFIED') AS alert_type,
+					COALESCE(er.priority, 'UNSPECIFIED') AS priority_class,
+					COALESCE(er.status, 'NEW') AS status,
+					0::FLOAT8 AS severity,
+					false AS has_severity,
+					0::INT AS verification_count,
+					0::INT AS non_coerced_verifier_count,
+					er.occurred_at AS created_at,
+					ST_Y(er.location::geometry)::FLOAT8 AS latitude,
+					ST_X(er.location::geometry)::FLOAT8 AS longitude,
+					'PARTNER_EXCHANGE'::STRING AS source,
+					0::INT AS sensor_event_count,
+					0::INT AS sensor_device_count
+				FROM exchange_received er
+				WHERE er.received_at >= now() - INTERVAL '90 days'
+				  AND er.occurred_at >= now() - INTERVAL '90 days'
+				  AND CASE UPPER(COALESCE(er.classification, 'UNCLASSIFIED'))
+				    WHEN 'UNCLASSIFIED' THEN 1 WHEN 'RESTRICTED' THEN 2
+				    WHEN 'CONFIDENTIAL' THEN 3 WHEN 'SECRET' THEN 4
+				    WHEN 'TOP_SECRET' THEN 5 ELSE 999 END <= $1
+			)
+			SELECT alert_type, priority_class, status, severity, has_severity,
+			       verification_count, non_coerced_verifier_count, created_at,
+			       latitude, longitude, source, sensor_event_count, sensor_device_count
+			FROM source_records
+			ORDER BY created_at DESC, alert_type
 			LIMIT 10000`, clearanceRank)
 		if err != nil {
 			respondJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "Intelligence source query unavailable"})
@@ -62,8 +104,9 @@ func handleIntelligenceCapabilities(pool *pgxpool.Pool) http.HandlerFunc {
 			var latitude, longitude sql.NullFloat64
 			if err := rows.Scan(
 				&incident.AlertType, &incident.PriorityClass, &incident.Status,
-				&incident.Severity, &incident.VerificationCount, &incident.NonCoercedVerifierCount, &incident.CreatedAt,
-				&latitude, &longitude,
+				&incident.Severity, &incident.HasSeverity,
+				&incident.VerificationCount, &incident.NonCoercedVerifierCount, &incident.CreatedAt,
+				&latitude, &longitude, &incident.Source, &incident.SensorEventCount, &incident.SensorDeviceCount,
 			); err != nil {
 				rows.Close()
 				respondJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "Intelligence source data could not be decoded"})
