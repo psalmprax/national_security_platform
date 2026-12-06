@@ -29,8 +29,8 @@ func handleIntelligenceCapabilities(pool *pgxpool.Pool) http.HandlerFunc {
 				COALESCE(a.severity_score, 0)::FLOAT8,
 				COALESCE(a.verification_count, 0),
 				a.created_at,
-				ST_Y(a.location)::FLOAT8,
-				ST_X(a.location)::FLOAT8,
+				ST_Y(a.location::geometry)::FLOAT8,
+				ST_X(a.location::geometry)::FLOAT8,
 				COALESCE(c.corroboration_count, 0),
 				COALESCE(c.mean_confidence, 0)::FLOAT8
 			FROM alerts a
