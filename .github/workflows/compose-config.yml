@@ -41,7 +41,9 @@ jobs:
       NATS_MQTT_TLS_CERT_DIR: /tmp/nsp-compose-validation/mqtt-tls
       BACKUP_DIR: /tmp/nsp-compose-validation/backups
       BACKUP_ENCRYPTION_PASSPHRASE_FILE: /tmp/nsp-compose-validation/backup-passphrase
-      MINIO_URL: http://minio:9000
+      MINIO_INTERNAL_DNS: minio.internal.example.invalid
+      MINIO_TLS_CERT_DIR: /tmp/nsp-compose-validation/minio-tls
+      MINIO_URL: https://minio.internal.example.invalid:9000
       MINIO_BACKUP_USER: ci-backup
       MINIO_BACKUP_PASSWORD: ci-backup-password
       MINIO_ROOT_USER: ci-minio-root
@@ -65,6 +67,7 @@ jobs:
           touch "$GRPC_CERTS_DIR/intelligence-service.crt" "$GRPC_CERTS_DIR/intelligence-service.key"
           touch "$COCKROACH_CERTS_DIR/ca.crt" "$COCKROACH_CERTS_DIR/node.crt" "$COCKROACH_CERTS_DIR/node.key"
           touch "$PUBLIC_TLS_CERT_DIR/server.crt" "$PUBLIC_TLS_CERT_DIR/server.key"
+          touch "$MINIO_TLS_CERT_DIR/public.crt" "$MINIO_TLS_CERT_DIR/private.key"
           touch "$NATS_MQTT_TLS_CERT_DIR/tls.crt" "$NATS_MQTT_TLS_CERT_DIR/tls.key"
           printf 'ci-only-placeholder\n' > "$BACKUP_ENCRYPTION_PASSPHRASE_FILE"
       - name: Validate development and production Compose merge
