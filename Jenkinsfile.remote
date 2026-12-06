@@ -83,6 +83,8 @@ pipeline {
                         COCKROACH_CERTS_DIR=$(env_value COCKROACH_CERTS_DIR)
                         PUBLIC_TLS_CERT_DIR=$(env_value PUBLIC_TLS_CERT_DIR)
                         MINIO_TLS_CERT_DIR=$(env_value MINIO_TLS_CERT_DIR)
+                        MINIO_INTERNAL_DNS=$(env_value MINIO_INTERNAL_DNS)
+                        MQTT_PUBLIC_HOST=$(env_value MQTT_PUBLIC_HOST)
                         NATS_MQTT_TLS_CERT_DIR=$(env_value NATS_MQTT_TLS_CERT_DIR)
                         CORE_DB_CERTS_DIR=$(env_value CORE_DB_CERTS_DIR)
                         INTELLIGENCE_DB_CERTS_DIR=$(env_value INTELLIGENCE_DB_CERTS_DIR)
@@ -127,6 +129,10 @@ pipeline {
                         for file in "${cert_files[@]}"; do
                           test -r "$file" || { echo "Required production certificate is missing: $file" >&2; exit 1; }
                         done
+                        openssl x509 -in "$MINIO_TLS_CERT_DIR/public.crt" -noout -checkhost "$MINIO_INTERNAL_DNS"
+                        openssl x509 -in "$MINIO_TLS_CERT_DIR/public.crt" -noout -checkend 604800
+                        openssl x509 -in "$NATS_MQTT_TLS_CERT_DIR/tls.crt" -noout -checkhost "$MQTT_PUBLIC_HOST"
+                        openssl x509 -in "$NATS_MQTT_TLS_CERT_DIR/tls.crt" -noout -checkend 604800
                         for dir in "$CORE_DB_CERTS_DIR" "$INTELLIGENCE_DB_CERTS_DIR" "$SENTINEL_DB_CERTS_DIR" "$BACKUP_DB_CERTS_DIR"; do
                           for file in ca.crt client.crt client.key; do
                             test -r "$dir/$file" || { echo "Required database client certificate is missing: $dir/$file" >&2; exit 1; }
