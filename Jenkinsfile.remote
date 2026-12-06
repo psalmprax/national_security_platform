@@ -18,7 +18,7 @@ pipeline {
 
         stage('Deploy to Remote Server') {
             steps {
-                withCredentials([sshUserPrivateKey(credentialsId: 'OCI_SSH_KEY', keyFileVariable: 'SSH_KEY_PATH')]) {
+                withCredentials([sshUserPrivateKey(credentialsId: 'OCI_SSH_KEY', keyFileVariable: 'SSH_KEY_PATH'), file(credentialsId: 'OCI_KNOWN_HOSTS', variable: 'SSH_KNOWN_HOSTS_FILE')]) {
                     script {
                         echo "Preparing remote deployment on ${REMOTE_HOST}..."
                         // Create deploy directory on remote
@@ -37,7 +37,7 @@ pipeline {
 
         stage('Rebuild and Start Services') {
             steps {
-                withCredentials([sshUserPrivateKey(credentialsId: 'OCI_SSH_KEY', keyFileVariable: 'SSH_KEY_PATH')]) {
+                withCredentials([sshUserPrivateKey(credentialsId: 'OCI_SSH_KEY', keyFileVariable: 'SSH_KEY_PATH'), file(credentialsId: 'OCI_KNOWN_HOSTS', variable: 'SSH_KNOWN_HOSTS_FILE')]) {
                     script {
                         echo "Restarting Docker Compose services..."
                         sh """
@@ -67,7 +67,7 @@ pipeline {
 
         stage('Seed Test Data') {
             steps {
-                withCredentials([sshUserPrivateKey(credentialsId: 'OCI_SSH_KEY', keyFileVariable: 'SSH_KEY_PATH')]) {
+                withCredentials([sshUserPrivateKey(credentialsId: 'OCI_SSH_KEY', keyFileVariable: 'SSH_KEY_PATH'), file(credentialsId: 'OCI_KNOWN_HOSTS', variable: 'SSH_KNOWN_HOSTS_FILE')]) {
                     script {
                         echo "Seeding CockroachDB with platform data..."
                         sh """
@@ -84,7 +84,7 @@ pipeline {
 
         stage('Final Health Check') {
             steps {
-                withCredentials([sshUserPrivateKey(credentialsId: 'OCI_SSH_KEY', keyFileVariable: 'SSH_KEY_PATH')]) {
+                withCredentials([sshUserPrivateKey(credentialsId: 'OCI_SSH_KEY', keyFileVariable: 'SSH_KEY_PATH'), file(credentialsId: 'OCI_KNOWN_HOSTS', variable: 'SSH_KNOWN_HOSTS_FILE')]) {
                     script {
                         echo "Verifying service health..."
                         // Check if Gateway is responding on port 8443
