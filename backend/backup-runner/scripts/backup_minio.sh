@@ -16,7 +16,7 @@ MINIO_ALIAS="minio_backup"
 BUCKETS=(${MINIO_BACKUP_BUCKETS:-national-security-evidence alerts-media user-uploads documents evidence})
 
 mkdir -p "$BACKUP_DIR" "$TMP_DIR/$BACKUP_NAME"
-mc alias set "$MINIO_ALIAS" "$MINIO_URL" "$MINIO_ROOT_USER" "$MINIO_ROOT_PASSWORD" >/dev/null
+mc alias set "$MINIO_ALIAS" "$MINIO_URL" "$MINIO_BACKUP_USER" "$MINIO_BACKUP_PASSWORD" >/dev/null
 
 for bucket in "${BUCKETS[@]}"; do
   echo "Mirroring MinIO bucket: $bucket"
