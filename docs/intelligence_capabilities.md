@@ -1,0 +1,102 @@
+# Eight intelligence capabilities
+
+**Implementation status:** First integrated, deterministic decision-support layer on the completion branch. This is not a declaration of operational certification or validated predictive performance.
+
+## Naming assumptions
+
+The existing repository architecture and expansion documents did not define the expansions of NIFE, NEPR, NSAE, IACN, NEWRE, TVE, NCIX or SDGA. The following names are therefore **working interpretations used by this implementation**, not previously approved programme definitions:
+
+| Code | Working name | Capability boundary |
+|---|---|---|
+| NIFE | National Intelligence Fusion Engine | Combine incident attributes into time-bounded, coarse-area clusters |
+| NEPR | National Emergency Preparedness and Resilience | Compare recent area-level incident volumes with a historical baseline |
+| NSAE | National Security Analytics Engine | Produce aggregate operational and incident indicators |
+| IACN | Inter-Agency Coordination Network | Summarise mission workload and coordination indicators |
+| NEWRE | National Early-Warning and Response Engine | Present aggregate anomaly candidates for human review |
+| TVE | Threat Verification Engine | Summarise independent, non-coercion-flagged corroboration evidence |
+| NCIX | National Crime Intelligence Exchange | Summarise the health and throughput of the existing trusted partner exchange |
+| SDGA | Strategic Decision and Geospatial Analytics | Produce coarse-cell spatial summaries for strategic planning |
+
+The programme owner should confirm or replace these names before the acronyms are used in formal policy, procurement or external material. The implementation uses the codes as stable API identifiers so that naming can change without rewriting the analysis contracts.
+
+## Runtime integration
+
+The protected, read-only endpoint is:
+
+`GET /api/v1/intelligence/capabilities`
+
+It returns all eight capability results in one response. Access requires the `intelligence.read` permission. The built-in grants are limited to SYSTEM_ADMIN, SECURITY_OFFICER, CYBER_ANALYST and STRATEGIC_PLANNER; custom roles can be granted the permission through the existing role-management interface.
+
+The API reads the existing CockroachDB alert, corroboration, mission and trusted-exchange tables. It loads at most 10,000 located alert records from the preceding 90 days. If a required source query fails, the endpoint fails closed with a service-unavailable response rather than publishing a partial set as complete.
+
+## Capability behaviour
+
+### NIFE — incident fusion and clustering
+
+- Groups located alerts created in the previous 24 hours by alert type and approximately 0.2-degree geographic cell.
+- Publishes a cluster only when at least three reports fall in that group.
+- Returns report count and stored severity aggregates.
+- It does not infer a perpetrator, prove coordination, merge identities or label an unverified report as fact.
+
+### NEPR — preparedness and resilience trends
+
+- Compares the most recent seven days with the preceding 28 days, grouped by coarse geographic cell.
+- Requires at least five current reports and ten baseline reports.
+- Emits a monitoring candidate only when the current count is at least twice the baseline's average seven-day count.
+- A missing or small baseline is reported as insufficient data, not as zero risk.
+- A volume change is not a forecast and does not establish that an area is unsafe.
+
+### NSAE — aggregate security analytics
+
+- Reports counts for the last 24 hours and seven days, plus seven-day priority and status distributions and mean stored severity.
+- Does not expose user identifiers, report text, device identifiers or precise coordinates.
+- Stored severity is a platform field, not independently established harm.
+
+### IACN — inter-agency coordination indicators
+
+- Summarises active mission counts by status and high-level trusted partner activity.
+- Does not create missions, dispatch personnel, move assets, grant permissions or expose partner identities.
+
+### NEWRE — early-warning candidate triage
+
+- Reuses NEPR's aggregate baseline-deviation candidates and presents their coarse cell, current count, historical baseline and percentage change.
+- Every candidate is marked `HUMAN_REVIEW_REQUIRED`.
+- The endpoint has no write access to public warnings and explicitly returns `automatic_broadcast=false` and `automatic_dispatch=false`.
+- A designated reviewer must validate context, source quality, corroboration and the proposed public-safety message before any separate authorised warning workflow is used.
+
+### TVE — corroboration evidence summary
+
+- Counts reports with at least three distinct corroborators and reports the mean recorded confidence for corroborated reports.
+- The API query excludes corroborations flagged as coerced.
+- Corroboration is not proof of truth. This module does not automatically verify or reject reports, and does not replace signed chain-of-custody checks in the evidence ledger.
+
+### NCIX — trusted exchange health
+
+- Reports configured and active partner counts, pending and failed outbound records, and inbound records received during the previous 24 hours.
+- It reads status metadata only; it does not display raw partner records, partner public keys, foreign watchlists or individual profiles.
+- Data sharing remains governed by the existing signed partner exchange and each partner's allowed classification.
+
+### SDGA — coarse geospatial analytics
+
+- Aggregates located reports from the previous 30 days into approximately 0.2-degree cells.
+- Suppresses cells with fewer than five reports and returns at most the 20 most active cells.
+- Returns coarse cell bounds, not point coordinates, reporter identities or movement histories.
+
+## Data minimisation and safety controls
+
+- No person-level threat score, identity resolution, face recognition, device fingerprint or movement profile is created by these modules.
+- Alert content, phone numbers, names, NIN, raw media, precise coordinates and partner payloads are not returned.
+- Spatial outputs use coarse cells and minimum-count suppression.
+- Corroborations flagged as coercion-related are excluded from the TVE aggregates.
+- NEWRE is advisory only. No capability automatically dispatches, classifies, detains, broadcasts or changes a user's access.
+- Every capability exposes status, data window, sample count and caveats. `INSUFFICIENT_DATA` is a valid result and must not be relabelled as low risk.
+
+## What is not yet demonstrated
+
+The current implementation is a deterministic rules-and-aggregation layer. It does **not** contain a trained predictive model, real-time external data ingestion or independent ground-truth labels. No claim is made for predictive precision, recall, calibration, geographic coverage, cross-border completeness or operational benefit.
+
+Before operational use, the data owner and safety/governance reviewers must authorise sources and intended purposes, then evaluate on time-separated, independently labelled datasets. Required measurements include false alerts per area/time window, precision/recall at each review threshold, calibration, subgroup and geographic coverage, data drift, outage behaviour, processing latency, reviewer override rates and audit completeness. Testing must include adversarial and missing-data cases. Any higher-consequence response remains a separate human-authorised workflow.
+
+## Extension contract
+
+Future versions should keep the common result envelope (`code`, `name`, `status`, `generated_at`, `source_records`, `requires_human_review`, `data`, `caveats`). New data sources must be explicitly authorised, source-attributed, bounded by retention and access policy, and introduced with integration tests. A new capability must not silently increase data granularity or decision authority.
