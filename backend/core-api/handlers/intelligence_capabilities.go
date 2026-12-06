@@ -169,8 +169,8 @@ func handleIntelligenceCapabilities(pool *pgxpool.Pool) http.HandlerFunc {
 			return
 		}
 		if err := pool.QueryRow(ctx, `
-			SELECT COALESCE(SUM(CASE WHEN status = 'PENDING' THEN 1 ELSE 0 END),0),
-			       COALESCE(SUM(CASE WHEN status = 'FAILED' THEN 1 ELSE 0 END),0)
+			SELECT COALESCE(SUM(CASE WHEN o.status = 'PENDING' THEN 1 ELSE 0 END),0),
+			       COALESCE(SUM(CASE WHEN o.status = 'FAILED' THEN 1 ELSE 0 END),0)
 			FROM exchange_outbox o
 			LEFT JOIN alerts a ON a.id = o.alert_id
 			WHERE a.id IS NOT NULL AND CASE UPPER(COALESCE(a.classification_level, 'UNCLASSIFIED'))
