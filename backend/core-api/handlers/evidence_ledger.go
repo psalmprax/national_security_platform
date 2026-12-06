@@ -162,6 +162,11 @@ func handleRecordEvidence(pool *pgxpool.Pool) http.HandlerFunc {
 		}
 		metadata := req.Metadata
 		if len(bytes.TrimSpace(metadata)) == 0 { metadata = json.RawMessage(`{}`) }
+		metadata, err = evidence.CanonicalMetadata(metadata)
+		if err != nil {
+			respondJSON(w, http.StatusBadRequest, map[string]string{"error": "Evidence metadata must be valid JSON"})
+			return
+		}
 		contentDigest := sha256.Sum256([]byte(req.Content))
 		contentHash := hex.EncodeToString(contentDigest[:])
 		now := time.Now().UTC().Truncate(time.Microsecond)
@@ -203,8 +208,9 @@ func handleRecordEvidence(pool *pgxpool.Pool) http.HandlerFunc {
 			respondJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "Evidence signing key is not active or does not match its registry entry"})
 			return
 		}
+		recordID := uuid.New()
 		record := evidence.Record{
-			Sequence: sequence, ID: uuid.NewString(), EntityType: req.EntityType,
+			Sequence: sequence, ID: recordID.String(), EntityType: req.EntityType,
 			EntityID: entityID.String(), ContentHash: contentHash, PreviousHash: head,
 			RecordedBy: actorID, Metadata: metadata, CreatedAt: now,
 		}
@@ -220,11 +226,11 @@ func handleRecordEvidence(pool *pgxpool.Pool) http.HandlerFunc {
 		var id uuid.UUID
 		err = tx.QueryRow(r.Context(), `
 			INSERT INTO evidence_ledger
-			(sequence, entity_type, entity_id, content_hash, previous_hash, record_hash,
+			(id, sequence, entity_type, entity_id, content_hash, previous_hash, record_hash,
 			 signature, key_id, integrity_version, recorded_by, metadata, created_at)
-			VALUES ($1,$2,$3,$4,$5,$6,$7,$8,1,$9,$10,$11)
+			VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,1,$10,$11,$12)
 			RETURNING id`,
-			sequence, req.EntityType, entityID, contentHash, head, signed.RecordHash,
+			recordID, sequence, req.EntityType, entityID, contentHash, head, signed.RecordHash,
 			signed.Signature, signed.KeyID, recordedBy, metadata, now,
 		).Scan(&id)
 		if err != nil {
