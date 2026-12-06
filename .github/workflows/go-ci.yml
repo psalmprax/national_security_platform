@@ -192,10 +192,10 @@ jobs:
             echo "API CPU during the test: mean $(cat api-cpu.txt 2>/dev/null)%"
             docker exec crdb ./cockroach sql --insecure --format=table -e "
               SELECT left(regexp_replace(key, '\s+', ' ', 'g'), 100) AS statement, count,
-                     round(service_lat_avg * 1000, 1) AS mean_ms, round(count * service_lat_avg, 1) AS total_s
+                     round(service_lat_avg * 1000, 1) AS mean_ms, round(count::FLOAT8 * service_lat_avg, 1) AS total_s
               FROM crdb_internal.node_statement_statistics
               WHERE application_name NOT LIKE '\$ internal%'
-              ORDER BY count * service_lat_avg DESC LIMIT 12" || true
+              ORDER BY count::FLOAT8 * service_lat_avg DESC LIMIT 12" || true
             echo '```'
           } | tee -a "$GITHUB_STEP_SUMMARY"
 
