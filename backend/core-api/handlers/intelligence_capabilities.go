@@ -95,7 +95,7 @@ func handleIntelligenceCapabilities(pool *pgxpool.Pool) http.HandlerFunc {
 			ORDER BY created_at DESC, alert_type
 			LIMIT 10000`, clearanceRank)
 		if err != nil {
-			respondJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "Intelligence source query unavailable"})
+			intelligenceSourceUnavailable(w, "local_partner_sensor_records")
 			return
 		}
 		incidents := make([]capabilities.Incident, 0, 10000)
@@ -109,7 +109,7 @@ func handleIntelligenceCapabilities(pool *pgxpool.Pool) http.HandlerFunc {
 				&latitude, &longitude, &incident.Source, &incident.SensorEventCount, &incident.SensorDeviceCount,
 			); err != nil {
 				rows.Close()
-				respondJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "Intelligence source data could not be decoded"})
+				intelligenceSourceUnavailable(w, "local_partner_sensor_decode")
 				return
 			}
 			incident.HasLocation = latitude.Valid && longitude.Valid
@@ -121,7 +121,7 @@ func handleIntelligenceCapabilities(pool *pgxpool.Pool) http.HandlerFunc {
 		}
 		if err := rows.Err(); err != nil {
 			rows.Close()
-			respondJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "Intelligence source stream failed"})
+			intelligenceSourceUnavailable(w, "local_partner_sensor_stream")
 			return
 		}
 		rows.Close()
@@ -136,7 +136,7 @@ func handleIntelligenceCapabilities(pool *pgxpool.Pool) http.HandlerFunc {
 			  WHEN 'TOP_SECRET' THEN 5 ELSE 999 END <= $1
 			GROUP BY m.status`, clearanceRank)
 		if err != nil {
-			respondJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "Mission coordination data unavailable"})
+			intelligenceSourceUnavailable(w, "mission_status")
 			return
 		}
 		missionByState := make(map[string]int)
@@ -145,14 +145,14 @@ func handleIntelligenceCapabilities(pool *pgxpool.Pool) http.HandlerFunc {
 			var count int
 			if err := missionRows.Scan(&state, &count); err != nil {
 				missionRows.Close()
-				respondJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "Mission coordination data could not be decoded"})
+				intelligenceSourceUnavailable(w, "mission_status_decode")
 				return
 			}
 			missionByState[state] = count
 		}
 		if err := missionRows.Err(); err != nil {
 			missionRows.Close()
-			respondJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "Mission coordination data stream failed"})
+			intelligenceSourceUnavailable(w, "mission_status_stream")
 			return
 		}
 		missionRows.Close()
@@ -161,7 +161,7 @@ func handleIntelligenceCapabilities(pool *pgxpool.Pool) http.HandlerFunc {
 		if err := pool.QueryRow(ctx, `
 			SELECT COUNT(*), COALESCE(SUM(CASE WHEN active THEN 1 ELSE 0 END),0)
 			FROM exchange_peers`).Scan(&exchange.PeerCount, &exchange.ActivePeers); err != nil {
-			respondJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "Trusted partner registry unavailable"})
+			intelligenceSourceUnavailable(w, "exchange_peer_registry")
 			return
 		}
 		if err := pool.QueryRow(ctx, `
@@ -173,7 +173,7 @@ func handleIntelligenceCapabilities(pool *pgxpool.Pool) http.HandlerFunc {
 			  WHEN 'UNCLASSIFIED' THEN 1 WHEN 'RESTRICTED' THEN 2
 			  WHEN 'CONFIDENTIAL' THEN 3 WHEN 'SECRET' THEN 4
 			  WHEN 'TOP_SECRET' THEN 5 ELSE 999 END <= $1`, clearanceRank).Scan(&exchange.PendingOutbox, &exchange.FailedOutbox); err != nil {
-			respondJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "Partner exchange queue unavailable"})
+			intelligenceSourceUnavailable(w, "exchange_outbox")
 			return
 		}
 		if err := pool.QueryRow(ctx, `
@@ -183,7 +183,7 @@ func handleIntelligenceCapabilities(pool *pgxpool.Pool) http.HandlerFunc {
 			    WHEN 'UNCLASSIFIED' THEN 1 WHEN 'RESTRICTED' THEN 2
 			    WHEN 'CONFIDENTIAL' THEN 3 WHEN 'SECRET' THEN 4
 			    WHEN 'TOP_SECRET' THEN 5 ELSE 999 END <= $1`, clearanceRank).Scan(&exchange.ReceivedLast24H); err != nil {
-			respondJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "Partner exchange receipt metrics unavailable"})
+			intelligenceSourceUnavailable(w, "exchange_received_metrics")
 			return
 		}
 
@@ -214,4 +214,14 @@ func intelligenceClearanceRank(r *http.Request) (int, bool) {
 	if !ok { return 0, false }
 	rank := middleware.ClearanceRank(strings.ToUpper(strings.TrimSpace(clearance)))
 	return rank, rank > 0
+}
+
+
+// intelligenceSourceUnavailable identifies the unavailable dependency without
+// exposing database errors, query text, row contents or credentials.
+func intelligenceSourceUnavailable(w http.ResponseWriter, source string) {
+	respondJSON(w, http.StatusServiceUnavailable, map[string]string{
+		"error": "Intelligence source unavailable",
+		"source": source,
+	})
 }
