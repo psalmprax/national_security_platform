@@ -118,6 +118,7 @@ func NewIntelligenceClient(url string) (*IntelligenceClient, error) {
 	}
 
 	var conn *grpc.ClientConn
+	var err error
 	if production {
 		// In production, do not report a usable intelligence client until the
 		// authenticated TLS connection has actually been established.
