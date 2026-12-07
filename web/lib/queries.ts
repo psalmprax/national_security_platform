@@ -27,6 +27,7 @@ import {
     normalizeAlert,
 } from './api';
 import { Geofence, SensorEvent, SensorRegistry } from './sensors';
+import type { CapabilitiesResponse } from './capabilities';
 
 export class ApiError extends Error {
     constructor(public status: number, message: string) {
@@ -110,6 +111,7 @@ export const qk = {
     agencies: ['agencies'] as const,
     agencyMembers: (id: string) => ['agencies', id, 'members'] as const,
     ledger: ['evidence-ledger'] as const,
+    capabilities: ['intelligence', 'capabilities'] as const,
     triangulation: (id: string) => ['triangulation', id] as const,
     related: (id: string) => ['related', id] as const,
     sensors: ['sensors'] as const,
@@ -240,6 +242,15 @@ export function useEvidenceLedger(opts?: Opts<EvidenceLedgerEntry[]>) {
             return ensureArray<EvidenceLedgerEntry>(data?.entries ?? data);
         },
         refetchInterval: 60_000,
+        ...opts,
+    });
+}
+
+export function useIntelligenceCapabilities(opts?: Opts<CapabilitiesResponse>) {
+    return useQuery<CapabilitiesResponse, ApiError>({
+        queryKey: qk.capabilities,
+        queryFn: () => request<CapabilitiesResponse>('/api/v1/intelligence/capabilities'),
+        refetchInterval: 120_000,
         ...opts,
     });
 }
