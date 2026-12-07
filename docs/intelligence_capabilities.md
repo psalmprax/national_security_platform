@@ -1,23 +1,42 @@
 # Eight intelligence capabilities
 
-**Implementation status:** First integrated, deterministic decision-support layer on the completion branch. This is not a declaration of operational certification or validated predictive performance.
+**Implementation status:** A deterministic decision-support layer, integrated into the API and the dashboard (Intelligence → Capabilities). Two capabilities are implemented and six partially implemented (see Maturity). This is not a declaration of operational certification or validated predictive performance.
 
-## Naming assumptions
+## Official names
 
-The existing repository architecture and expansion documents did not define the expansions of NIFE, NEPR, NSAE, IACN, NEWRE, TVE, NCIX or SDGA. The following names are therefore **working interpretations used by this implementation**, not previously approved programme definitions:
+The programme owner approved these names on 7 December 2026. The codes stay the stable API identifiers.
 
-| Code | Working name | Capability boundary |
+| Code | Name | Purpose |
 |---|---|---|
-| NIFE | National Intelligence Fusion Engine | Combine incident attributes into time-bounded, coarse-area clusters |
-| NEPR | National Emergency Preparedness and Resilience | Compare recent area-level incident volumes with a historical baseline |
-| NSAE | National Security Analytics Engine | Produce aggregate operational and incident indicators |
-| IACN | Inter-Agency Coordination Network | Summarise mission workload and coordination indicators |
-| NEWRE | National Early-Warning and Response Engine | Present aggregate anomaly candidates for human review |
-| TVE | Threat Verification Engine | Aggregate distinct non-coercion-flagged verifier-account indicators without claiming source independence |
-| NCIX | National Crime Intelligence Exchange | Summarise the health and throughput of the existing trusted partner exchange |
-| SDGA | Strategic Decision and Geospatial Analytics | Produce coarse-cell spatial summaries for strategic planning |
+| NIFE | National Intelligence Fusion Engine | Combines intelligence from multiple sources, correlates alerts, and identifies related security incidents. |
+| NEPR | National Emergency Pattern Recognition | Identifies and compares emergency incident patterns, volumes, frequencies, and unusual changes. |
+| NSAE | National Security Analytics Engine | Performs aggregate security analytics, identifies trends, and generates intelligence insights. |
+| IACN | Inter-Agency Coordination Network | Supports inter-agency information exchange, coordination monitoring, and collaboration indicators. |
+| NEWRE | National Early Warning and Risk Evaluation | Identifies emerging threats, evaluates potential risks, and generates early-warning candidates for human review. |
+| TVE | Threat Verification Engine | Corroborates intelligence and evidence from multiple sources to assess the reliability of reported threats. |
+| NCIX | National Critical Infrastructure Exchange | Monitors the health, availability, and information exchange status of critical infrastructure systems. |
+| SDGA | Secure Data Governance and Assurance | Monitors data governance, security controls, access compliance, integrity, and information-handling standards. |
 
-The programme owner should confirm or replace these names before the acronyms are used in formal policy, procurement or external material. The implementation uses the codes as stable API identifiers so that naming can change without rewriting the analysis contracts.
+## Maturity
+
+Each result carries `maturity` and `remaining`, and the dashboard shows both (Intelligence → Capabilities):
+
+- **Implemented** (`IMPLEMENTED`): working code, integrated into the platform, for the stated purpose.
+- **Partially implemented** (`PARTIALLY_IMPLEMENTED`): part of the stated purpose works; `remaining` says what does not.
+- **Proposed** (`PROPOSED`): defined in the architecture, no working code yet.
+
+Maturity says how much of a purpose exists, not whether it is right: no capability has been tested against independently labelled data, and the response says so (`validation_status: NOT_INDEPENDENTLY_VALIDATED`).
+
+| Code | Maturity | What exists | What remains |
+|---|---|---|---|
+| NIFE | Partially implemented | Clusters of three or more reports by type, coarse area and 24 hours, local and partner records, sensor-backed counts | Correlation beyond type, area and time; deduplication of records shared by several partners; measured cluster quality |
+| NEPR | Partially implemented | Report volume per area, last 7 days against the 28 before | Patterns by incident type, time of day and season; measured false-alert rates |
+| NSAE | Implemented | Counts, priority, status and source mixes, mean stored severity, busiest coarse areas | — |
+| IACN | Implemented | Missions by status, active missions, partner connections and outbox state | — |
+| NEWRE | Partially implemented | Early-warning candidates from unusual rises in volume, always for human review | A risk evaluation model; how often candidates prove real |
+| TVE | Partially implemented | Alerts confirmed by two or more distinct, non-coerced accounts | Reliability of each report and independence of its sources; partner reports and signed evidence in the count |
+| NCIX | Partially implemented | Status of information exchange with partner deployments | Any connected critical infrastructure system (power, water, telecoms, transport) and its health and availability |
+| SDGA | Partially implemented | Governance register check at startup; evidence integrity from the signed ledger | Continuous register checks; access-compliance and information-handling checks |
 
 ## Runtime integration
 
@@ -40,7 +59,7 @@ The API reads the existing CockroachDB alert, sensor-event, corroboration, missi
 - Records from multiple organisations are not automatically deduplicated across real-world events; one event shared by more than one partner may appear as multiple source records.
 - It does not infer a perpetrator, prove coordination, merge identities or label an unverified report as fact.
 
-### NEPR — preparedness and resilience trends
+### NEPR — emergency pattern recognition
 
 - Compares the most recent seven days with the preceding 28 days, grouped by coarse geographic cell.
 - Requires at least five current reports and ten baseline reports.
@@ -51,6 +70,7 @@ The API reads the existing CockroachDB alert, sensor-event, corroboration, missi
 ### NSAE — aggregate security analytics
 
 - Reports local-alert and partner-record counts for the last 24 hours and seven days, plus seven-day priority and status distributions and mean stored severity where a source value exists.
+- Lists the busiest coarse areas of the last 30 days (about 0.2-degree cells, at most 20, cells under five reports suppressed); this summary was part of SDGA before the official names.
 - Does not expose user identifiers, report text, device identifiers or precise coordinates.
 - Stored severity is a platform field, not independently established harm.
 
@@ -59,7 +79,7 @@ The API reads the existing CockroachDB alert, sensor-event, corroboration, missi
 - Summarises mission counts by status, active mission count and trusted-partner connection counts.
 - Does not create missions, dispatch personnel, move assets, grant permissions or expose partner identities.
 
-### NEWRE — early-warning candidate triage
+### NEWRE — early warning and risk evaluation
 
 - Reuses NEPR's aggregate baseline-deviation candidates and presents their coarse cell, current count, historical baseline and percentage change.
 - Every candidate is marked `HUMAN_REVIEW_REQUIRED`.
@@ -75,17 +95,19 @@ The API reads the existing CockroachDB alert, sensor-event, corroboration, missi
 - A coercion flag is only as reliable as the process that records it; unflagged data must not be interpreted as a guarantee that coercion did not occur.
 - TVE does not automatically verify, reject, rank or escalate individual reports. It does not replace signed chain-of-custody checks in the evidence ledger.
 
-### NCIX — trusted exchange health
+### NCIX — critical infrastructure exchange
 
 - Reports configured and active partner counts, pending and failed outbound records, and inbound records received during the previous 24 hours. Its `source_records` is the sum of these operational metadata counts.
+- States `infrastructure_systems_connected: 0` and `infrastructure_monitoring: NOT_CONNECTED`: no power, water, telecoms or transport system feeds the platform yet, so their health and availability are not monitored.
 - It reads status metadata only; it does not display raw partner records, partner public keys, foreign watchlists or individual profiles.
 - Data sharing remains governed by the existing signed partner exchange and each partner's allowed classification.
 
-### SDGA — coarse geospatial analytics
+### SDGA — data governance and assurance
 
-- Aggregates located reports from the previous 30 days into approximately 0.2-degree cells.
-- Suppresses cells with fewer than five reports and returns at most the 20 most active cells.
-- Returns stable coarse cell labels and counts, not point coordinates, reporter identities or movement histories.
+- Governance register: whether the signed register passed its check when the API started (production only), with its ID, number of approved sources, review date and whether that date has passed. Approver names, source owners and legal references are not returned.
+- Evidence integrity: signed and legacy (unsigned) record counts in the evidence ledger, the signed share, active, retired and revoked signing keys, and whether the signed chain starts from legacy records.
+- `access_compliance: NOT_BUILT`: access-compliance and information-handling checks do not exist yet.
+- Counts only. Signatures are checked when a record is written and when it is verified through the evidence API, not on every request here. The register is not re-read until the API restarts.
 
 ## Data minimisation and safety controls
 
@@ -104,4 +126,4 @@ Before operational use, the data owner and safety/governance reviewers must auth
 
 ## Extension contract
 
-Future versions should keep the common result envelope (`code`, `name`, `status`, `generated_at`, `source_records`, `requires_human_review`, `data`, `caveats`). New data sources must be explicitly authorised, source-attributed, bounded by retention and access policy, and introduced with integration tests. A new capability must not silently increase data granularity or decision authority.
+Future versions should keep the common result envelope (`code`, `name`, `purpose`, `maturity`, `remaining`, `status`, `generated_at`, `source_records`, `requires_human_review`, `data`, `caveats`). A capability moves to Implemented only when nothing remains for its stated purpose; update `Catalogue` in `internal/intelligence/capabilities/engine.go` and the Maturity table here together. New data sources must be explicitly authorised, source-attributed, bounded by retention and access policy, and introduced with integration tests. A new capability must not silently increase data granularity or decision authority.

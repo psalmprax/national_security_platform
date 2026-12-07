@@ -4,7 +4,7 @@ import React, { Suspense, useMemo, useState } from 'react';
 import { BadgeCheck, Lock, RefreshCw } from 'lucide-react';
 import { Alert } from '@/lib/api';
 import { cn } from '@/lib/cn';
-import { useAlerts } from '@/lib/queries';
+import { useAlerts, useIntelligenceCapabilities } from '@/lib/queries';
 import { isOpen, placeOf, stateOf } from '@/lib/stats';
 import { PRIORITY_ORDER, PriorityKey, formatDateTime, humanize, priorityKey, shortId, timeAgo } from '@/lib/format';
 import { useTabParam } from '@/lib/useTabParam';
@@ -21,9 +21,12 @@ import { AlertList } from '@/components/incidents/AlertList';
 import { AlertDrawer, useSelectedAlert } from '@/components/incidents/AlertDrawer';
 import { TipsBoard } from '@/components/registers/TipsBoard';
 import { EvidenceLedger } from '@/components/registers/EvidenceLedger';
+import { CapabilitiesBoard } from '@/components/registers/CapabilitiesBoard';
+import { useAuth } from '@/lib/AuthContext';
+import { can } from '@/lib/roles';
 import { useAdminLabels } from '@/lib/deployment';
 
-const TABS = ['triage', 'map', 'tips', 'ledger'] as const;
+const TABS = ['triage', 'map', 'tips', 'ledger', 'capabilities'] as const;
 type Tab = (typeof TABS)[number];
 type PFilter = 'all' | PriorityKey;
 type SFilter = 'open' | 'all' | 'PENDING' | 'VERIFIED' | 'RESOLVED';
@@ -69,7 +72,12 @@ function useFilteredAlerts(alerts: Alert[]) {
 
 function IntelligenceView() {
     const [tab, setTab] = useTabParam<Tab>(TABS, 'triage');
+    const { permissions } = useAuth();
+    const canReadCapabilities = can(permissions, 'readCapabilities');
     const alerts = useAlerts();
+    const onCapabilities = tab === 'capabilities';
+    const capabilities = useIntelligenceCapabilities({ enabled: onCapabilities && canReadCapabilities });
+    const refreshing = onCapabilities ? capabilities.isFetching : alerts.isFetching;
     const { selectedId, select } = useSelectedAlert();
     const f = useFilteredAlerts(alerts.data ?? []);
 
@@ -79,13 +87,17 @@ function IntelligenceView() {
             header={
                 <PageHeader
                     eyebrow="Intelligence"
-                    title="Alert triage"
-                    description="Review incoming reports, corroborate them and route them to responders."
+                    title={onCapabilities ? 'Intelligence capabilities' : 'Alert triage'}
+                    description={
+                        onCapabilities
+                            ? 'What each of the eight capabilities is for, how much of it exists, and what it finds in the records you may see.'
+                            : 'Review incoming reports, corroborate them and route them to responders.'
+                    }
                     actions={
                         <Button
                             variant="outline"
-                            icon={<RefreshCw className={cn('h-4 w-4', alerts.isFetching && 'animate-spin')} />}
-                            onClick={() => alerts.refetch()}
+                            icon={<RefreshCw className={cn('h-4 w-4', refreshing && 'animate-spin')} />}
+                            onClick={() => (onCapabilities ? capabilities.refetch() : alerts.refetch())}
                         >
                             Refresh
                         </Button>
@@ -101,6 +113,7 @@ function IntelligenceView() {
                         { id: 'map', label: 'Map' },
                         { id: 'tips', label: 'Public tips' },
                         { id: 'ledger', label: 'Evidence ledger' },
+                        ...(canReadCapabilities ? [{ id: 'capabilities' as const, label: 'Capabilities' }] : []),
                     ]}
                 />
             }
@@ -128,6 +141,7 @@ function IntelligenceView() {
             )}
             {tab === 'tips' && <TipsBoard />}
             {tab === 'ledger' && <EvidenceLedger />}
+            {tab === 'capabilities' && (canReadCapabilities ? <CapabilitiesBoard /> : <EmptyState title="Not available to your role" description="Ask an administrator for the intelligence.read permission." />)}
             <AlertDrawer alerts={alerts.data ?? []} selectedId={selectedId} onClose={() => select(null)} />
         </Workspace>
     );

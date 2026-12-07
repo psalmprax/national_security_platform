@@ -3,7 +3,8 @@
 import React, { useMemo, useState } from 'react';
 import { toast } from 'sonner';
 import { CheckCircle2, Link2, Link2Off, SearchCheck, ShieldAlert } from 'lucide-react';
-import { EvidenceLedgerEntry, apiFetch } from '@/lib/api';
+import { apiFetch } from '@/lib/api';
+import { ChainRow, chainRows } from '@/lib/evidence';
 import { useEvidenceLedger } from '@/lib/queries';
 import { formatDateTime, humanize, shortId, timeAgo } from '@/lib/format';
 import { Badge } from '@/components/ui/badge';
@@ -12,7 +13,7 @@ import { EmptyState, ErrorState, Notice } from '@/components/ui/feedback';
 import { Input } from '@/components/ui/form';
 import { Column, DataTable } from '@/components/ui/table';
 
-type Row = EvidenceLedgerEntry & { linked: boolean; position: number };
+type Row = ChainRow;
 
 /**
  * Hash-chained evidence ledger. The dashboard re-checks the chain itself:
@@ -25,14 +26,8 @@ export function EvidenceLedger() {
     const [result, setResult] = useState<{ ok: boolean; text: string } | null>(null);
 
     const { rows, breaks } = useMemo(() => {
-        const asc = [...(ledger.data ?? [])].sort((a, b) => +new Date(a.created_at) - +new Date(b.created_at));
-        let breaks = 0;
-        const rows: Row[] = asc.map((e, i) => {
-            const linked = i === 0 ? true : e.previous_hash === asc[i - 1].content_hash;
-            if (!linked) breaks += 1;
-            return { ...e, linked, position: i + 1 };
-        });
-        return { rows: rows.reverse(), breaks };
+        const { rows, breaks } = chainRows(ledger.data ?? []);
+        return { rows: [...rows].reverse(), breaks };
     }, [ledger.data]);
 
     const verify = async () => {
@@ -92,6 +87,7 @@ export function EvidenceLedger() {
                 r.linked ? (
                     <span className="flex items-center gap-1.5 text-sm text-success">
                         <Link2 className="h-3.5 w-3.5" /> Linked
+                        {r.signed && <Badge tone="success">Signed</Badge>}
                     </span>
                 ) : (
                     <span className="flex items-center gap-1.5 text-sm text-critical">

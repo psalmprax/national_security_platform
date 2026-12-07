@@ -1029,6 +1029,12 @@ export interface EvidenceLedgerEntry {
     entity_id: string;
     content_hash: string;
     previous_hash: string;
+    /** Signed records (integrity_version 1): position, canonical hash and Ed25519 signature. */
+    sequence?: number;
+    record_hash?: string;
+    signature?: string;
+    key_id?: string;
+    integrity_version?: number;
     recorded_by?: string;
     metadata?: Record<string, any>;
     created_at: string;

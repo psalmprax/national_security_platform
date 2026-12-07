@@ -9,6 +9,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
+	"national_security_platform/backend/core-api/internal/governance"
 	"national_security_platform/backend/core-api/internal/intelligence/capabilities"
 	"national_security_platform/backend/core-api/internal/middleware"
 
@@ -191,22 +192,55 @@ func handleIntelligenceCapabilities(pool *pgxpool.Pool) http.HandlerFunc {
 			return
 		}
 
+		// Evidence integrity for SDGA: counts only, never record contents.
+		var evidenceStats capabilities.EvidenceStats
+		if err := pool.QueryRow(ctx, `
+			SELECT COALESCE(SUM(CASE WHEN integrity_version >= 1 THEN 1 ELSE 0 END),0),
+			       COALESCE(SUM(CASE WHEN integrity_version < 1 THEN 1 ELSE 0 END),0)
+			FROM evidence_ledger`).Scan(&evidenceStats.SignedRecords, &evidenceStats.LegacyRecords); err != nil {
+			intelligenceSourceUnavailable(w, "evidence_ledger")
+			return
+		}
+		if err := pool.QueryRow(ctx, `
+			SELECT COALESCE(SUM(CASE WHEN status = 'ACTIVE' THEN 1 ELSE 0 END),0),
+			       COALESCE(SUM(CASE WHEN status = 'RETIRED' THEN 1 ELSE 0 END),0),
+			       COALESCE(SUM(CASE WHEN status = 'REVOKED' THEN 1 ELSE 0 END),0)
+			FROM evidence_signing_keys`).Scan(&evidenceStats.ActiveKeys, &evidenceStats.RetiredKeys, &evidenceStats.RevokedKeys); err != nil {
+			intelligenceSourceUnavailable(w, "evidence_signing_keys")
+			return
+		}
+		if err := pool.QueryRow(ctx, `
+			SELECT COALESCE(bool_or(legacy_anchor), false) FROM evidence_chain_state WHERE chain_id = 'GLOBAL'`).Scan(&evidenceStats.LegacyAnchor); err != nil {
+			intelligenceSourceUnavailable(w, "evidence_chain_state")
+			return
+		}
+		var governanceStatus capabilities.GovernanceStatus
+		if summary, ok := governance.StartupCheck(); ok {
+			governanceStatus = capabilities.GovernanceStatus{
+				Checked: true, RegisterID: summary.RegisterID, RegisterStatus: summary.Status,
+				ReviewDueAt: summary.ReviewDueAt, ApprovedSources: summary.ApprovedSources, CheckedAt: summary.CheckedAt,
+			}
+		}
+
 		results := capabilities.Build(capabilities.Snapshot{
 			Incidents: incidents, MissionByState: missionByState,
-			Exchange: exchange, GeneratedAt: now,
+			Exchange: exchange, Governance: governanceStatus, Evidence: evidenceStats, GeneratedAt: now,
 		}, now)
 		clearance, _ := r.Context().Value(middleware.UserClearanceKey).(string)
 		respondJSON(w, http.StatusOK, map[string]any{
-			"generated_at": now,
-			"window": "90d",
-			"classification_ceiling": strings.ToUpper(strings.TrimSpace(clearance)),
-			"data_scope": "TENANT_DATABASE_RECORDS_AT_OR_BELOW_CALLER_CLEARANCE",
-			"records_loaded": len(incidents),
-			"record_limit": 10000,
-			"capabilities": results,
-			"operational_mode": "AGGREGATE_DECISION_SUPPORT",
-			"automatic_dispatch": false,
+			"generated_at":               now,
+			"window":                     "90d",
+			"classification_ceiling":     strings.ToUpper(strings.TrimSpace(clearance)),
+			"data_scope":                 "TENANT_DATABASE_RECORDS_AT_OR_BELOW_CALLER_CLEARANCE",
+			"records_loaded":             len(incidents),
+			"record_limit":               10000,
+			"capabilities":               results,
+			"operational_mode":           "AGGREGATE_DECISION_SUPPORT",
+			"automatic_dispatch":         false,
 			"automatic_public_broadcast": false,
+			// No capability has been tested against independently labelled
+			// data yet; see docs/intelligence_capabilities.md.
+			"validation_status": "NOT_INDEPENDENTLY_VALIDATED",
 		})
 	}
 }
@@ -215,17 +249,18 @@ func handleIntelligenceCapabilities(pool *pgxpool.Pool) http.HandlerFunc {
 // the authenticated request. Unknown values never inherit a permissive rank.
 func intelligenceClearanceRank(r *http.Request) (int, bool) {
 	clearance, ok := r.Context().Value(middleware.UserClearanceKey).(string)
-	if !ok { return 0, false }
+	if !ok {
+		return 0, false
+	}
 	rank := middleware.ClearanceRank(strings.ToUpper(strings.TrimSpace(clearance)))
 	return rank, rank > 0
 }
-
 
 // intelligenceSourceUnavailable identifies the unavailable dependency without
 // exposing database errors, query text, row contents or credentials.
 func intelligenceSourceUnavailable(w http.ResponseWriter, source string) {
 	respondJSON(w, http.StatusServiceUnavailable, map[string]string{
-		"error": "Intelligence source unavailable",
+		"error":  "Intelligence source unavailable",
 		"source": source,
 	})
 }

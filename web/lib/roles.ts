@@ -81,6 +81,7 @@ const ACTIONS = {
     manageSensors: ['sensors.manage'],
     shareWithPartners: ['exchange.share'],
     managePartners: ['exchange.manage'],
+    readCapabilities: ['intelligence.read'],
 } as const;
 
 export type Action = keyof typeof ACTIONS;
