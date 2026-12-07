@@ -10,6 +10,7 @@ import (
 	"io"
 	"os"
 	"strings"
+	"sync/atomic"
 	"time"
 )
 
@@ -21,32 +22,32 @@ type Envelope struct {
 }
 
 type Register struct {
-	SchemaVersion       int      `json:"schema_version"`
-	RegisterID          string   `json:"register_id"`
-	Status              string   `json:"status"`
-	DataController      string   `json:"data_controller"`
-	PrivacyLead         string   `json:"privacy_lead"`
-	LegalApprover       string   `json:"legal_approver"`
-	SecurityApprover    string   `json:"security_approver"`
-	ApprovalReference   string   `json:"approval_reference"`
-	ApprovedAt          string   `json:"approved_at"`
-	ReviewDueAt         string   `json:"review_due_at"`
-	Sources             []Source `json:"sources"`
+	SchemaVersion     int      `json:"schema_version"`
+	RegisterID        string   `json:"register_id"`
+	Status            string   `json:"status"`
+	DataController    string   `json:"data_controller"`
+	PrivacyLead       string   `json:"privacy_lead"`
+	LegalApprover     string   `json:"legal_approver"`
+	SecurityApprover  string   `json:"security_approver"`
+	ApprovalReference string   `json:"approval_reference"`
+	ApprovedAt        string   `json:"approved_at"`
+	ReviewDueAt       string   `json:"review_due_at"`
+	Sources           []Source `json:"sources"`
 }
 
 type Source struct {
-	SourceID                     string   `json:"source_id"`
-	SourceOwner                  string   `json:"source_owner"`
-	Purpose                      string   `json:"purpose"`
-	LegalBasis                   string   `json:"legal_basis"`
-	Jurisdiction                 string   `json:"jurisdiction"`
-	Classification               string   `json:"classification"`
-	DataCategories               []string `json:"data_categories"`
-	SourceApprovalReference      string   `json:"source_approval_reference"`
-	PermittedRecipients          []string `json:"permitted_recipients"`
-	CrossBorderTransferApproved  *bool    `json:"cross_border_transfer_approved"`
-	CrossBorderAssessmentRef     string   `json:"cross_border_assessment_reference,omitempty"`
-	Retention                    Retention `json:"retention"`
+	SourceID                    string    `json:"source_id"`
+	SourceOwner                 string    `json:"source_owner"`
+	Purpose                     string    `json:"purpose"`
+	LegalBasis                  string    `json:"legal_basis"`
+	Jurisdiction                string    `json:"jurisdiction"`
+	Classification              string    `json:"classification"`
+	DataCategories              []string  `json:"data_categories"`
+	SourceApprovalReference     string    `json:"source_approval_reference"`
+	PermittedRecipients         []string  `json:"permitted_recipients"`
+	CrossBorderTransferApproved *bool     `json:"cross_border_transfer_approved"`
+	CrossBorderAssessmentRef    string    `json:"cross_border_assessment_reference,omitempty"`
+	Retention                   Retention `json:"retention"`
 }
 
 type Retention struct {
@@ -58,61 +59,100 @@ type Retention struct {
 	BackupTreatment  string `json:"backup_treatment"`
 }
 
+// LoadAndValidateSignedRegister checks the signed register and its approvals.
 func LoadAndValidateSignedRegister(path, encodedPublicKey string, now time.Time) error {
+	_, err := LoadSignedRegister(path, encodedPublicKey, now)
+	return err
+}
+
+// LoadSignedRegister checks the signed register and its approvals, and
+// returns it when both hold.
+func LoadSignedRegister(path, encodedPublicKey string, now time.Time) (Register, error) {
 	if strings.TrimSpace(path) == "" {
-		return errors.New("governance register path is required")
+		return Register{}, errors.New("governance register path is required")
 	}
 	if strings.TrimSpace(encodedPublicKey) == "" {
-		return errors.New("governance signing public key is required")
+		return Register{}, errors.New("governance signing public key is required")
 	}
 	info, err := os.Lstat(path)
 	if err != nil {
-		return fmt.Errorf("governance register cannot be inspected: %w", err)
+		return Register{}, fmt.Errorf("governance register cannot be inspected: %w", err)
 	}
 	if info.Mode()&os.ModeSymlink != 0 || !info.Mode().IsRegular() {
-		return errors.New("governance register must be a regular, non-symlink file")
+		return Register{}, errors.New("governance register must be a regular, non-symlink file")
 	}
 	if info.Size() <= 0 || info.Size() > maxRegisterBytes {
-		return errors.New("governance register size is invalid")
+		return Register{}, errors.New("governance register size is invalid")
 	}
 	file, err := os.Open(path)
 	if err != nil {
-		return fmt.Errorf("governance register cannot be opened: %w", err)
+		return Register{}, fmt.Errorf("governance register cannot be opened: %w", err)
 	}
 	defer file.Close()
 	data, err := io.ReadAll(io.LimitReader(file, maxRegisterBytes+1))
 	if err != nil {
-		return fmt.Errorf("governance register cannot be read: %w", err)
+		return Register{}, fmt.Errorf("governance register cannot be read: %w", err)
 	}
 	if len(data) > maxRegisterBytes {
-		return errors.New("governance register exceeds size limit")
+		return Register{}, errors.New("governance register exceeds size limit")
 	}
 	var envelope Envelope
 	decoder := json.NewDecoder(bytes.NewReader(data))
 	decoder.DisallowUnknownFields()
 	if err := decoder.Decode(&envelope); err != nil {
-		return fmt.Errorf("governance register envelope is invalid: %w", err)
+		return Register{}, fmt.Errorf("governance register envelope is invalid: %w", err)
 	}
 	var trailing any
 	if err := decoder.Decode(&trailing); err != io.EOF {
-		return errors.New("governance register must contain exactly one JSON object")
+		return Register{}, errors.New("governance register must contain exactly one JSON object")
 	}
 	publicKey, err := base64.StdEncoding.DecodeString(encodedPublicKey)
 	if err != nil || len(publicKey) != ed25519.PublicKeySize {
-		return errors.New("governance signing public key is invalid")
+		return Register{}, errors.New("governance signing public key is invalid")
 	}
 	signature, err := base64.StdEncoding.DecodeString(envelope.Signature)
 	if err != nil || len(signature) != ed25519.SignatureSize {
-		return errors.New("governance register signature is invalid")
+		return Register{}, errors.New("governance register signature is invalid")
 	}
 	payload, err := json.Marshal(envelope.Payload)
 	if err != nil {
-		return fmt.Errorf("governance register payload cannot be canonicalised: %w", err)
+		return Register{}, fmt.Errorf("governance register payload cannot be canonicalised: %w", err)
 	}
 	if !ed25519.Verify(ed25519.PublicKey(publicKey), payload, signature) {
-		return errors.New("governance register signature verification failed")
+		return Register{}, errors.New("governance register signature verification failed")
 	}
-	return Validate(envelope.Payload, now)
+	if err := Validate(envelope.Payload, now); err != nil {
+		return Register{}, err
+	}
+	return envelope.Payload, nil
+}
+
+// Summary is what the platform may show about the register: no names of
+// approvers, no source owners, no legal references.
+type Summary struct {
+	RegisterID      string
+	Status          string
+	ReviewDueAt     string
+	ApprovedSources int
+	CheckedAt       time.Time
+}
+
+var startupCheck atomic.Pointer[Summary]
+
+// RecordStartupCheck keeps the summary of a register that passed the check.
+func RecordStartupCheck(register Register, at time.Time) {
+	startupCheck.Store(&Summary{
+		RegisterID: register.RegisterID, Status: strings.ToUpper(strings.TrimSpace(register.Status)),
+		ReviewDueAt: register.ReviewDueAt, ApprovedSources: len(register.Sources), CheckedAt: at.UTC(),
+	})
+}
+
+// StartupCheck returns the summary recorded at startup, if any.
+func StartupCheck() (Summary, bool) {
+	if s := startupCheck.Load(); s != nil {
+		return *s, true
+	}
+	return Summary{}, false
 }
 
 func Validate(register Register, now time.Time) error {
@@ -123,10 +163,10 @@ func Validate(register Register, now time.Time) error {
 		return errors.New("governance register must have an ID and APPROVED status")
 	}
 	for name, value := range map[string]string{
-		"data_controller": register.DataController,
-		"privacy_lead": register.PrivacyLead,
-		"legal_approver": register.LegalApprover,
-		"security_approver": register.SecurityApprover,
+		"data_controller":    register.DataController,
+		"privacy_lead":       register.PrivacyLead,
+		"legal_approver":     register.LegalApprover,
+		"security_approver":  register.SecurityApprover,
 		"approval_reference": register.ApprovalReference,
 	} {
 		if strings.TrimSpace(value) == "" {
@@ -148,11 +188,11 @@ func Validate(register Register, now time.Time) error {
 	for i, source := range register.Sources {
 		prefix := fmt.Sprintf("sources[%d]", i)
 		for name, value := range map[string]string{
-			"source_id": source.SourceID,
-			"source_owner": source.SourceOwner,
-			"purpose": source.Purpose,
-			"legal_basis": source.LegalBasis,
-			"jurisdiction": source.Jurisdiction,
+			"source_id":                 source.SourceID,
+			"source_owner":              source.SourceOwner,
+			"purpose":                   source.Purpose,
+			"legal_basis":               source.LegalBasis,
+			"jurisdiction":              source.Jurisdiction,
 			"source_approval_reference": source.SourceApprovalReference,
 		} {
 			if strings.TrimSpace(value) == "" {

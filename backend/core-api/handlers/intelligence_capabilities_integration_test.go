@@ -154,9 +154,9 @@ func TestIntelligenceCapabilitiesCockroachClearanceAndTVE(t *testing.T) {
 			if cluster["incident_type"] == "CI_MULTI_SOURCE" {
 				found = true
 				for key, want := range map[string]int{
-					"record_count": 3,
-					"local_alert_records": 2,
-					"partner_exchange_records": 1,
+					"record_count":                3,
+					"local_alert_records":         2,
+					"partner_exchange_records":    1,
 					"linked_sensor_event_records": 1,
 				} {
 					if got := int(cluster[key].(float64)); got != want {
@@ -173,5 +173,34 @@ func TestIntelligenceCapabilitiesCockroachClearanceAndTVE(t *testing.T) {
 	unknownCode, _ := capabilityIntegrationBody(t, pool, "SPECIAL_ACCESS")
 	if unknownCode != http.StatusForbidden {
 		t.Fatalf("unknown clearance returned HTTP %d, want 403", unknownCode)
+	}
+
+	// SDGA reads the signed evidence ledger and its key registry on the real
+	// schema; NCIX states that no infrastructure system is connected.
+	if top["validation_status"] != "NOT_INDEPENDENTLY_VALIDATED" {
+		t.Fatalf("validation_status = %#v", top["validation_status"])
+	}
+	for _, item := range top["capabilities"].([]any) {
+		entry := item.(map[string]any)
+		if entry["name"] == "" || entry["purpose"] == "" || entry["maturity"] == "" {
+			t.Fatalf("%v lacks name, purpose or maturity: %#v", entry["code"], entry)
+		}
+		data, _ := entry["data"].(map[string]any)
+		switch entry["code"] {
+		case "SDGA":
+			integrity, ok := data["evidence_integrity"].(map[string]any)
+			if !ok {
+				t.Fatalf("SDGA evidence_integrity missing: %#v", data)
+			}
+			for _, key := range []string{"signed_records", "legacy_unsigned_records", "active_signing_keys", "revoked_signing_keys"} {
+				if _, ok := integrity[key].(float64); !ok {
+					t.Fatalf("SDGA evidence_integrity.%s missing: %#v", key, integrity)
+				}
+			}
+		case "NCIX":
+			if data["infrastructure_monitoring"] != "NOT_CONNECTED" {
+				t.Fatalf("NCIX infrastructure_monitoring = %#v", data["infrastructure_monitoring"])
+			}
+		}
 	}
 }
